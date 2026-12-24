@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { AppListItem, BuildListItem } from '../../src/commands/views.ts';
+import type { AppListItem } from '../../src/commands/views.ts';
 import { WORDMARK } from '../../src/web/brand.ts';
 import type {
   AppDeletion,
