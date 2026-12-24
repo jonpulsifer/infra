@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -66,24 +67,9 @@ let
   '';
 in
 {
-  nixpkgs.overlays = [
-    (final: prev: {
-      pythonPackagesExtensions = prev.pythonPackagesExtensions ++ [
-        (pyFinal: pyPrev: {
-          cross-web = pyPrev.cross-web.overridePythonAttrs (old: {
-            disabledTests = (old.disabledTests or [ ]) ++ [
-              "test_starlette_adapter"
-              "test_starlette_adapter_form_data"
-            ];
-          });
-        })
-      ];
-    })
-  ];
-
   services.netbox = {
     enable = true;
-    package = pkgs.netbox_4_5;
+    package = inputs.unstable.legacyPackages.${pkgs.stdenv.hostPlatform.system}.netbox_4_7;
     secretKeyFile = secret "netbox/secret-key";
     apiTokenPeppersFile = secret "netbox/api-token-pepper";
     gunicornArgs = [
