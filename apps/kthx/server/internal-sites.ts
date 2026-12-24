@@ -211,7 +211,7 @@ function privateObjectName(site: string, path: string): string {
 async function listActiveFiles(
   ctx: Ctx,
   marker: Marker,
-  selection?: { paths: Set<string> | null },
+  selection?: { paths: Set<string> | null; requireAll?: boolean },
 ): Promise<Map<string, Uint8Array>> {
   let remaining = MAX_DEPLOY_BYTES;
   const files = new Map<string, Uint8Array>();
@@ -249,12 +249,33 @@ async function listActiveFiles(
       path,
       selection ? remaining : MAX_READ_BYTES,
     );
+    if (bytes === null && selection?.requireAll) throw new SiteRaced();
     if (bytes !== null) {
       remaining -= bytes.byteLength;
       files.set(path, bytes);
     }
   }
   return files;
+}
+
+async function stagePrivateCopy(ctx: Ctx, marker: Marker): Promise<void> {
+  const existing = await listActiveFiles(ctx, marker, {
+    paths: null,
+    requireAll: true,
+  });
+  const files = Array.from(existing, ([path, bytes]) => ({ path, bytes }));
+  await writePrivateFiles(ctx, marker.name, files, true);
+  for (const { path, bytes } of files) {
+    const stream = await ctx.depot.open(
+      privateObjectName(marker.name, path),
+      bytes.byteLength,
+    );
+    if (
+      !stream ||
+      !Buffer.from(await new Response(stream).arrayBuffer()).equals(bytes)
+    )
+      throw new Error('Private site copy verification failed');
+  }
 }
 
 async function writePrivateFiles(
@@ -1057,12 +1078,7 @@ async function updateSite(
 
   let updatedMarker = marker;
   if (crossingToPrivate) {
-    const existing = await listActiveFiles(ctx, marker);
-    const files: SiteFile[] = [...existing.entries()].map(([path, bytes]) => ({
-      path,
-      bytes,
-    }));
-    await writePrivateFiles(ctx, name, files, true);
+    await stagePrivateCopy(ctx, marker);
     updatedMarker = await writeMarker(
       ctx.sites.bucket,
       name,
@@ -1872,11 +1888,7 @@ export async function cliSitesApi(
       const willBePrivate = isPrivateStorage(nextVisibility);
       let updatedMarker = marker;
       if (!wasPrivate && willBePrivate) {
-        const existing = await listActiveFiles(ctx, marker);
-        const files: SiteFile[] = [...existing.entries()].map(
-          ([path, bytes]) => ({ path, bytes }),
-        );
-        await writePrivateFiles(ctx, name, files, true);
+        await stagePrivateCopy(ctx, marker);
         updatedMarker = await writeMarker(
           ctx.sites.bucket,
           name,
