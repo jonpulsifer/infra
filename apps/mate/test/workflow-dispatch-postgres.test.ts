@@ -4,7 +4,7 @@ import { PostgresAutomationConsole } from '../src/automation-console.ts';
 import { silentLog } from '../src/log.ts';
 import { PostgresScopedMemory } from '../src/scoped-memory.ts';
 import { scopedWorkflowAgent } from '../src/workflow-dispatch.ts';
-import { withDatabase } from './db.ts';
+import { expectRows, withDatabase } from './db.ts';
 
 const database = withDatabase();
 const yaml = `format: 1
@@ -37,7 +37,7 @@ test('queues only explicit authorized typed runs and dispatches after restart', 
   const service = setup();
   const key = crypto.randomUUID();
   await service.publish(yaml);
-  expect((await service.catalogue('admin')).runs).toEqual([]);
+  expectRows((await service.catalogue('admin')).runs).toEqual([]);
   await expect(
     service.run('member', 'example', 1, { text: 'hello' }, key),
   ).rejects.toMatchObject({ status: 403 });
@@ -276,7 +276,7 @@ nodes:
     expect(completed).toMatchObject({
       run: { status: 'completed', handoff: { text: '1. Check the handoff' } },
     });
-    expect(completed?.attempts).toEqual([
+    expectRows(completed?.attempts).toEqual([
       expect.objectContaining({
         node: 'extract',
         totalTokens: 15,

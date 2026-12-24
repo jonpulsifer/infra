@@ -21,7 +21,7 @@ import {
   migrateWorkflowLedger,
   PostgresWorkflowEngine,
 } from '../src/workflow-ledger.ts';
-import { withDatabase } from './db.ts';
+import { expectRows, withDatabase } from './db.ts';
 
 const db = withDatabase();
 beforeAll(async () => {
@@ -131,10 +131,10 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
   expect(isolated.id).not.toBe(run.id);
   expect(await engine.get('another-owner', run.id)).toBeNull();
   expect(await engine.tick('another-owner', run.id)).toBeNull();
-  expect(await engine.history('another-owner', run.id)).toEqual([]);
-  expect(await engine.handoffs('another-owner', run.id)).toEqual([]);
-  expect(await engine.attempts('another-owner', run.id)).toEqual([]);
-  expect(await engine.trace('another-owner', run.id)).toEqual([]);
+  expectRows(await engine.history('another-owner', run.id)).toEqual([]);
+  expectRows(await engine.handoffs('another-owner', run.id)).toEqual([]);
+  expectRows(await engine.attempts('another-owner', run.id)).toEqual([]);
+  expectRows(await engine.trace('another-owner', run.id)).toEqual([]);
   const withoutAgent = new PostgresWorkflowEngine(db().sql, contracts, {
     tasks: new Map(),
   });
@@ -163,7 +163,7 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
     handoff: 2,
   });
   const attempts = await resumed.attempts(owner, run.id);
-  expect(attempts).toEqual([
+  expectRows(attempts).toEqual([
     expect.objectContaining({
       number: 1,
       outcome: 'invalid_result',
@@ -197,7 +197,7 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
         Object.keys(event).sort().join() === 'at,attempt,event,node,sequence',
     ),
   ).toBe(true);
-  expect(await resumed.handoffs(owner, run.id)).toEqual([
+  expectRows(await resumed.handoffs(owner, run.id)).toEqual([
     {
       node: 'execute',
       phase: 'input',
@@ -214,7 +214,7 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
     },
   ]);
   const data = { idempotencyKey: `${run.id}:execute` };
-  expect(await resumed.evidence(owner, run.id)).toEqual([
+  expectRows(await resumed.evidence(owner, run.id)).toEqual([
     { node: 'execute', key: 'review', data, digest: workflowDigest(data) },
   ]);
   const analytics = await readWorkflowAnalytics(db().sql, owner, 1);
@@ -244,7 +244,7 @@ test('immutable versions, idempotent starts, owner isolation, strict results, an
     'claimed',
     'advanced',
   ]);
-  expect(await resumed.history(owner, run.id, events[3]!.sequence)).toEqual(
+  expectRows(await resumed.history(owner, run.id, events[3]!.sequence)).toEqual(
     events.slice(4),
   );
 });
@@ -278,7 +278,7 @@ test('fences stale results and records terminal attempt exhaustion', async () =>
   const first = engine.tick(owner, run.id);
   try {
     await ready;
-    expect(await engine.attempts(owner, run.id)).toEqual([
+    expectRows(await engine.attempts(owner, run.id)).toEqual([
       expect.objectContaining({
         latencyMs: null,
         outcome: null,
@@ -296,8 +296,8 @@ test('fences stale results and records terminal attempt exhaustion', async () =>
     release();
     await first;
   }
-  expect(await engine.evidence(owner, run.id)).toEqual([]);
-  expect(await engine.attempts(owner, run.id)).toEqual([
+  expectRows(await engine.evidence(owner, run.id)).toEqual([]);
+  expectRows(await engine.attempts(owner, run.id)).toEqual([
     expect.objectContaining({
       outcome: 'lease_expired',
       totalTokens: null,
