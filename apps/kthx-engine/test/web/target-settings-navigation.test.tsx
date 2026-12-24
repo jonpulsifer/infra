@@ -76,6 +76,13 @@ function mount() {
   };
   const dom = installDomShim({
     fetch: async (url: string) => {
+      if (url === '/api/mate/admin/capacity')
+        return Response.json({
+          turns: [
+            { lane: 'interactive', running: 0, used: 4, cap: 5, queued: 0 },
+          ],
+          workers: [],
+        });
       const name = url.split('/').at(-1) ?? '';
       return Object.hasOwn(responses, name)
         ? Response.json({ ok: true, value: responses[name] })
@@ -125,6 +132,11 @@ test('Overview routes owners to the target list or the specific surface', async 
   );
   try {
     await screen.render(overview(true));
+    expect(screen.button('Crew capacity')?.getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.host.textContent).toContain('Approaching capacity');
+    await screen.click('Operations');
     await screen.click('Target Settings');
     await screen.click('eastcloudrun');
     await screen.click('eaststatic');
