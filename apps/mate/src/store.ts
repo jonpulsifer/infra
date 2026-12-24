@@ -571,6 +571,28 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     CREATE INDEX mate_delivery_due ON mate_delivery_follows(due_at) WHERE due_at IS NOT NULL;
     CREATE INDEX mate_delivery_owner ON mate_delivery_follows(owner, checkout, id)`,
   ],
+  [
+    43,
+    `CREATE TABLE mate_audio_takes (
+      id UUID PRIMARY KEY,
+      owner TEXT NOT NULL,
+      thread TEXT COLLATE "C" NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      saved BOOLEAN NOT NULL DEFAULT FALSE,
+      audio BYTEA NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+    );
+    CREATE INDEX mate_audio_takes_owner ON mate_audio_takes(owner, created_at DESC);
+    CREATE TABLE mate_radio_proposals (
+      thread TEXT COLLATE "C" PRIMARY KEY REFERENCES mate_threads(key) ON DELETE CASCADE,
+      owner TEXT NOT NULL,
+      session TEXT NOT NULL,
+      id UUID NOT NULL,
+      request TEXT NOT NULL,
+      program JSONB NOT NULL,
+      expires TIMESTAMPTZ NOT NULL
+    )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

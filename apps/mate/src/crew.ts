@@ -132,6 +132,7 @@ import {
   type SandboxPoolOverview,
 } from './web-admin.ts';
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
+import { AudioTakes } from './web-audio.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 import { scopedWorkflowAgent } from './workflow-dispatch.ts';
 import { dependencyTrial } from './workflow-trial.ts';
@@ -876,9 +877,11 @@ export class Crew {
       (await Bun.file(radioVerifier).exists())
         ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
         : undefined;
+    const audio = db.sql ? new AudioTakes(db.sql) : undefined;
     const brain = new PiBrain({
       defaultProfile: () => agents.defaultAgent(),
       radio,
+      audio,
       teams,
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
@@ -1173,6 +1176,7 @@ export class Crew {
     web =
       channels.web?.open({
         radio,
+        audio,
         ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: chat.profiles,

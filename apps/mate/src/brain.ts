@@ -82,7 +82,7 @@ import {
   WORKSPACE,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
-import { withMcpHeaders } from './mcp.ts';
+import { mcpAudio, withMcpHeaders } from './mcp.ts';
 import {
   type Instruments,
   lazyInstruments,
@@ -174,6 +174,7 @@ import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 import { managesConnectors } from './web-admin.ts';
+import type { AudioTakes } from './web-audio.ts';
 import type { WebImage } from './web-image.ts';
 
 export const PROVIDER_TIMEOUT_MS = 240_000;
@@ -254,6 +255,7 @@ export interface PiBrainDeps {
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
   radio?: Pick<Radio, 'tool'>;
+  audio?: Pick<AudioTakes, 'add'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
   onArtifact?: (ref: ThreadRef, payload: ArtifactEventPayload) => void;
@@ -2527,35 +2529,39 @@ export class PiBrain implements Brain {
       );
     };
     const radio = profile.radio
-      ? this.deps.radio?.tool(async () => {
-          const turn = this.threads.get(row.key)?.turn;
-          if (
-            !turn?.crewOwner ||
-            turn.abandoned ||
-            this.asker(row.key) !== row.person
-          )
-            return false;
-          const identity = (
-            turn.turnContext ??
-            this.defaultTurnContext(profile, row, turn.asker)
-          ).identity;
-          if (
-            identity.kind !== 'agent' ||
-            identity.email !== RADIO_PRINCIPAL ||
-            identity.agentId !== RADIO_PROFILE ||
-            identity.automationSlug
-          )
-            return false;
-          const current = await this.deps.store.get(row.key);
-          const members = await this.deps.members?.listForThread(row.key);
-          return !!(
-            members?.every((m) => m.personId === row.person) &&
-            current &&
-            this.threads.get(row.key)?.turn === turn &&
-            !turn.stopped &&
-            studio(current, this.declaredProfile(current)?.profile)
-          );
-        })
+      ? this.deps.radio?.tool(
+          async () => {
+            const turn = this.threads.get(row.key)?.turn;
+            if (
+              !turn?.crewOwner ||
+              turn.abandoned ||
+              this.asker(row.key) !== row.person
+            )
+              return false;
+            const identity = (
+              turn.turnContext ??
+              this.defaultTurnContext(profile, row, turn.asker)
+            ).identity;
+            if (
+              identity.kind !== 'agent' ||
+              identity.email !== RADIO_PRINCIPAL ||
+              identity.agentId !== RADIO_PROFILE ||
+              identity.automationSlug
+            )
+              return false;
+            const current = await this.deps.store.get(row.key);
+            const members = await this.deps.members?.listForThread(row.key);
+            return !!(
+              members?.every((m) => m.personId === row.person) &&
+              current &&
+              this.threads.get(row.key)?.turn === turn &&
+              !turn.stopped &&
+              studio(current, this.declaredProfile(current)?.profile)
+            );
+          },
+          row,
+          this.deps.audio,
+        )
       : undefined;
     const allowed = (
       current: ThreadRow | undefined,
@@ -2609,23 +2615,31 @@ export class PiBrain implements Brain {
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
           const scoped = profile.privateSiteTools !== undefined;
-          if (scoped || tool.name.startsWith('elevenlabs_')) {
-            const owner = row.person
-              ? this.deps.crewAccess?.(row.person)
-              : undefined;
+          const elevenLabs = tool.name.startsWith('elevenlabs_');
+          const ownerGranted = (live: ThreadRow | undefined) => {
             if (
               !turn?.crewOwner ||
               this.threads.get(row.key)?.turn !== turn ||
-              current?.sessionId !== row.sessionId ||
-              current?.automationOrigin ||
-              current?.archived ||
-              (scoped &&
-                !owner?.admin
-                  .scopedOptions?.(owner.person)
-                  .tools.includes(tool.name))
+              live?.sessionId !== row.sessionId ||
+              live.automationOrigin ||
+              live.archived ||
+              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool))
             )
-              throw Error('Private owner grant required');
-          }
+              return false;
+            if (!scoped) return true;
+            const owner = row.person
+              ? this.deps.crewAccess?.(row.person)
+              : undefined;
+            return !!(
+              owner &&
+              owner.person.id === row.person &&
+              owner.admin
+                .scopedOptions?.(owner.person)
+                .tools.includes(tool.name)
+            );
+          };
+          if ((scoped || elevenLabs) && !ownerGranted(current))
+            throw Error('Private owner grant required');
           if (
             api.conversationId !== ROOT_CONVERSATION_ID ||
             !allowed(current, this.declaredProfile(row)?.profile, tool) ||
@@ -2634,6 +2648,32 @@ export class PiBrain implements Brain {
             members.some((m) => m.personId !== row.person)
           )
             throw Error('An authorized private thread is required');
+          const audio = this.deps.audio;
+          if (audio && turn && current?.person && elevenLabs) {
+            const owner = current.person;
+            const batch = crypto.randomUUID().slice(0, 8);
+            return mcpAudio.run(
+              async (data, index) => {
+                const latest = await this.deps.store.get(row.key);
+                if (
+                  turn.stopped ||
+                  turn.abandoned ||
+                  context.abortSignal?.aborted ||
+                  !ownerGranted(latest) ||
+                  !allowed(latest, this.declaredProfile(row)?.profile, tool)
+                )
+                  return false;
+                return (
+                  (await audio.add(
+                    { thread: row.key, owner },
+                    `Take ${index} - ${batch}.mp3`,
+                    data,
+                  )) === 'ok'
+                );
+              },
+              () => tool.execute(params, api, context),
+            );
+          }
           if (tool.name.startsWith(KTHX_TOOL_PREFIX)) {
             return withMcpHeaders(engineHeaders(), () =>
               tool.execute(params, api, context),

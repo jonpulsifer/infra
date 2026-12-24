@@ -36,6 +36,7 @@ import {
   UsageDot,
 } from '../../components/status.tsx';
 import { onCrewResume } from '../../crew.ts';
+import { memberView } from '../../impersonation.ts';
 import { usePoll } from '../../poll.ts';
 import { Checkpoint } from '../../ui/ai-elements/checkpoint.tsx';
 import {
@@ -50,6 +51,7 @@ import { ErrorState } from '../../ui/error-state.tsx';
 import { useMessageScroller } from '../../ui/message-scroller.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentMark } from './agent-mark.tsx';
+import { AudioPanel } from './audio-panel.tsx';
 import { CallPanel } from './call-panel.tsx';
 import { Composer, TurnStop } from './composer.tsx';
 import {
@@ -61,6 +63,7 @@ import {
 import { DeliveryInspector } from './delivery.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
+import { privateAudioThread } from './lib/audio.ts';
 import { chatAccess, useChatControls } from './lib/chat-controls.ts';
 import { reconnectDelay } from './lib/connect.ts';
 import { Drafts } from './lib/drafts.ts';
@@ -1565,6 +1568,18 @@ function MateWorkspace({
               )}
 
               <div className="mx-auto w-full max-w-3xl shrink-0 bg-background px-2 max-sm:max-h-[60%] max-sm:overflow-y-auto max-sm:overscroll-contain pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5">
+                {!call &&
+                  !memberView &&
+                  canDriveChat &&
+                  privateAudioThread(current, me.person.id) && (
+                    <AudioPanel
+                      key={current.id}
+                      thread={current.id}
+                      turn={
+                        latest?.role === 'assistant' ? latest.id : undefined
+                      }
+                    />
+                  )}
                 <div className="mb-1 flex min-w-0 items-center gap-0.5">
                   <ComposerByline
                     checkpoints={checkpoints}
