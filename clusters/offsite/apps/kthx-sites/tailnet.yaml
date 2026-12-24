@@ -16,3 +16,16 @@ spec:
       port: 443
       targetPort: tls
       protocol: TCP
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: sites-private-tls
+spec:
+  secretName: sites-private-tls
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-production
+  dnsNames:
+    - "*.kthx.dev"
