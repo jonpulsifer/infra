@@ -54,7 +54,8 @@ interface ThreadRow {
 }
 
 const TITLE_ENTRIES = 8;
-const privateDelivery = /\b(kthx_crewGetDelivery|kthx_crewRecordDelivery)\b/;
+const privateDelivery =
+  /\b(kthx_crewGetDelivery|kthx_crewRecordDelivery|kthx_crewFollowDelivery)\b/;
 function containsDelivery(messages: readonly Message[]) {
   return messages.some((message) =>
     message.role === 'toolResult'
@@ -149,7 +150,7 @@ export class PostgresRecallSource implements RecallSource {
       ) e ON true
       WHERE NOT EXISTS (
         SELECT 1 FROM pi_entries p WHERE p.session_id=t.session_id AND p.conversation_id=1
-        AND (strpos(p.record, '"kthx_crewGetDelivery"') > 0 OR strpos(p.record, '"kthx_crewRecordDelivery"') > 0)
+        AND (strpos(p.record, '"kthx_crewGetDelivery"') > 0 OR strpos(p.record, '"kthx_crewRecordDelivery"') > 0 OR strpos(p.record, '"kthx_crewFollowDelivery"') > 0)
       )
       ORDER BY t.updated_at DESC, t.key
     `;

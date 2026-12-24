@@ -1,7 +1,7 @@
 import type { SpriteRecipe } from '@repo/agent-sprites/recipe';
 import { command } from '../../../client.ts';
 import { consolePath } from '../../../impersonation.ts';
-import type { DeliveryView } from '../delivery.tsx';
+import type { DeliveryView, OutstandingDeliveries } from '../delivery.tsx';
 import type { AnalyticsReport } from './analytics.ts';
 import { asMessage, asSubagent } from './events.ts';
 import type {
@@ -154,6 +154,12 @@ const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
 const personalGithubPath = '/api/mate/admin/github/personal';
 export const personalGithubPresets = ['read', 'triage', 'contribute'] as const;
 export const api = {
+  outstandingDeliveries: (signal: AbortSignal, after?: number) =>
+    call<OutstandingDeliveries>('/api/mate/admin/delivery/outstanding', {
+      method: 'POST',
+      signal,
+      body: { after },
+    }),
   delivery: (
     repository: string,
     issue: number,

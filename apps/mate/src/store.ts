@@ -546,6 +546,31 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       UNIQUE (owner, checkout, repository, issue, request_key)
     )`,
   ],
+  [
+    42,
+    `CREATE TABLE mate_delivery_follows (
+      id BIGSERIAL PRIMARY KEY,
+      owner TEXT NOT NULL,
+      checkout TEXT NOT NULL,
+      repository TEXT NOT NULL,
+      issue BIGINT NOT NULL,
+      UNIQUE (owner, checkout, repository, issue),
+      thread TEXT COLLATE "C" NOT NULL REFERENCES mate_threads(key) ON DELETE CASCADE,
+      profile TEXT NOT NULL,
+      grant_revision BIGINT NOT NULL,
+      control UUID NOT NULL,
+      version INTEGER NOT NULL,
+      step TEXT NOT NULL,
+      responsible TEXT NOT NULL,
+      build TEXT,
+      due_at BIGINT,
+      lease UUID,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      failures INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX mate_delivery_due ON mate_delivery_follows(due_at) WHERE due_at IS NOT NULL;
+    CREATE INDEX mate_delivery_owner ON mate_delivery_follows(owner, checkout, id)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

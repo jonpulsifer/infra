@@ -361,3 +361,19 @@ test('A to B to A isolates outstanding reads, events and UI callbacks from the p
     dom.restore();
   }
 });
+
+test('disconnect clears a private follow-up even when the next stream sends no banner', async () => {
+  const { recovery, receive, messages, subagents, snapshot } = visit();
+  receive({ type: 'delivery', text: 'Review checks' });
+  expect(snapshot().view.delivery).toBe('Review checks');
+  recovery.disconnect();
+  expect(snapshot().view.delivery).toBeNull();
+  recovery.open();
+  receive({ type: 'state', busy: false });
+  messages.latest().resolve(page());
+  subagents.latest().resolve([]);
+  await Promise.resolve();
+  expect(snapshot().reconnecting).toBe(false);
+  expect(snapshot().view.delivery).toBeNull();
+  recovery.close();
+});

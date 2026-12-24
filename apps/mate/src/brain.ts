@@ -126,7 +126,13 @@ import {
   siteToolsForThread,
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
-import { type Database, isStoreUnavailable, storeError } from './store.ts';
+import {
+  type Database,
+  isStoreUnavailable,
+  PostgresMemberStore,
+  PostgresThreadStore,
+  storeError,
+} from './store.ts';
 import { opencodeRetired, storedModel } from './stored-model.ts';
 import {
   admitMessage,
@@ -2304,7 +2310,7 @@ export class PiBrain implements Brain {
         (row.visibility ?? 'private') === 'private' &&
         !row.automationOrigin &&
         this.deps.crewAccess
-          ? crewTools(async (name) => {
+          ? crewTools(async (name, tx) => {
               const turn = this.threads.get(key)?.turn;
               if (
                 !turn?.crewOwner ||
@@ -2313,9 +2319,14 @@ export class PiBrain implements Brain {
                 turn.cancelRequested
               )
                 return;
+              if (tx)
+                await tx`SELECT 1 FROM mate_threads WHERE key=${key} FOR UPDATE`;
               const [current, members] = await Promise.all([
-                this.deps.store.get(key),
-                this.deps.members?.listForThread(key),
+                (tx ? new PostgresThreadStore(tx) : this.deps.store).get(key),
+                (tx
+                  ? new PostgresMemberStore(tx)
+                  : this.deps.members
+                )?.listForThread(key),
               ]);
               const asker = this.asker(key);
               if (

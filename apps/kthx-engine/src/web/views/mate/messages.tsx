@@ -1018,6 +1018,13 @@ export function MessageList({
         </ConversationItem>
       )}
 
+      {view.delivery && (
+        <ConversationItem messageId="delivery">
+          <Alert role="status" className="py-2">
+            <AlertDescription>{view.delivery}</AlertDescription>
+          </Alert>
+        </ConversationItem>
+      )}
       {notice && (
         <ConversationItem messageId="notice">
           <Alert variant="warning" role="status" className="py-2 font-mono">
