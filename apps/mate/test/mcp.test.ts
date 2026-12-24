@@ -30,8 +30,10 @@ import {
   MCP_CALL_TIMEOUT_MS,
   MCP_CONNECT_TIMEOUT_MS,
   MCP_RETRY_MS,
+  mcpAudio,
   unreachable,
 } from '../src/mcp.ts';
+import { TAKE_LIMIT } from '../src/web-audio.ts';
 import {
   eventually,
   FakeMcp,
@@ -304,6 +306,111 @@ describe('createMcpBridge', () => {
       'explode',
     ]);
     expect(r.metrics.calls).toEqual(['ok', 'error']);
+  });
+
+  test('only scoped, successful calls attach private inline MP3s and never expose bytes or resource URLs', async () => {
+    const server = serve(new FakeMcp({ tools: [tool('takes')] }));
+    const uri = 'https://example.invalid/private-take';
+    const data = Buffer.from('first fixture').toString('base64');
+    const blob = Buffer.from('second fixture').toString('base64');
+    server.handlers.set('takes', ({ fail }) => ({
+      isError: !!fail,
+      content: [
+        { type: 'text', text: 'provider response' },
+        { type: 'audio', mimeType: 'audio/mpeg', data },
+        { type: 'resource', resource: { uri, mimeType: 'audio/mp3', blob } },
+        { type: 'audio', mimeType: 'audio/wav', data },
+        { type: 'resource_link', uri, name: 'remote', mimeType: 'audio/mpeg' },
+      ],
+    }));
+    const r = rig(server);
+    await listed(r);
+    const takes = named(r.bridge, 'kthx_takes');
+    const saved: string[] = [];
+    const scoped = (fail: boolean) =>
+      mcpAudio.run(
+        async (buffer, index) => {
+          saved.push(`${index}:${buffer}`);
+          return true;
+        },
+        () => run(takes, { fail }),
+      );
+    const success = text(await scoped(false));
+    const failed = await failure(scoped(true));
+    const plain = text(await run(takes, {}));
+    expect(saved).toEqual(['1:first fixture', '2:second fixture']);
+    expect(success).toStartWith(
+      'Private chat audio: 2 of 2 takes attached. Do not repeat a generation to retry attachment.\nprovider response',
+    );
+    expect(failed).not.toContain('Private chat audio');
+    expect(plain).not.toContain('Private chat audio');
+    for (const result of [success, failed, plain]) {
+      expect(result).not.toContain(data);
+      expect(result).not.toContain(blob);
+      expect(result).not.toContain(uri);
+    }
+    expect(r.metrics.calls).toEqual(['ok', 'error', 'ok']);
+  });
+
+  test('storage failure does not fail or retry a provider call, and the receipt survives truncation', async () => {
+    const server = serve(new FakeMcp({ tools: [tool('takes')] }));
+    const data = Buffer.from('private fixture').toString('base64');
+    server.handlers.set('takes', () => ({
+      content: [
+        { type: 'audio', mimeType: 'audio/mpeg', data },
+        { type: 'audio', mimeType: 'audio/mpeg', data },
+        { type: 'text', text: 'x'.repeat(MAX_RESULT_CHARS + 1) },
+      ],
+    }));
+    const r = rig(server);
+    await listed(r);
+    const result = await mcpAudio.run(
+      async (_, index) => {
+        if (index === 1) throw Error('storage unavailable');
+        return false;
+      },
+      () => run(named(r.bridge, 'kthx_takes'), {}),
+    );
+    expect('isError' in result && result.isError).toBeFalsy();
+    expect(text(result)).toStartWith(
+      'Private chat audio: 0 of 2 takes attached. Do not repeat a generation to retry attachment.',
+    );
+    expect(text(result)).not.toContain('storage unavailable');
+    expect(text(result)).not.toContain(data);
+    expect(text(result)).toContain('[kthx output cut to');
+    expect(server.calls('tools/call')).toHaveLength(1);
+    expect(r.metrics.calls).toEqual(['ok']);
+  });
+
+  test('only four MP3 blocks count and only bounded canonical base64 reaches storage', async () => {
+    const server = serve(new FakeMcp({ tools: [tool('takes')] }));
+    server.handlers.set('takes', () => ({
+      content: [
+        'YQ==',
+        'YR==',
+        'A'.repeat(4 * Math.ceil(TAKE_LIMIT / 3) + 4),
+        'Yg==',
+        'Yw==',
+      ].map((data) => ({
+        type: 'audio' as const,
+        mimeType: 'audio/mp3',
+        data,
+      })),
+    }));
+    const r = rig(server);
+    await listed(r);
+    const saved: string[] = [];
+    const result = await mcpAudio.run(
+      async (data, index) => {
+        saved.push(`${index}:${data}`);
+        return true;
+      },
+      () => run(named(r.bridge, 'kthx_takes'), {}),
+    );
+    expect(saved).toEqual(['1:a', '4:b']);
+    expect(text(result)).toStartWith(
+      'Private chat audio: 2 of 4 takes attached.',
+    );
   });
 
   test('a refused listing gives no tools, and the retry lists them', async () => {

@@ -7,7 +7,15 @@ export interface FakeTool {
 }
 
 export interface FakeResult {
-  content: { type: 'text'; text: string }[];
+  content: (
+    | { type: 'text'; text: string }
+    | { type: 'audio'; mimeType: string; data: string }
+    | {
+        type: 'resource';
+        resource: { uri: string; mimeType: string; blob: string };
+      }
+    | { type: 'resource_link'; uri: string; name: string; mimeType: string }
+  )[];
   isError?: boolean;
 }
 
