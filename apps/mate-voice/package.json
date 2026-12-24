@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@discordjs/voice": "0.19.2",
-    "@noble/ciphers": "2.4.0",
+    "@noble/ciphers": "2.5.0",
     "@repo/mate-voice-protocol": "workspace:*",
     "@repo/mate-voice-speech": "workspace:*",
     "@snazzah/davey": "0.2.1",
