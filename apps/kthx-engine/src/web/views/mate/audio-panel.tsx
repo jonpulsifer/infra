@@ -90,6 +90,8 @@ export const AudioPanel = memo(function AudioPanel({
   turn?: string;
 }) {
   const [listing, setListing] = useState<AudioListing>();
+  const pendingUpload = useRef<string | null>(null);
+  const [uploaded, setUploaded] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -112,8 +114,15 @@ export const AudioPanel = memo(function AudioPanel({
         (next) => {
           if (signal.aborted) return;
           const ids = new Set(listing?.takes.map((t) => t.id));
+          const added = next.takes.filter((t) => !ids.has(t.id));
+          const name = pendingUpload.current;
+          pendingUpload.current = null;
+          const match =
+            added.length === 1 ? added[0] : added.find((t) => t.name === name);
+          setUploaded(name ? match?.id : undefined);
           if (
-            next.takes.some((t) => !ids.has(t.id)) ||
+            added.length ||
+            name ||
             (next.proposal && next.proposal.id !== listing?.proposal?.id)
           )
             setExpanded(true);
@@ -190,7 +199,11 @@ export const AudioPanel = memo(function AudioPanel({
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = '';
-            if (file) void change(() => api.uploadAudio(thread, file));
+            if (file)
+              void change(async () => {
+                await api.uploadAudio(thread, file);
+                pendingUpload.current = file.name;
+              });
           }}
         />
         <Button
@@ -234,6 +247,7 @@ export const AudioPanel = memo(function AudioPanel({
           <AudioPlayer
             thread={thread}
             listing={listing}
+            uploaded={uploaded}
             disabled={busy || !!loadError}
             change={change}
           />

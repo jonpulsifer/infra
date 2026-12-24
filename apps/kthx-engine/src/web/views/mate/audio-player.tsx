@@ -181,11 +181,13 @@ function Preview({
 export function AudioPlayer({
   thread,
   listing,
+  uploaded,
   disabled,
   change,
 }: {
   thread: string;
   listing: AudioListing;
+  uploaded?: string;
   disabled: boolean;
   change: (action: () => Promise<unknown>) => void;
 }) {
@@ -197,7 +199,7 @@ export function AudioPlayer({
     id?: string;
     other?: string;
     cue?: Cue;
-  }>(() => ({ id: options[0]?.id }));
+  }>(() => ({ id: uploaded ?? options[0]?.id }));
   const take = options.find((t) => t.id === choice.id) ?? options[0];
   const other =
     options.find((t) => t.id === choice.other && t !== take) ??
@@ -207,6 +209,15 @@ export function AudioPlayer({
   useEffect(() => {
     if (take?.id !== choice.id) setChoice({ id: take?.id });
   }, [take?.id, choice.id]);
+  useLayoutEffect(() => {
+    if (!uploaded || uploaded === take?.id) return;
+    const player = audio.current;
+    if (player && !player.ended && (!player.paused || player.currentTime > 0)) {
+      setChoice((previous) => ({ ...previous, other: uploaded }));
+    } else {
+      setChoice({ id: uploaded, other: take?.id });
+    }
+  }, [uploaded]);
   if (!take) return null;
   const url = api.audioUrl(thread, take.id);
   function switchTo(id: string) {

@@ -141,6 +141,28 @@ test('MP3 upload is raw, same-origin and size limited; a new take opens the pane
   expect(calls[1]?.init.body).toBe(file);
   expect(calls[2]?.url).toBe(path);
   expect(find('Audio take').textContent).toContain(take.name);
+  expect(find('Preview take').getAttribute('src')).toBe(`${path}/one`);
+  expect(starts).toBe(0);
+});
+
+test('upload selects a fresh take when idle, but never replaces a playing take', async () => {
+  listing.takes = [take];
+  await render();
+  async function upload(id: string) {
+    const file = new File(['mock'], take.name);
+    listing.takes.push({ ...take, id });
+    await trigger('Choose MP3', 'onChange', { files: [file] });
+  }
+  await upload('two');
+  const player = find('Preview take');
+  expect(player.getAttribute('src')).toBe(`${path}/two`);
+  expect(starts).toBe(0);
+  Object.assign(player, { currentTime: 12, paused: false });
+  await upload('three');
+  expect(find('Preview take')).toBe(player);
+  expect(Reflect.get(player, 'currentTime')).toBe(12);
+  await trigger('A/B switch to First.mp3');
+  expect(find('Preview take').getAttribute('src')).toBe(`${path}/three`);
 });
 
 test('new turns reveal takes, de-duplicate library entries and keep the same player on refresh', async () => {
