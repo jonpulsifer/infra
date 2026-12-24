@@ -64,7 +64,10 @@ export class AudioTakes {
     return { takes, library };
   }
 
-  async read(scope: Scope, id: string): Promise<Buffer | undefined> {
+  async read(
+    scope: Scope,
+    id: string,
+  ): Promise<Buffer<ArrayBuffer> | undefined> {
     const [row] = await this.sql`SELECT audio FROM mate_audio_takes
       WHERE id = ${id} AND owner = ${scope.owner} AND (thread = ${scope.thread} OR saved)
         AND ${this.active(scope)}`;
@@ -86,7 +89,7 @@ export class AudioTakes {
   }
 }
 
-export function audioResponse(data: Buffer, range: string | null) {
+export function audioResponse(data: Buffer<ArrayBuffer>, range: string | null) {
   const size = data.length;
   const headers = new Headers({
     'Content-Type': 'audio/mpeg',
