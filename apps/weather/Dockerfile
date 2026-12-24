@@ -10,7 +10,7 @@ RUN apk add --no-cache bash curl unzip \
 
 FROM base AS pruner
 # renovate: datasource=npm depName=turbo
-ARG TURBO_VERSION=2.11.13
+ARG TURBO_VERSION=2.11.17
 WORKDIR /app
 COPY . .
 RUN bun x "turbo@${TURBO_VERSION}" prune weather --docker
