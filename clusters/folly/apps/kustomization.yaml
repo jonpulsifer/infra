@@ -21,7 +21,6 @@ resources:
   - slinky
   - smiirl
   - spire
-  - tally
   - spire-oidc
   - spire-test
   - kthx-engine-target
