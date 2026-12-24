@@ -323,13 +323,21 @@
       automerge: true,
     },
     {
-      description: 'npm stable non-major: one weekly pull request',
+      description: 'npm stable non-major: default weekly group',
       matchDatasources: ['npm'],
       matchCurrentVersion: '!/^0/',
       matchUpdateTypes: ['minor', 'patch'],
       groupName: 'npm non-major',
       groupSlug: 'npm-non-major',
       schedule: ['before 6am on monday'],
+    },
+    {
+      description: 'Test the Bun runtime and its types together, apart from library updates',
+      matchDatasources: ['npm'],
+      matchPackageNames: ['bun', '@types/bun'],
+      matchUpdateTypes: ['minor', 'patch'],
+      groupName: 'Bun runtime and types',
+      groupSlug: 'bun-runtime-and-types',
     },
     {
       description: 'Actions Runner Controller Group',
