@@ -95,7 +95,6 @@ import {
   MemoryArtifactStore,
   PostgresArtifactStore,
 } from './site-tools.ts';
-import type { SlackApi } from './slack.ts';
 import {
   MemorySnapshotStore,
   PostgresSnapshotStore,
@@ -142,14 +141,8 @@ export const RETENTION_SWEEP_MS = 3_600_000;
 const PREFLIGHT_MS = 15 * 60_000;
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-export interface SlackSide {
-  readonly api: SlackApi;
-  readonly listener: ChannelListener;
-}
-
 export interface CrewChannels {
   readonly discord: ChannelListener;
-  readonly slack: (() => Promise<SlackSide>) | null;
   readonly web?: WebSide | null;
 }
 
@@ -209,7 +202,6 @@ interface Running {
   mcp: McpBridge | null;
   chatgpt: Chatgpt | null;
   githubApp: GithubApp | null;
-  slack: SlackSide | null;
   web: WebListener | null;
   automations: Automations | null;
   workflowConsole: PostgresAutomationConsole | null;
@@ -252,7 +244,6 @@ export class Crew {
       guildId: config.guildId,
       allowedUsers: config.allowedUserIds.size,
       allowedChannels: [...config.allowedChannelIds],
-      slack: Boolean(config.slack),
       web: running.web?.port ?? null,
       model: config.brain.model,
       thinking: config.brain.thinking,
@@ -979,14 +970,6 @@ export class Crew {
           );
         })
       : null;
-    const slack = channels.slack
-      ? await channels.slack().catch((error) => {
-          log.error('slack could not be opened; answering on Discord alone', {
-            error: plain(error),
-          });
-          return null;
-        })
-      : null;
     const threads = new Threads({
       opencodeRetired,
       members,
@@ -1096,7 +1079,6 @@ export class Crew {
             voiceChoices,
           },
           storeUp: () => db.up() && turnsReady,
-          slackConnected: () => slack !== null,
           githubConfigured: githubApp !== null,
           githubApp,
           voiceStatus: () =>
@@ -1412,7 +1394,6 @@ export class Crew {
       if (ready && !this.stopping) wakes.start();
     });
     chatgpt?.keeper.start(db.ready);
-    if (slack) await slack.listener.start(threads);
     const webUp = web
       ? await web.start(threads).then(
           () => web,
@@ -1487,7 +1468,6 @@ export class Crew {
       mcp,
       chatgpt,
       githubApp,
-      slack,
       web: webUp,
       automations,
       workflowConsole,
@@ -1580,14 +1560,12 @@ export class Crew {
       threads,
       executor,
       chatgpt,
-      slack,
       web,
       automations,
       workflowConsole,
       wakes,
       mcp,
     } = running;
-    slack?.listener.stop();
     web?.stop();
     channels.discord.stop();
     automations?.stop();
@@ -1605,7 +1583,6 @@ export class Crew {
     } catch (error) {
       log.warn('gateway destroy failed', { error: plain(error) });
     }
-    await slack?.listener.close();
     await web?.close();
     await workflowStopped;
     await mcp?.close().catch(() => {});

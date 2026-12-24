@@ -409,7 +409,6 @@ describe('AdminControl sandboxPool settings', () => {
       settings,
       chatgpt: null,
       storeUp: () => true,
-      slackConnected: () => false,
       githubConfigured: false,
       voiceStatus: () => ({
         bridgeConnected: false,

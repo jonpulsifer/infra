@@ -98,25 +98,12 @@ describe('the people registry', () => {
 
   test('requires distinct, well-formed platform identities for archive ownership', () => {
     const people = parseTestPeople({
-      people: [
-        { ...jo, discordId: '308072071949320204', slackId: 'UAR78LSKC' },
-      ],
+      people: [{ ...jo, discordId: '308072071949320204' }],
     });
     expect(people.get('jo')).toMatchObject({
       discordId: '308072071949320204',
-      slackId: 'UAR78LSKC',
     });
     refused({ people: [{ ...jo, discordId: 'not-a-snowflake' }] }, 'discordId');
-    refused({ people: [{ ...jo, slackId: 'not-a-user' }] }, 'slackId');
-    refused(
-      {
-        people: [
-          { ...jo, slackId: 'UAR78LSKC' },
-          { ...kid, slackId: 'UAR78LSKC' },
-        ],
-      },
-      'shares a Slack id',
-    );
     refused(
       {
         people: [

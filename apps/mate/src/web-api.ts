@@ -104,7 +104,6 @@ import type {
   KthxSitesClient,
   ThreadArtifact,
 } from './site-tools.ts';
-import { escapeSlack, SLACK_WEB_REPLY_MAX } from './slack.ts';
 import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
@@ -354,7 +353,7 @@ export type ThreadView = {
   state: 'idle' | 'queued' | 'running' | 'closed';
   turns?: number;
   updatedAt: string;
-  source?: 'slack' | 'discord';
+  source?: 'discord';
   archived?: boolean;
   favourite?: boolean;
   visibility?: ThreadVisibility;
@@ -610,7 +609,6 @@ const SubagentMessageBody = z.strictObject({
   steerRun: z.number().int().positive().optional(),
   steerCreatedAt: z.string().datetime().optional(),
 });
-const SLACK_ARCHIVE_KEY = /^slack:[A-Z0-9]+:\d+\.\d+$/;
 const SnapshotCreateBody = z.strictObject({
   label: z.string().trim().max(120).nullable().optional(),
 });
@@ -1745,7 +1743,7 @@ export class WebApi {
               .regex(/^[^\r\n]+$/)
               .nullable()
               .optional(),
-            channel: z.enum(['web', 'discord', 'slack']),
+            channel: z.enum(['web', 'discord']),
           }),
         );
         return Response.json(
@@ -2423,7 +2421,7 @@ export class WebApi {
       const candidates = others
         .filter(
           (row) =>
-            row.ref.channel !== 'web' &&
+            row.ref.channel === 'discord' &&
             !isDiscordCall(row.ref) &&
             (!this.profiles.has(row.profile) ||
               this.profiles.get(row.profile)?.mode === 'interactive'),
@@ -2437,7 +2435,7 @@ export class WebApi {
       for (let offset = 0; offset < candidates.length; offset += 4) {
         const found = await Promise.all(
           candidates.slice(offset, offset + 4).map(async (row) => {
-            if (row.ref.channel === 'web') return null;
+            if (row.ref.channel !== 'discord') return null;
             const access = await this.access.platform(person, row);
             if (!access) return null;
             const title = row.topic
@@ -2801,13 +2799,12 @@ export class WebApi {
   ): Promise<Response> {
     if (this.stopped) throw new Refusal(503, 'Crew is restarting');
     const { row } = access;
-    const isSlack = row.ref.channel === 'slack';
-    const channelLabel = isSlack ? 'Slack' : 'Discord';
+    if (row.ref.channel !== 'discord') throw new Refusal(404, 'no such route');
     if (!access.canReply) {
       if (access.canStop) throw new Refusal(404, 'no such route');
       throw new Refusal(
         403,
-        `this ${channelLabel} thread runs outside your agent permissions`,
+        'this Discord thread runs outside your agent permissions',
       );
     }
     const body = await this.body(request, Post);
@@ -2815,17 +2812,16 @@ export class WebApi {
     const content = withFiles(body);
     if (body.image || body.images?.length)
       throw new Refusal(400, 'images can only be sent to web chats');
-    if (isSlack) {
-      if (escapeSlack(content).length > SLACK_WEB_REPLY_MAX)
-        throw new Refusal(400, 'this message is too long to send to Slack');
-    } else if (content.length > DISCORD_WEB_REPLY_MAX) {
+    if (content.length > DISCORD_WEB_REPLY_MAX) {
       throw new Refusal(400, 'this message is too long to send to Discord');
     }
     if (!(await this.recheckReply(person, row)) || !access.authorize('reply'))
       throw new Refusal(403, 'This thread is read-only');
-    const sent = isSlack
-      ? await this.deps.archive?.sendSlack?.(row, person.id, content)
-      : await this.deps.archive?.sendDiscord?.(row, person.id, content);
+    const sent = await this.deps.archive?.sendDiscord?.(
+      row,
+      person.id,
+      content,
+    );
     if (!sent) throw new Refusal(404, 'no such route');
     if (sent.authorId !== access.channelUserId)
       throw new Refusal(403, 'Linked account mismatch');
@@ -2843,18 +2839,15 @@ export class WebApi {
       })
       .catch((error: unknown) =>
         this.deps.log.warn(
-          `posted web reply could not reach the ${channelLabel} queue`,
+          'posted web reply could not reach the Discord queue',
           {
             error: plain(error),
           },
         ),
       );
-    const createdAtMs =
-      !isSlack && /^\d{15,22}$/.test(sent.id)
-        ? Number(BigInt(sent.id) >> 22n) + 1_420_070_400_000
-        : isSlack && /^\d+\.\d+$/.test(sent.id)
-          ? Number(sent.id) * 1_000
-          : this.deps.clock.now();
+    const createdAtMs = /^\d{15,22}$/.test(sent.id)
+      ? Number(BigInt(sent.id) >> 22n) + 1_420_070_400_000
+      : this.deps.clock.now();
     const message: WebMessage = {
       id: sent.id,
       role: 'user',
@@ -3117,8 +3110,7 @@ export class WebApi {
     who: PersonEntry,
     id: string,
   ): Promise<ThreadAccess> {
-    if (!id.startsWith('discord:') && !SLACK_ARCHIVE_KEY.test(id))
-      return this.accessible(who, id);
+    if (!id.startsWith('discord:')) return this.accessible(who, id);
     const row = await this.deps.rows.get(id);
     const access = row?.key === id && (await this.access.platform(who, row));
     if (!access) throw new Refusal(404, 'no such thread');
@@ -3518,9 +3510,7 @@ export class WebApi {
         : undefined;
     const validBefore = local
       ? /^\d{1,15}$/.test(before ?? '')
-      : row.ref.channel === 'slack'
-        ? /^\d+\.\d+$/.test(before ?? '')
-        : /^\d{15,22}$/.test(before ?? '');
+      : /^\d{15,22}$/.test(before ?? '');
     if (before !== undefined && !validBefore) {
       throw new Refusal(400, 'before must be a message id');
     }

@@ -68,7 +68,6 @@ export interface Config {
   readonly githubApp: GithubAppConfig | null;
   readonly sshKeyFile: string | null;
   readonly talosconfigFile: string | null;
-  readonly slack: SlackConfig | null;
   readonly web: WebConfig;
   readonly kthxSites?: KthxSitesConfig | null;
   readonly identityDomain?: string;
@@ -94,14 +93,6 @@ export interface WebConfig {
   readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyAuthConfig | null;
   readonly crewProxyIssuer?: string;
-}
-
-export interface SlackConfig {
-  readonly botToken: string;
-  readonly appToken: string;
-  readonly teamId: string;
-  readonly allowedUserIds: ReadonlySet<string>;
-  readonly allowedChannelIds: ReadonlySet<string>;
 }
 
 export interface VoiceRealtimeConfig {
@@ -286,24 +277,6 @@ function ids(env: Env, key: string): ReadonlySet<string> {
   for (const id of set) {
     if (!/^\d{15,22}$/.test(id)) {
       throw new ConfigError(`${key} holds a non-snowflake entry: ${id}`);
-    }
-  }
-  if (set.size === 0) throw new ConfigError(`${key} is empty`);
-  return set;
-}
-
-const SLACK_ID = /^[A-Z][A-Z0-9]{1,20}$/;
-
-function slackIds(env: Env, key: string): ReadonlySet<string> {
-  const set = new Set(
-    required(env, key)
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-  for (const id of set) {
-    if (!SLACK_ID.test(id)) {
-      throw new ConfigError(`${key} holds a non-Slack id: ${id}`);
     }
   }
   if (set.size === 0) throw new ConfigError(`${key} is empty`);
@@ -933,19 +906,6 @@ export function readPeerSandboxConfig(
   ];
 }
 
-function slack(env: Env): SlackConfig | null {
-  const bot = env.MATE_SLACK_BOT_TOKEN?.trim();
-  const app = env.MATE_SLACK_APP_TOKEN?.trim();
-  if (!bot && !app) return null;
-  return {
-    botToken: required(env, 'MATE_SLACK_BOT_TOKEN'),
-    appToken: required(env, 'MATE_SLACK_APP_TOKEN'),
-    teamId: required(env, 'MATE_SLACK_TEAM_ID'),
-    allowedUserIds: slackIds(env, 'MATE_SLACK_ALLOWED_USER_IDS'),
-    allowedChannelIds: slackIds(env, 'MATE_SLACK_ALLOWED_CHANNEL_IDS'),
-  };
-}
-
 export function readVoiceConfig(env: Env): VoiceConfig {
   const hash = env.MATE_SPEECH_ENGINE_KEY_SHA256?.trim().toLowerCase() || null;
   if (hash !== null && !/^[0-9a-f]{64}$/.test(hash)) {
@@ -1272,7 +1232,6 @@ export function readConfig(env: Env): Config {
     githubApp: githubApp(env, sandbox.checkoutRepo),
     sshKeyFile: env.MATE_SSH_KEY_FILE?.trim() || null,
     talosconfigFile: env.MATE_TALOSCONFIG_FILE?.trim() || null,
-    slack: slack(env),
     web: readWebConfig(env),
     kthxSites: readKthxSitesConfig(env),
     identityDomain: readIdentityDomain(env),

@@ -405,7 +405,6 @@ describe('web admin API', () => {
         voiceChoices: [FALLBACK],
       },
       storeUp: () => storeUp,
-      slackConnected: () => false,
       githubConfigured: true,
       voiceStatus: () => ({
         bridgeConnected: true,
@@ -2129,7 +2128,7 @@ describe('web admin API', () => {
       providers: {
         codex: { enabled: boolean; signIn: { state: string } };
       };
-      channels: { web: { enabled: boolean }; slack: { connected: boolean } };
+      channels: { web: { enabled: boolean } };
       system: { storeUp: boolean; githubConfigured: boolean };
     };
     expect(overview.providers.codex.enabled).toBe(true);
@@ -2138,7 +2137,7 @@ describe('web admin API', () => {
       opencodeGo: { configured: false, readable: false, models: [] },
     });
     expect(overview.channels.web.enabled).toBe(true);
-    expect(overview.channels.slack.connected).toBe(false);
+    expect(overview.channels).not.toHaveProperty('slack');
     expect(overview.system.storeUp).toBe(true);
     expect(overview.system.githubConfigured).toBe(true);
   });
