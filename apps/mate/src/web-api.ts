@@ -1841,14 +1841,21 @@ export class WebApi {
     if (request.headers.has(PROXY_AUTH_HEADER)) {
       const { host, pathname } = new URL(request.url);
       const crewRole = request.headers.get(PROXY_CREW_ROLE_HEADER);
+      const rexUpgrade =
+        (pathname === REX_PATH || REX_TARGET_PATH.test(pathname)) &&
+        crewRole === 'admin' &&
+        request.method === 'GET' &&
+        request.headers.get('upgrade')?.toLowerCase() === 'websocket';
       const allowCrew =
         host === 'crew.kthx.dev' &&
         (crewRole === 'member' || crewRole === 'admin') &&
-        (pathname === TALK_PATH || pathname.startsWith('/api/')) &&
-        !/^\/api\/(?:internal|impersonations|rex(?:-local)?)(?:\/|$)/.test(
-          pathname,
-        ) &&
-        !request.headers.has('x-mate-member-view');
+        !request.headers.has('x-mate-member-view') &&
+        (pathname === TALK_PATH ||
+          rexUpgrade ||
+          (pathname.startsWith('/api/') &&
+            !/^\/api\/(?:internal|impersonations|rex(?:-local)?)(?:\/|$)/.test(
+              pathname,
+            )));
       if (!(await this.verifyProxy(request, allowCrew))) {
         return failed(403, 'the proxy credential was refused');
       }
@@ -2877,7 +2884,13 @@ export class WebApi {
     const allowed = () =>
       this.canUseRex(who) &&
       this.rexRegistry().rows.some((r) => r.enabled && r.host === host);
-    if (!host || !allowed()) return failed(403, 'Owner access required');
+    if (
+      !host ||
+      !allowed() ||
+      (request.headers.has(PROXY_CREW_ROLE_HEADER) &&
+        !this.directOwner(who, request))
+    )
+      return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');
     if (

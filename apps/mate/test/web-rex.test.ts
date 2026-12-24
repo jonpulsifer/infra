@@ -19,7 +19,10 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
       people: ['jo', 'second', 'member'].map((id) => ({
         id,
         name: id,
-        logins: id === 'jo' ? ['owner@example.test'] : [`${id}@example.test`],
+        logins:
+          id === 'jo'
+            ? ['owner@example.test', 'alias@example.test']
+            : [`${id}@example.test`],
         profile: 'operator',
         superAdmin: id !== 'member',
         voiceId: null,
@@ -49,6 +52,7 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
       isAdmin: (person: { superAdmin?: boolean }) => Boolean(person.superAdmin),
     },
     proxyAuth: { verify: async (token: string | null) => token === 'valid' },
+    crewProxyAuth: { verify: async (token: string | null) => token === 'crew' },
   } as unknown as WebApiDeps);
   return Bun.serve({
     hostname: '127.0.0.1',
@@ -97,11 +101,9 @@ test('Rex requires a verified owner on the same console origin and refuses the o
   }
 });
 
-test('each tab gets an isolated, fixed destination connection and loses it on revocation', async () => {
-  let allowed = true;
+function echoUpstream() {
   let count = 0;
-  const hosts: string[] = [];
-  const upstream = Bun.serve<{ id: number }>({
+  return Bun.serve<{ id: number }>({
     hostname: '127.0.0.1',
     port: 0,
     fetch(req, s) {
@@ -119,6 +121,89 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
       },
     },
   });
+}
+
+test('Crew Rex upgrades relay only the direct owner to configured targets', async () => {
+  const upstream = echoUpstream();
+  const hosts: string[] = [];
+  const server = fixture((target) => {
+    hosts.push(target);
+    return new RexSocket(
+      upstream.url.href.replace('http:', 'ws:'),
+      REX_PROTOCOL,
+    );
+  });
+  const crew = {
+    host: 'crew.kthx.dev',
+    origin: 'https://crew.kthx.dev',
+    'x-mate-proxy-auth': 'Bearer crew',
+    'x-mate-person': 'jo',
+    'x-mate-login': 'owner@example.test',
+    'x-mate-crew-role': 'admin',
+  };
+  const connect = (path: string, extra: Record<string, string> = {}) =>
+    new Promise<string | number>((resolve, reject) => {
+      const ws = new RexSocket(
+        `ws://127.0.0.1:${server.port}${path}`,
+        REX_PROTOCOL,
+        {
+          headers: { ...crew, ...extra },
+        },
+      );
+      ws.once('error', reject);
+      ws.once('unexpected-response', (_req, response) => {
+        resolve(response.statusCode ?? 0);
+        response.destroy();
+        ws.terminate();
+      });
+      ws.once('open', () => ws.send('hello'));
+      ws.once('message', (data) => {
+        resolve(data.toString());
+        ws.close();
+      });
+    });
+  try {
+    expect(await connect('/api/rex')).toBe('1:hello');
+    expect(await connect('/api/rex/spore')).toBe('2:hello');
+    expect(await connect('/api/rex/tallboy')).toBe('3:hello');
+    const denied: Record<string, string>[] = [
+      { origin: 'https://foreign.example' },
+      { host: 'foreign.example', origin: 'https://foreign.example' },
+      { 'x-mate-crew-role': 'member' },
+      {
+        'x-mate-person': 'member',
+        'x-mate-login': 'member@example.test',
+        'x-mate-crew-role': 'member',
+      },
+      { 'x-mate-member-view': '1' },
+      { 'x-mate-login': 'alias@example.test' },
+      { 'x-mate-person': 'second', 'x-mate-login': 'second@example.test' },
+      { 'x-mate-proxy-auth': 'Bearer invalid' },
+    ];
+    for (const extra of denied) {
+      expect(await connect('/api/rex', extra)).toBe(403);
+    }
+    for (const path of [
+      '/api/rex/unknown',
+      '/api/rex-local',
+      '/api/rex/spore/nested',
+    ]) {
+      expect(await connect(path)).toBe(403);
+    }
+    expect(
+      (await fetch(new URL('/api/rex', server.url), { headers: crew })).status,
+    ).toBe(403);
+    expect(hosts).toEqual([host, 'spore.example.ts.net', tallboy]);
+  } finally {
+    await server.stop(true);
+    await upstream.stop(true);
+  }
+});
+
+test('each tab gets an isolated, fixed destination connection and loses it on revocation', async () => {
+  let allowed = true;
+  const hosts: string[] = [];
+  const upstream = echoUpstream();
   const server = fixture(
     (h) => {
       hosts.push(h);
