@@ -739,7 +739,6 @@ export class PiBrain implements Brain {
     const session = late.value;
     const queued = row.queued;
     if (!queued?.length) return session;
-    // Admission and queue cleanup commit separately. A restart between them must not replay the input.
     const steered = await this.opened(session).harness.commit(async (tx) => {
       const ids: string[] = [];
       for (const { message } of queued) {
