@@ -670,7 +670,7 @@ export class Crew {
       : undefined;
     const { layout, ...executorTuning } = tuning?.executor ?? {};
     const hasPeers = peerEntries.length > 0;
-    const poolMetrics = hasPeers ? new PoolMetricsAggregator(metrics) : null;
+    const poolMetrics = new PoolMetricsAggregator(metrics);
     const wakeStore = db.sql ? new PostgresWakeStore(db.sql) : null;
     const sharedExecutorDeps = {
       pendingWake: (key: string) =>
@@ -728,14 +728,12 @@ export class Crew {
             config: sandbox,
             clusterName: sandbox.kubeContext,
             shape: () => usableShape(settings.get().sandboxShape, ['gvisor']),
-            metrics: poolMetrics
-              ? scopedPoolMetrics(
-                  metrics,
-                  sandbox.kubeContext,
-                  true,
-                  poolMetrics,
-                )
-              : metrics,
+            metrics: scopedPoolMetrics(
+              metrics,
+              sandbox.kubeContext,
+              true,
+              poolMetrics,
+            ),
             clusterCa: this.edges.kube.ca ?? null,
           })
         : new KubeExecutor(
@@ -747,14 +745,12 @@ export class Crew {
               reconcileThreads: !hasPeers,
               shape: () =>
                 usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
-              metrics: poolMetrics
-                ? scopedPoolMetrics(
-                    metrics,
-                    sandbox.kubeContext,
-                    true,
-                    poolMetrics,
-                  )
-                : metrics,
+              metrics: scopedPoolMetrics(
+                metrics,
+                sandbox.kubeContext,
+                true,
+                poolMetrics,
+              ),
               ...(objects ? { objects } : {}),
               clusterCa: this.edges.kube.ca ?? null,
             },
@@ -789,7 +785,7 @@ export class Crew {
                 settings.get().sandboxShape,
                 runtimesFor(peer.sandbox),
               ),
-            metrics: scopedPoolMetrics(metrics, peer.name, false, poolMetrics!),
+            metrics: scopedPoolMetrics(metrics, peer.name, false, poolMetrics),
           },
           layout,
         ),
@@ -1198,6 +1194,10 @@ export class Crew {
         deliveries,
         ...(automations ? { automations } : {}),
         ...(workflowConsole ? { workflowConsole } : {}),
+        capacity: () => ({
+          turns: threads.capacity(),
+          workers: poolMetrics.capacity(settings.get().sandboxCap),
+        }),
         sandboxInventory: () => executor.inventory(),
         analytics: analytics
           ? (days, viewer) =>

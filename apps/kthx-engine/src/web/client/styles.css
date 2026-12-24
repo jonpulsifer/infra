@@ -552,3 +552,24 @@
     filter: drop-shadow(-3px 0 #7edbe1);
   }
 }
+.capacity-ship .ghost-fleet {
+  width: 100%;
+  margin: 0;
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .capacity-ship {
+    animation: fleet-bob 4s ease-in-out infinite;
+  }
+  .deckhand {
+    animation: patrol ease-in-out infinite alternate;
+  }
+}
+@keyframes patrol {
+  from {
+    transform: translateX(-36%);
+  }
+  to {
+    transform: translateX(36%);
+  }
+}

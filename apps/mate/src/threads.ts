@@ -1329,7 +1329,23 @@ export class Threads {
     return this.freeSlots(lane) > 0 && this.waiting[lane].length === 0;
   }
 
-  private freeSlots(lane: Lane): number {
+  capacity() {
+    return LANES.map((lane) => {
+      let running = 0;
+      for (const thread of this.threads.values()) {
+        if (thread.state === 'turn' && laneOf(thread.profile) === lane)
+          running++;
+      }
+      return {
+        lane,
+        running,
+        ...this.slotUsage(lane),
+        queued: this.waiting[lane].length,
+      };
+    });
+  }
+
+  private slotUsage(lane: Lane) {
     let held = 0;
     for (const thread of this.threads.values()) {
       if (holdsSlot(thread) && laneOf(thread.profile) === lane) held += 1;
@@ -1338,7 +1354,15 @@ export class Threads {
       lane === 'interactive'
         ? (this.deps.config.maxConcurrent ?? Number.POSITIVE_INFINITY)
         : AUTOMATION_CONCURRENCY;
-    return slots - held - this.forgetting[lane];
+    return {
+      cap: Number.isFinite(slots) ? slots : null,
+      used: held + this.forgetting[lane],
+    };
+  }
+
+  private freeSlots(lane: Lane): number {
+    const { cap, used } = this.slotUsage(lane);
+    return (cap ?? Number.POSITIVE_INFINITY) - used;
   }
 
   capsChanged(): void {

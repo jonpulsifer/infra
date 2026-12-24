@@ -48,6 +48,18 @@ export class PoolMetricsAggregator {
 
   constructor(private readonly target: ExecutorInstruments) {}
 
+  capacity(cap: number | null) {
+    return Array.from(this.live, ([pool, used]) => {
+      const queue = this.waiters.get(pool);
+      return {
+        pool,
+        used,
+        cap,
+        queued: (queue?.interactive ?? 0) + (queue?.automation ?? 0),
+      };
+    });
+  }
+
   setLive(pool: string, count: number): void {
     this.live.set(pool, count);
     let total = 0;
