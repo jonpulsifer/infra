@@ -37,8 +37,7 @@ export interface Versioned<T> {
 }
 
 export type FeedUpdate<T> =
-  | { changed: false }
-  | { changed: true; data: T; etag: string | null };
+  { changed: false } | { changed: true; data: T; etag: string | null };
 
 export interface ProjectStore {
   listProjects(): Promise<ProjectSummary[]>;
