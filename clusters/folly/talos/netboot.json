@@ -8,6 +8,6 @@
   "fleet_boot": {
     "kernel": "linuxPackages_6_18"
   },
-  "fleet_boot_alpine_image": "ghcr.io/jonpulsifer/fleet-boot-alpine@sha256:cd7254cf82075e4c64c5305369af7f5930855c62674aa01984cf23ceaadbdd92",
+  "fleet_boot_alpine_image": "ghcr.io/jonpulsifer/fleet-boot-alpine@sha256:00547a59579159193f502739bf47db168fc613d8d9a3060fed2aa1b43cfd59fd",
   "menu_default": "fleetboot"
 }
