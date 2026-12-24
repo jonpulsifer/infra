@@ -24,6 +24,7 @@ export function privateAudioThread(thread: Thread, personId: string) {
   return (
     !thread.source &&
     !thread.archived &&
+    !thread.automationId &&
     thread.role === 'owner' &&
     thread.ownerId === personId &&
     thread.visibility === 'private' &&

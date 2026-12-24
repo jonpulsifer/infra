@@ -105,6 +105,7 @@ test('only a known private, unshared web thread owned by the viewer is eligible'
   expect(privateAudioThread(thread, 'b')).toBe(false);
   for (const patch of [
     { archived: true },
+    { automationId: 'scheduled' },
     { source: 'discord' },
     { source: 'slack' },
     { role: 'editor' },

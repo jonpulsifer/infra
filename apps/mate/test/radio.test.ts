@@ -287,7 +287,7 @@ test('listen validates one inbox MP3 and rechecks access before attaching privat
   const audio = {
     add: async (target: unknown, name: string, data: Buffer) => {
       saved.push({ target, name, data });
-      return 'ok';
+      return 'ok' as const;
     },
   };
   const listen = { action: 'listen', track: 'song' };
