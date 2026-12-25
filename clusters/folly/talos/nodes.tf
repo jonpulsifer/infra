@@ -31,14 +31,10 @@ data "netbox_device_role" "node" {
 }
 
 data "netbox_devices" "nodes" {
-  filter {
-    name  = "site_id"
-    value = data.netbox_site.folly.id
-  }
-  filter {
-    name  = "role_id"
-    value = data.netbox_device_role.node.id
-  }
+  filters = [
+    { name = "site_id", value = data.netbox_site.folly.id },
+    { name = "role_id", value = data.netbox_device_role.node.id },
+  ]
 
   lifecycle {
     postcondition {

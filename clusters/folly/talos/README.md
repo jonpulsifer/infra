@@ -29,7 +29,7 @@ The owner applies this root by hand once, when folly is rebuilt. Atlantis applie
 | Name | Version |
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11 |
-| <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 5.8 |
+| <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 6.0 |
 | <a name="requirement_onepassword"></a> [onepassword](#requirement\_onepassword) | ~> 3.0 |
 | <a name="requirement_talos"></a> [talos](#requirement\_talos) | ~> 0.12 |
 
@@ -37,7 +37,7 @@ The owner applies this root by hand once, when folly is rebuilt. Atlantis applie
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 5.8.0 |
+| <a name="provider_netbox"></a> [netbox](#provider\_netbox) | 6.0.1 |
 
 ## Modules
 
