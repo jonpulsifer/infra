@@ -1,6 +1,9 @@
 resource "netbox_webhook" "fleet_controller" {
-  description = "Wakes the fleet controller on spore"
-  tags        = [local.managed_tag]
+  body_template      = ""
+  additional_headers = ""
+  ca_file_path       = ""
+  description        = "Wakes the fleet controller on spore"
+  tags               = [local.managed_tag]
   lifecycle {
     ignore_changes = [secret]
   }

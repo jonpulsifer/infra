@@ -123,7 +123,10 @@ locals {
 }
 
 resource "netbox_device_type" "node" {
-  for_each = local.models
+  description = ""
+  comments    = ""
+  part_number = ""
+  for_each    = local.models
 
   model           = each.value.name
   slug            = each.key
@@ -134,7 +137,9 @@ resource "netbox_device_type" "node" {
 }
 
 resource "netbox_interface_template" "node" {
-  for_each = local.models
+  description = ""
+  label       = ""
+  for_each    = local.models
 
   device_type_id = netbox_device_type.node[each.key].id
   name           = each.value.interface

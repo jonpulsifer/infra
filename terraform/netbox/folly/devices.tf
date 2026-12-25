@@ -54,6 +54,7 @@ locals {
 }
 
 resource "netbox_ip_address" "node" {
+  comments = ""
   for_each = local.nodes
 
   ip_address          = "${each.value.address}/${local.node_prefix_length}"
@@ -67,7 +68,10 @@ resource "netbox_ip_address" "node" {
 }
 
 resource "netbox_cable" "node" {
-  for_each = local.nodes
+  description = ""
+  comments    = ""
+  label       = ""
+  for_each    = local.nodes
 
   status = "connected"
   tags   = [local.managed_tag]

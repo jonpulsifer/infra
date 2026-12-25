@@ -47,14 +47,19 @@ resource "restapi_object" "mounted_type" {
 }
 
 resource "netbox_device_role" "rack_component" {
-  tags       = []
-  name       = "rack-component"
-  slug       = "rack-component"
-  color_hex  = "607d8b"
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  description = ""
+  comments    = ""
+  tags        = []
+  name        = "rack-component"
+  slug        = "rack-component"
+  color_hex   = "607d8b"
+  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device_type" "rack_component" {
+  description     = ""
+  comments        = ""
+  part_number     = ""
   for_each        = local.rack_inventory.models
   model           = each.value.model
   slug            = "lab-rack-${each.key}"
@@ -66,6 +71,9 @@ resource "netbox_device_type" "rack_component" {
 }
 
 resource "netbox_device" "rack_component" {
+  comments       = ""
+  asset_tag      = ""
+  serial         = ""
   for_each       = local.rack_components
   name           = each.key
   site_id        = local.lab_sites[each.value.rack]

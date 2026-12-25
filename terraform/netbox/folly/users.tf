@@ -5,17 +5,21 @@ resource "random_password" "netbox_user" {
 }
 
 resource "netbox_user" "terraform" {
-  group_ids = []
-  username  = "terraform"
-  password  = random_password.netbox_user["terraform"].result
-  is_active = true
+  first_name = ""
+  last_name  = ""
+  group_ids  = []
+  username   = "terraform"
+  password   = random_password.netbox_user["terraform"].result
+  is_active  = true
 }
 
 resource "netbox_user" "fleetd" {
-  group_ids = []
-  username  = "fleetd"
-  password  = random_password.netbox_user["fleetd"].result
-  is_active = true
+  first_name = ""
+  last_name  = ""
+  group_ids  = []
+  username   = "fleetd"
+  password   = random_password.netbox_user["fleetd"].result
+  is_active  = true
 }
 
 resource "netbox_permission" "terraform_manage" {

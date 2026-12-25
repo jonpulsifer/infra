@@ -46,6 +46,9 @@ data "netbox_device_type" "lab" {
 }
 
 resource "netbox_device_type" "lab" {
+  description     = ""
+  comments        = ""
+  part_number     = ""
   for_each        = { for k, v in local.lab_models : k => v if v.existing_slug == null }
   model           = each.value.model
   slug            = "lab-${replace(lower(each.key), "/[^a-z0-9_-]/", "-")}"
@@ -57,12 +60,14 @@ resource "netbox_device_type" "lab" {
 }
 
 resource "netbox_device_role" "lab" {
-  tags       = []
-  for_each   = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
-  name       = each.key
-  slug       = each.key
-  color_hex  = each.value
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  description = ""
+  comments    = ""
+  tags        = []
+  for_each    = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
+  name        = each.key
+  slug        = each.key
+  color_hex   = each.value
+  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 data "netbox_device_role" "gateway" {
@@ -75,11 +80,13 @@ data "netbox_platform" "lab" {
 }
 
 resource "netbox_platform" "lab" {
-  tags       = []
-  for_each   = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
-  name       = each.key
-  slug       = each.value
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  description = ""
+  comments    = ""
+  tags        = []
+  for_each    = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
+  name        = each.key
+  slug        = each.value
+  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device" "lab" {
@@ -123,12 +130,14 @@ resource "restapi_object" "lab_declared" {
 }
 
 resource "netbox_device_interface" "lab" {
-  for_each  = { for k, v in local.lab_devices : k => v if contains(keys(v), "interface") }
-  device_id = netbox_device.lab[each.key].id
-  name      = each.value.interface
-  type      = each.value.interface == "management" ? "other" : each.value.interface == "wlan0" ? "ieee802.11n" : "1000base-t"
-  mgmt_only = each.value.interface == "management"
-  tags      = [local.managed_tag]
+  description = ""
+  label       = ""
+  for_each    = { for k, v in local.lab_devices : k => v if contains(keys(v), "interface") }
+  device_id   = netbox_device.lab[each.key].id
+  name        = each.value.interface
+  type        = each.value.interface == "management" ? "other" : each.value.interface == "wlan0" ? "ieee802.11n" : "1000base-t"
+  mgmt_only   = each.value.interface == "management"
+  tags        = [local.managed_tag]
 }
 
 resource "restapi_object" "lab_rack" {
@@ -148,6 +157,8 @@ resource "restapi_object" "lab_rack" {
 }
 
 resource "netbox_mac_address" "lab" {
+  description         = ""
+  comments            = ""
   for_each            = local.lab_macs
   mac_address         = upper(each.value)
   device_interface_id = netbox_device_interface.lab[each.key].id
@@ -155,6 +166,8 @@ resource "netbox_mac_address" "lab" {
 }
 
 resource "netbox_ip_address" "lab" {
+  description         = ""
+  comments            = ""
   for_each            = local.lab_addresses
   ip_address          = "${each.value.address}/${each.value.prefix}"
   status              = "active"
@@ -170,14 +183,18 @@ resource "netbox_primary_ip" "lab" {
 }
 
 resource "netbox_device_interface" "lab_wifi" {
-  for_each  = toset(["cloudpi4", "homepi4"])
-  device_id = netbox_device.lab[each.key].id
-  name      = "wlan0"
-  type      = "ieee802.11ac"
-  tags      = [local.managed_tag]
+  description = ""
+  label       = ""
+  for_each    = toset(["cloudpi4", "homepi4"])
+  device_id   = netbox_device.lab[each.key].id
+  name        = "wlan0"
+  type        = "ieee802.11ac"
+  tags        = [local.managed_tag]
 }
 
 resource "netbox_mac_address" "lab_wifi" {
+  description         = ""
+  comments            = ""
   for_each            = netbox_device_interface.lab_wifi
   mac_address         = upper(local.lab_clients.folly.rpis["${each.key}-wifi"].mac)
   device_interface_id = each.value.id
@@ -185,6 +202,8 @@ resource "netbox_mac_address" "lab_wifi" {
 }
 
 resource "netbox_ip_address" "lab_wifi" {
+  description         = ""
+  comments            = ""
   for_each            = netbox_device_interface.lab_wifi
   ip_address          = "${cidrhost(local.lab_networks["folly-anchor"].prefix, local.lab_clients.folly.rpis["${each.key}-wifi"].ip)}/${split("/", local.lab_networks["folly-anchor"].prefix)[1]}"
   status              = "active"

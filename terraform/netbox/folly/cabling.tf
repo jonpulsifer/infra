@@ -4,23 +4,29 @@ locals {
 }
 
 resource "netbox_device_interface" "oldschool_node_port" {
-  for_each  = local.oldschool_node_ports
-  device_id = netbox_device.lab["oldschool-main-switch"].id
-  name      = "Port ${each.value}"
-  type      = "2.5gbase-t"
-  tags      = [local.managed_tag]
+  description = ""
+  label       = ""
+  for_each    = local.oldschool_node_ports
+  device_id   = netbox_device.lab["oldschool-main-switch"].id
+  name        = "Port ${each.value}"
+  type        = "2.5gbase-t"
+  tags        = [local.managed_tag]
 }
 
 resource "netbox_cable" "oldschool_node" {
-  depends_on = [restapi_object.oldschool_panel_mapping]
-  for_each   = local.oldschool_node_ports
-  status     = "connected"
-  tags       = [local.managed_tag]
-  a_side     = { device_interface_ids = [netbox_device_interface.lab[each.key].id] }
-  b_side     = { rear_port_ids = [netbox_device_rear_port.oldschool[each.key].id] }
+  description = ""
+  comments    = ""
+  label       = ""
+  depends_on  = [restapi_object.oldschool_panel_mapping]
+  for_each    = local.oldschool_node_ports
+  status      = "connected"
+  tags        = [local.managed_tag]
+  a_side      = { device_interface_ids = [netbox_device_interface.lab[each.key].id] }
+  b_side      = { rear_port_ids = [netbox_device_rear_port.oldschool[each.key].id] }
 }
 
 resource "netbox_device_rear_port" "oldschool" {
+  label       = ""
   for_each    = local.oldschool_panel_ports
   device_id   = netbox_device.rack_component["oldschool-patch-panel"].id
   name        = tostring(each.value)
@@ -31,6 +37,8 @@ resource "netbox_device_rear_port" "oldschool" {
 }
 
 resource "netbox_device_front_port" "oldschool" {
+  description        = ""
+  label              = ""
   for_each           = local.oldschool_panel_ports
   device_id          = netbox_device.rack_component["oldschool-patch-panel"].id
   name               = tostring(each.value)
@@ -66,40 +74,53 @@ resource "restapi_object" "oldschool_panel_mapping" {
 }
 
 resource "netbox_cable" "oldschool_patch_switch" {
-  depends_on = [restapi_object.oldschool_panel_mapping]
-  for_each   = local.oldschool_node_ports
-  status     = "connected"
-  tags       = [local.managed_tag]
-  a_side     = { front_port_ids = [netbox_device_front_port.oldschool[each.key].id] }
-  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_node_port[each.key].id] }
+  description = ""
+  comments    = ""
+  label       = ""
+  depends_on  = [restapi_object.oldschool_panel_mapping]
+  for_each    = local.oldschool_node_ports
+  status      = "connected"
+  tags        = [local.managed_tag]
+  a_side      = { front_port_ids = [netbox_device_front_port.oldschool[each.key].id] }
+  b_side      = { device_interface_ids = [netbox_device_interface.oldschool_node_port[each.key].id] }
 }
 
 resource "netbox_device_interface" "oldschool_switch_uplink" {
-  device_id = netbox_device.lab["oldschool-main-switch"].id
-  name      = "Port 9"
-  type      = "10gbase-t"
-  tags      = [local.managed_tag]
+  description = ""
+  label       = ""
+  device_id   = netbox_device.lab["oldschool-main-switch"].id
+  name        = "Port 9"
+  type        = "10gbase-t"
+  tags        = [local.managed_tag]
 }
 
 resource "netbox_device_interface" "oldschool_gateway_lan" {
-  device_id = netbox_device.lab["oldschool-gateway"].id
-  name      = "Port 4"
-  type      = "2.5gbase-t"
-  tags      = [local.managed_tag]
+  description = ""
+  label       = ""
+  device_id   = netbox_device.lab["oldschool-gateway"].id
+  name        = "Port 4"
+  type        = "2.5gbase-t"
+  tags        = [local.managed_tag]
 }
 
 resource "netbox_cable" "oldschool_uplink_switch" {
-  depends_on = [restapi_object.oldschool_panel_mapping]
-  status     = "connected"
-  tags       = [local.managed_tag]
-  a_side     = { front_port_ids = [netbox_device_front_port.oldschool["uplink"].id] }
-  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_switch_uplink.id] }
+  description = ""
+  comments    = ""
+  label       = ""
+  depends_on  = [restapi_object.oldschool_panel_mapping]
+  status      = "connected"
+  tags        = [local.managed_tag]
+  a_side      = { front_port_ids = [netbox_device_front_port.oldschool["uplink"].id] }
+  b_side      = { device_interface_ids = [netbox_device_interface.oldschool_switch_uplink.id] }
 }
 
 resource "netbox_cable" "oldschool_uplink_gateway" {
-  depends_on = [restapi_object.oldschool_panel_mapping]
-  status     = "connected"
-  tags       = [local.managed_tag]
-  a_side     = { rear_port_ids = [netbox_device_rear_port.oldschool["uplink"].id] }
-  b_side     = { device_interface_ids = [netbox_device_interface.oldschool_gateway_lan.id] }
+  description = ""
+  comments    = ""
+  label       = ""
+  depends_on  = [restapi_object.oldschool_panel_mapping]
+  status      = "connected"
+  tags        = [local.managed_tag]
+  a_side      = { rear_port_ids = [netbox_device_rear_port.oldschool["uplink"].id] }
+  b_side      = { device_interface_ids = [netbox_device_interface.oldschool_gateway_lan.id] }
 }

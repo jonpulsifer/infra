@@ -1,9 +1,13 @@
 resource "netbox_site" "oldschool" {
-  name        = "oldschool"
-  slug        = "oldschool"
-  description = "The remote lab site; offsite in cluster and network configuration"
-  status      = "active"
-  tags        = [local.managed_tag]
+  comments         = ""
+  facility         = ""
+  physical_address = ""
+  shipping_address = ""
+  name             = "oldschool"
+  slug             = "oldschool"
+  description      = "The remote lab site; offsite in cluster and network configuration"
+  status           = "active"
+  tags             = [local.managed_tag]
 
   depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
@@ -32,7 +36,11 @@ locals {
 }
 
 resource "netbox_rack" "lab" {
-  for_each = local.racks
+  comments    = ""
+  asset_tag   = ""
+  facility_id = ""
+  serial      = ""
+  for_each    = local.racks
 
   name        = each.value.name
   site_id     = local.lab_sites[each.key]
