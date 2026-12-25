@@ -26,7 +26,7 @@ ARG BAT_VERSION=0.27.0
 # renovate: datasource=github-releases depName=cilium/cilium-cli
 ARG CILIUM_CLI_VERSION=0.20.3
 # renovate: datasource=custom.cnpg-operator depName=cloudnative-pg/cloudnative-pg
-ARG CNPG_VERSION=1.30.2
+ARG CNPG_VERSION=1.31.0
 # renovate: datasource=github-releases depName=open-policy-agent/conftest
 ARG CONFTEST_VERSION=0.71.1
 # renovate: datasource=github-releases depName=terrastruct/d2
