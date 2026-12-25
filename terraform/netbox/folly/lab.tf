@@ -57,6 +57,7 @@ resource "netbox_device_type" "lab" {
 }
 
 resource "netbox_device_role" "lab" {
+  tags       = []
   for_each   = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
   name       = each.key
   slug       = each.key
@@ -74,6 +75,7 @@ data "netbox_platform" "lab" {
 }
 
 resource "netbox_platform" "lab" {
+  tags       = []
   for_each   = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
   name       = each.key
   slug       = each.value
@@ -147,7 +149,7 @@ resource "restapi_object" "lab_rack" {
 
 resource "netbox_mac_address" "lab" {
   for_each            = local.lab_macs
-  mac_address         = each.value
+  mac_address         = upper(each.value)
   device_interface_id = netbox_device_interface.lab[each.key].id
   tags                = [local.managed_tag]
 }
@@ -177,7 +179,7 @@ resource "netbox_device_interface" "lab_wifi" {
 
 resource "netbox_mac_address" "lab_wifi" {
   for_each            = netbox_device_interface.lab_wifi
-  mac_address         = local.lab_clients.folly.rpis["${each.key}-wifi"].mac
+  mac_address         = upper(local.lab_clients.folly.rpis["${each.key}-wifi"].mac)
   device_interface_id = each.value.id
   tags                = [local.managed_tag]
 }

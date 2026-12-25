@@ -1,4 +1,9 @@
 resource "netbox_webhook" "fleet_controller" {
+  description = "Wakes the fleet controller on spore"
+  tags        = [local.managed_tag]
+  lifecycle {
+    ignore_changes = [secret]
+  }
   name              = "fleet-controller"
   payload_url       = "http://${local.anchor_topology.SPORE_IP}:8446/webhook"
   http_method       = "POST"

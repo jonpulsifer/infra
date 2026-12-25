@@ -47,6 +47,7 @@ resource "restapi_object" "mounted_type" {
 }
 
 resource "netbox_device_role" "rack_component" {
+  tags       = []
   name       = "rack-component"
   slug       = "rack-component"
   color_hex  = "607d8b"
