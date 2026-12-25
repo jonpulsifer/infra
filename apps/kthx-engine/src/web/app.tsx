@@ -74,16 +74,16 @@ export type Configuration =
 
 const ASK_TIMEOUT_MS = 10_000;
 
-function retryCrewSession() {
-  if (!isCrewHost()) return;
+function retryCrewSession(): boolean {
   try {
     const key = 'crew:last-session-retry';
     const now = Date.now();
-    if (now - Number(sessionStorage.getItem(key)) < 60_000) return;
+    if (now - Number(sessionStorage.getItem(key)) < 60_000) return false;
     sessionStorage.setItem(key, String(now));
     location.reload();
+    return true;
   } catch {
-    return;
+    return false;
   }
 }
 
@@ -110,6 +110,16 @@ export function App() {
 
   useEffect(() => {
     let live = true;
+    let retrying = false;
+    const onExpired = () => {
+      if (retrying) return;
+      if (!memberView && isCrewHost()) {
+        retrying = retryCrewSession();
+        if (retrying) return;
+        setCrewSignIn(true);
+      }
+      setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
+    };
     readSession()
       .then(
         ({
@@ -137,36 +147,15 @@ export function App() {
       )
       .catch((error) => {
         if (!live) return;
-        if (error instanceof CrewSignInRequired) {
-          if (!memberView) retryCrewSession();
-          setCrewSignIn(true);
-          setGate({
-            state: 'anonymous',
-            claimed: true,
-            gatewayUnlinked: false,
-          });
-        } else {
-          setGate({ state: 'unavailable' });
-        }
+        if (error instanceof CrewSignInRequired) onExpired();
+        else setGate({ state: 'unavailable' });
       });
-    return () => {
-      live = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const onExpired = () => {
-      if (!memberView && isCrewHost()) {
-        setCrewSignIn(true);
-        retryCrewSession();
-      }
-      setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
-    };
     addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     const timer = memberView
       ? setTimeout(onExpired, Math.max(0, memberView.expiresAt - Date.now()))
       : undefined;
     return () => {
+      live = false;
       clearTimeout(timer);
       removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
     };

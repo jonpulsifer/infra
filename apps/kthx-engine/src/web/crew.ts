@@ -1,8 +1,5 @@
-export function isCrewHost(): boolean {
-  return (
-    typeof location !== 'undefined' &&
-    location.origin === 'https://crew.kthx.dev'
-  );
+export function isCrewHost(origin = globalThis.location?.origin): boolean {
+  return origin === 'https://crew.kthx.dev';
 }
 
 export function installCrew() {

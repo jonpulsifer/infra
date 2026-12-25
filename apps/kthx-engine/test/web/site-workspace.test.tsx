@@ -5,7 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import type { SiteView } from '../../src/commands/views.ts';
 import { parseEvent } from '../../src/web/views/mate/lib/events.ts';
 import { siteLink } from '../../src/web/views/mate/lib/links-handoff.ts';
-import { ARTIFACT_IFRAME_SANDBOX } from '../../src/web/views/sites/preview.tsx';
+import {
+  ARTIFACT_IFRAME_SANDBOX,
+  SitePreview,
+} from '../../src/web/views/sites/preview.tsx';
 import { SiteDetail } from '../../src/web/views/sites/site.tsx';
 import { SITE_VIEW } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
@@ -42,6 +45,45 @@ describe('the site workspace', () => {
       }
       for (const visibility of ['unlisted', 'public'])
         expect(siteLink('acme', visibility, url, origin)).toBe(url);
+    }
+  });
+
+  test('Crew opens private sites through the Sites edge, not its blocked management API', () => {
+    const url = 'https://acme.kthx.dev/notes?q=1#today';
+    expect(siteLink('acme', 'private', url, 'https://crew.kthx.dev')).toBe(url);
+  });
+
+  test('a Crew preview loads the site without calling the management API', async () => {
+    const calls: string[] = [];
+    const dom = installDomShim({
+      location: { origin: 'https://crew.kthx.dev' },
+      fetch: async (path: string) => {
+        calls.push(path);
+        return Response.json({});
+      },
+    });
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    try {
+      await act(async () => {
+        root.render(
+          <SitePreview
+            site="acme"
+            url="https://acme.kthx.dev"
+            version={3}
+            authenticated
+            mobile={false}
+            nonce={0}
+          />,
+        );
+      });
+      expect(calls).toEqual([]);
+      expect(host.childNodes[0]?.getAttribute('src')).toBe(
+        'https://acme.kthx.dev/?_preview=3',
+      );
+    } finally {
+      act(() => root.unmount());
+      dom.restore();
     }
   });
 

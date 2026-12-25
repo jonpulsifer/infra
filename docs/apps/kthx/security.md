@@ -42,7 +42,7 @@ The proxy checks Crew's registry, replaces identity headers and supplies per-ser
 
 ### Crew browser sign-in
 
-`CREW_OIDC_ENABLED=false` in `clusters/offsite/apps/kthx-engine/proxy.yaml` disables sign-in on `crew.kthx.dev`. The tsidp callback is `https://crew.kthx.dev/internal/auth/tailscale/callback`. Restart proxy replicas after client rotation.
+The private proxy signs browsers in through Tailscale for 24 hours. The shared proxy keeps `CREW_OIDC_ENABLED=false`. The tsidp callback is `https://crew.kthx.dev/internal/auth/tailscale/callback`. Restart private proxy replicas after client rotation.
 
 ### Test member access
 

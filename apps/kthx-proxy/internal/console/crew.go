@@ -34,7 +34,7 @@ const (
 	crewSession    = "__Host-crew_session"
 	crewFlow       = "__Host-crew_oidc"
 	crewFlowAge    = 5 * time.Minute
-	crewSessionAge = time.Hour
+	crewSessionAge = 24 * time.Hour
 )
 
 type CrewPeople interface {

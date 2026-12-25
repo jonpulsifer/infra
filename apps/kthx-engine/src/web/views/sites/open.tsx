@@ -8,7 +8,8 @@ export function OpenSite({ site, next }: { site: string; next: string }) {
     void api
       .siteHandoff(site, { next, restricted: true })
       .then(({ url }) => {
-        if (!cancelled) location.replace(url);
+        if (cancelled) return;
+        location.replace(next.includes('#') ? url : url + location.hash);
       })
       .catch((cause) => {
         if (!cancelled)
