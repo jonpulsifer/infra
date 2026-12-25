@@ -41,6 +41,7 @@ export interface CrewSettings extends VoicePolicy {
 
   readonly agentRoster: AgentRoster | null;
   readonly personalGithub: PersonalGithub | null;
+  readonly agentPolicy?: import('./prompt-defaults.ts').Policy | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
   readonly fallbackModel: string | null;
@@ -69,7 +70,10 @@ export interface CrewSettings extends VoicePolicy {
   readonly sandboxCap: number | null;
 }
 
-type ReadSettingKey = Exclude<keyof CrewSettings, 'agentGuardrails'>;
+type ReadSettingKey = Exclude<
+  keyof CrewSettings,
+  'agentGuardrails' | 'agentPolicy'
+>;
 export type SettingKey = Exclude<ReadSettingKey, 'personalGithub'>;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
@@ -128,11 +132,19 @@ const SpacesSchema = z
   .refine((ids) => new Set(ids).size === ids.length);
 
 const GuardrailsText = z.string().trim().min(1).max(16_000);
+const PolicySchema = z
+  .strictObject({
+    core: GuardrailsText.nullable(),
+    vault: GuardrailsText.nullable(),
+  })
+  .nullable()
+  .optional();
 const Revision = z.number().int().nonnegative();
 export const GuardrailsChangeSchema = z.union([
   z.strictObject({
     expectedRevision: Revision,
     text: GuardrailsText.nullable(),
+    policy: PolicySchema,
   }),
   z.strictObject({ expectedRevision: Revision, rollbackTo: Revision }),
 ]);
@@ -140,6 +152,7 @@ export type GuardrailsChange = z.infer<typeof GuardrailsChangeSchema>;
 const AuditEntry = z.strictObject({
   revision: Revision.positive(),
   text: GuardrailsText.nullable(),
+  policy: PolicySchema,
   at: z.number(),
   actor: z.string(),
   rollbackTo: Revision.optional(),
@@ -147,6 +160,7 @@ const AuditEntry = z.strictObject({
 const GuardrailsStateSchema = z.strictObject({
   revision: Revision,
   text: GuardrailsText.nullable(),
+  policy: PolicySchema,
   history: z.array(AuditEntry),
 });
 export type GuardrailsState = z.infer<typeof GuardrailsStateSchema>;
@@ -398,9 +412,9 @@ export class PostgresSettingsStore implements SettingsStore {
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;
       if (row.key === GUARDRAILS_KEY) {
-        result.agentGuardrails = GuardrailsStateSchema.parse(
-          JSON.parse(row.value),
-        ).text;
+        const state = GuardrailsStateSchema.parse(JSON.parse(row.value));
+        result.agentGuardrails = state.text;
+        result.agentPolicy = state.policy ?? null;
         continue;
       }
       const key = row.key === ROSTER_KEY ? 'agentRoster' : row.key;
@@ -579,6 +593,7 @@ export class MemorySettingsStore implements SettingsStore {
     return {
       ...Object.fromEntries(this.values),
       agentGuardrails: this.guardrails.text,
+      agentPolicy: this.guardrails.policy ?? null,
     } as Partial<CrewSettings>;
   }
 
@@ -825,14 +840,21 @@ export class RuntimeSettings {
     const target = state.history.find(({ revision }) => revision === rollback);
     if (rollback !== undefined && rollback !== 0 && !target) return 'missing';
     const text = 'text' in change ? change.text : (target?.text ?? null);
+    const policy =
+      'text' in change
+        ? change.policy === undefined
+          ? state.policy
+          : change.policy
+        : target?.policy;
+    const snapshot = { text, ...(policy ? { policy } : {}) };
     const revision = state.revision + 1;
     const next = {
       revision,
-      text,
+      ...snapshot,
       history: [
         {
           revision,
-          text,
+          ...snapshot,
           actor,
           at,
           ...(rollback === undefined ? {} : { rollbackTo: rollback }),
@@ -841,7 +863,11 @@ export class RuntimeSettings {
       ],
     };
     if (!(await this.store.saveGuardrails(next))) return 'conflict';
-    this.current = { ...this.current, agentGuardrails: text };
+    this.current = {
+      ...this.current,
+      agentGuardrails: text,
+      agentPolicy: policy ?? null,
+    };
     this.emit();
     return next;
   }

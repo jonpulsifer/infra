@@ -59,7 +59,7 @@ import {
   previewSections,
 } from './profile.ts';
 import { lists, type Profile, validateProfiles } from './profiles.ts';
-import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+
 import { Radio } from './radio.ts';
 import { PostgresRecallSource } from './recall.ts';
 import {
@@ -392,7 +392,7 @@ export class Crew {
     };
     const promptSource = await loadPromptSource({
       root: profileRoot,
-      guardrails: () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+      guardrails: () => settings.get(),
       ...(repoSources
         ? {
             trustedRepositoryContext: (
@@ -1029,10 +1029,8 @@ export class Crew {
           settings,
           apertureStatus: budget?.status,
           agents,
-          playground: createPlayground(
-            setup.direct,
-            pickerWebModels,
-            () => settings.get().agentGuardrails ?? DEFAULT_GUARDRAILS,
+          playground: createPlayground(setup.direct, pickerWebModels, () =>
+            settings.get(),
           ),
           promptSections: async (profile, channel, requester, person) => {
             const toolNames = brain.previewTools(profile, channel, person.id);

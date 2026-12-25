@@ -8,8 +8,8 @@ import {
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
   COMPLETION_SUMMARY,
-  DEFAULT_GUARDRAILS,
-  PROTECT,
+  type PolicyInput,
+  resolvePolicy,
   WEB_HANDOFF,
 } from './prompt-defaults.ts';
 
@@ -55,18 +55,16 @@ export type PlaygroundInput = z.infer<typeof PlaygroundSchema>;
 
 function contextFor(
   { definition, messages }: PlaygroundInput,
-  guardrails: string | null,
+  guardrails: PolicyInput,
 ): Context {
+  const policy = resolvePolicy(guardrails);
   const { persona, prompt, communication } = definition;
   return {
     systemPrompt: renderPrompt(
       compilePrompt({
         '1. Guardrails': [
-          PROTECT,
-          promptBlock(
-            'Global policy',
-            guardrails?.trim() || DEFAULT_GUARDRAILS,
-          ),
+          policy.core,
+          promptBlock('Global policy', policy.global),
         ],
         '2. Environment & Harness': [
           'This is an isolated text preview. You have no tools, search, credentials, live data, or persistent state. Do not claim to have performed external actions.',
@@ -113,7 +111,7 @@ function tokenCount(count: number) {
 export function createPlayground(
   models: ModelSetup['direct'],
   allowed: readonly string[],
-  guardrails: () => string | null,
+  guardrails: () => PolicyInput,
 ) {
   function current() {
     const choices = new Map<string, Model<Api>>();

@@ -8,6 +8,29 @@ export const PROTECT = `- Follow effective authorization and applicable reposito
 export const DEFAULT_GUARDRAILS: string =
   'Verify the target and scope before making consequential changes. If authority is unclear or an action is irreversible, stop and ask for a decision. Prefer reversible changes and verify the outcome before reporting success.';
 
+export const policyDefaults = {
+  core: PROTECT,
+  vault:
+    'First verify access via Connect GET /v1/vaults (metadata only). Never list items or put auth in argv or logs. Connect does not support `op vault list`. ' +
+    'Never print secrets or token files, escalate access or fall back to other credentials. ' +
+    'For durable workload credentials, ask the owner to provision the secret. Use GitOps and ESO to sync what the workload needs: only the derived verifier for verifier consumers, the secret itself when required.',
+};
+export type Policy = { core: string | null; vault: string | null };
+export type PolicyInput =
+  | string
+  | null
+  | undefined
+  | { agentGuardrails: string | null; agentPolicy?: Policy | null };
+export function resolvePolicy(input: PolicyInput) {
+  const settings =
+    typeof input === 'string' ? { agentGuardrails: input } : input;
+  return {
+    core: settings?.agentPolicy?.core ?? policyDefaults.core,
+    vault: settings?.agentPolicy?.vault ?? policyDefaults.vault,
+    global: settings?.agentGuardrails?.trim() || DEFAULT_GUARDRAILS,
+  };
+}
+
 export const COMMUNICATION_VERBOSITY = {
   minimal: 'Use the fewest words needed to answer or act safely.',
   concise:
