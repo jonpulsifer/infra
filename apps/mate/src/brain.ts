@@ -2612,6 +2612,18 @@ Continue only the interrupted request from the saved conversation. Check the act
             agent.privateMcp?.includes(name))
       );
     };
+    const scoped = profile.privateSiteTools !== undefined;
+    const scopeAllows = (name: string) => {
+      if (!scoped) return true;
+      const owner = row.person ? this.deps.crewAccess?.(row.person) : undefined;
+      return !!(
+        owner &&
+        owner.person.id === row.person &&
+        (!owner.admin.crewOperator ||
+          owner.admin.crewOperator() === owner.person.profile) &&
+        owner.admin.scopedOptions?.(owner.person).tools.includes(name)
+      );
+    };
     const tools = [
       ...previews,
       ...(radio ? [radio] : []),
@@ -2623,14 +2635,13 @@ Continue only the interrupted request from the saved conversation. Check the act
       ),
     ];
     return tools
-      .filter((tool) => allowed(row, profile, tool))
+      .filter((tool) => allowed(row, profile, tool) && scopeAllows(tool.name))
       .map((tool) => ({
         ...tool,
         execute: async (params, api, context) => {
           const turn = this.threads.get(row.key)?.turn;
           const current = await this.deps.store.get(row.key);
           const members = await this.deps.members?.listForThread(row.key);
-          const scoped = profile.privateSiteTools !== undefined;
           const elevenLabs = tool.name.startsWith('elevenlabs_');
           const ownerGranted = (live: ThreadRow | undefined) => {
             if (
@@ -2642,17 +2653,7 @@ Continue only the interrupted request from the saved conversation. Check the act
               (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool))
             )
               return false;
-            if (!scoped) return true;
-            const owner = row.person
-              ? this.deps.crewAccess?.(row.person)
-              : undefined;
-            return !!(
-              owner &&
-              owner.person.id === row.person &&
-              owner.admin
-                .scopedOptions?.(owner.person)
-                .tools.includes(tool.name)
-            );
+            return scopeAllows(tool.name);
           };
           if ((scoped || elevenLabs) && !ownerGranted(current))
             throw Error('Private owner grant required');

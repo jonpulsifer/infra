@@ -145,6 +145,7 @@ export type Connector = {
   signInHost?: string;
   enabled?: string[];
   flowHelpers?: string[];
+  reviewAgentTools?: boolean;
   scopedTools?: string[];
   descriptions?: Record<string, string>;
 };
@@ -217,7 +218,7 @@ export const api = {
   enableElevenLabs: (tools: string[]) =>
     call('/api/mate/admin/connectors/elevenlabs/tools', {
       method: 'PUT',
-      body: { tools },
+      body: { tools, approvedForAgents: true },
     }),
   me: (signal?: AbortSignal) => call<Me>('/api/mate/me', { signal }),
   setDefaultSprite: (sprite: SpriteRecipe | null) =>

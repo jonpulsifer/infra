@@ -1021,6 +1021,7 @@ export class Crew {
       : null;
     const admin = channels.web
       ? createAdminControl({
+          elevenLabsAgentTools: () => oauth?.agentTools,
           radio: !!radio,
           config,
           people: channels.web.people,

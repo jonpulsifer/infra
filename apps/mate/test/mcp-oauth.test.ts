@@ -58,6 +58,7 @@ test('consent binds the owner, issuer, one-time state and PKCE to the published 
       .digest('base64url'),
   ).toBe(params.get('code_challenge')!);
   expect(oauth.enabled).toEqual([]);
+  expect(oauth.agentTools).toBeUndefined();
   callback.set('state', new URL(oauth.start('jo')).searchParams.get('state')!);
   callback.set('iss', 'https://untrusted.invalid');
   expect(() => oauth.finish('jo', callback)).toThrow();
@@ -101,6 +102,34 @@ test('restart rotates a refresh token once, retains approvals and forgets a revo
   );
   await expect(restored.access()).rejects.toThrow();
   expect(await store.load()).toBeNull();
+});
+
+test('only explicit agent approval survives token rotation and restart', async () => {
+  const store = memory();
+  const tools = ['elevenlabs_creative_get_flow_node_types'];
+  await store.save({
+    access: 'test',
+    refresh: 'rotate',
+    tools,
+    catalogueVersion: 1,
+    expires: 0,
+  });
+  const rotate = async () =>
+    Response.json({
+      access_token: 'next',
+      token_type: 'bearer',
+      expires_in: 3600,
+    });
+  const oauth = new McpOAuth(elevenLabs, store, rotate);
+  await oauth.access();
+  expect(oauth.agentTools).toBeUndefined();
+  await oauth.enable(tools, true);
+  await store.save({ ...(await store.load())!, expires: 0 });
+  const resumed = new McpOAuth(elevenLabs, store, rotate);
+  await resumed.access();
+  expect(resumed.agentTools).toEqual(tools);
+  await resumed.disconnect();
+  expect(resumed.agentTools).toBeUndefined();
 });
 
 test('only approved tools reach the owner bridge and disconnect blocks stale tools', async () => {

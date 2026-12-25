@@ -163,7 +163,12 @@ function ConnectorRow({
       </div>
       {name === 'elevenlabs' && server.enabled && (
         <ElevenLabsControls
-          key={JSON.stringify([server.connected, server.enabled, tools])}
+          key={JSON.stringify([
+            server.connected,
+            server.enabled,
+            server.reviewAgentTools,
+            tools,
+          ])}
           server={server}
           reload={reload}
         />
@@ -212,7 +217,9 @@ function ElevenLabsControls({
 }) {
   const [picks, setPicks] = useState(server.enabled ?? []);
   const [query, setQuery] = useState('');
-  const [selectedOnly, setSelectedOnly] = useState(false);
+  const [selectedOnly, setSelectedOnly] = useState(
+    server.reviewAgentTools ?? false,
+  );
   const search = query.trim().toLowerCase();
   const helpers = server.flowHelpers ?? [];
   const visible = server.tools.filter(
@@ -261,11 +268,17 @@ function ElevenLabsControls({
       )}
       {server.connected && server.online && (
         <fieldset className="space-y-2" disabled={busy}>
-          <legend>Enable tools here, then grant them to the agent.</legend>
+          <legend>Choose tools for private owner chats.</legend>
           <p className="text-xs text-muted-foreground">
-            Workspace permissions still apply. Tools marked “Scoped” can also be
-            granted to restricted agents.
+            Each agent can use only the tools selected here and in its settings.
+            Restricted agents can use tools marked “Scoped”.
           </p>
+          {server.reviewAgentTools && (
+            <p className="text-xs text-primary">
+              Review your selections once. Saving lets restricted agents use
+              matching tools even if Personal chat has them turned off.
+            </p>
+          )}
           <Input
             type="search"
             placeholder="Search names and descriptions…"
@@ -336,12 +349,13 @@ function ElevenLabsControls({
             size="sm"
             disabled={
               busy ||
-              (picks.length === server.enabled?.length &&
+              (!server.reviewAgentTools &&
+                picks.length === server.enabled?.length &&
                 picks.every((t) => server.enabled?.includes(t)))
             }
             onClick={() => void run('save')}
           >
-            Save tools
+            {server.reviewAgentTools ? 'Confirm tools' : 'Save tools'}
           </Button>
         </fieldset>
       )}

@@ -1898,21 +1898,33 @@ describe('profiles', () => {
   test('scoped Flow tools require a private direct owner turn and a live approval', async () => {
     const model = faux();
     const name = 'elevenlabs_creative_generate_in_flow';
+    const helper = 'elevenlabs_creative_get_flow_node_types';
     const id = 'disco-studio';
     const profiles = new Map(profilesFor(model.setup));
     const { CHAT_ONLY } = await import('../src/profiles.ts');
     profiles.set(id, {
       ...profiles.get('short')!,
-      profile: { ...CHAT_ONLY, id, privateSiteTools: [], privateMcp: [name] },
+      profile: {
+        ...CHAT_ONLY,
+        id,
+        privateSiteTools: [],
+        privateMcp: [name, helper],
+      },
     });
     let calls = 0;
     let enabled = true;
+    let helpers = false;
+    const discover = kthxTool(helper);
     const flow = kthxTool(name, async () => {
       calls++;
       return 'ok';
     });
     const mcp = Object.assign(new FakeBridge(), {
-      ownerTools: () => [flow, kthxTool('elevenlabs_account_get_usage')],
+      ownerTools: () => [
+        flow,
+        discover,
+        kthxTool('elevenlabs_account_get_usage'),
+      ],
     });
     const access = {
       person: {
@@ -1923,7 +1935,9 @@ describe('profiles', () => {
       admin: {
         canManageAgents: () => true,
         isSuperAdmin: () => true,
-        scopedOptions: () => ({ tools: enabled ? [name] : [] }),
+        scopedOptions: () => ({
+          tools: enabled ? [name, ...(helpers ? [helper] : [])] : [],
+        }),
       },
     } as unknown as CrewAccess;
     const built = build(model, {
@@ -1941,7 +1955,15 @@ describe('profiles', () => {
       crewOwner: true,
     });
     expect(asked[0]?.tools).toContain(name);
+    expect(asked[0]?.tools).not.toContain(helper);
     expect(asked[0]?.tools).not.toContain('elevenlabs_account_get_usage');
+    helpers = true;
+    mcp.set([]);
+    await built.brain.prompt(session, 'check', new Recorder(), {
+      ...ASKER,
+      crewOwner: true,
+    });
+    expect(asked[1]?.tools).toContain(helper);
     const run = async (key: string) => {
       model.script(tool(name, {}, key), fauxAssistantMessage('done'));
       await built.brain.prompt(session, 'run', new Recorder(), {

@@ -1483,6 +1483,12 @@ export class WebApi {
           ? {
               ...server,
               connected: oauth.connected,
+              reviewAgentTools:
+                !oauth.agentTools &&
+                scopedVoice.some(
+                  (name) =>
+                    server.tools.includes(name) && oauth.enabled.includes(name),
+                ),
               flowHelpers: flowHelpers.filter((name) =>
                 server.tools.includes(name),
               ),
@@ -1563,9 +1569,12 @@ export class WebApi {
         return json({ revoked });
       }
       if (method === 'PUT' && action === 'tools') {
-        const { tools } = await this.body(
+        const { tools, approvedForAgents } = await this.body(
           request,
-          z.strictObject({ tools: z.array(z.string().max(64)).max(512) }),
+          z.strictObject({
+            tools: z.array(z.string().max(64)).max(512),
+            approvedForAgents: z.literal(true).optional(),
+          }),
         );
         const current = bridge?.status?.().find((s) => s.name === name);
         if (
@@ -1574,7 +1583,7 @@ export class WebApi {
           tools.some((t) => !current.tools.includes(t))
         )
           return failed(409, 'Refresh the tool list before saving');
-        await oauth.enable([...new Set(tools)]);
+        await oauth.enable([...new Set(tools)], approvedForAgents);
         await bridge?.reload?.(name);
         return json({ ok: true });
       }
