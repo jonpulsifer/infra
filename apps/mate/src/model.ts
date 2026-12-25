@@ -26,7 +26,19 @@ export { CHATGPT_PROVIDER } from './route.ts';
 export const CHATGPT_MODEL = 'gpt-6-sol';
 
 export function defaultProviders(): Provider[] {
-  return [openaiCodexProvider(), apertureProvider()];
+  const codex = openaiCodexProvider();
+  const models = codex.getModels().map((model) => ({
+    ...model,
+    headers: {
+      ...model.headers,
+      originator: 'kthx_crew',
+      'user-agent': 'kthx_crew/1.0',
+    },
+  }));
+  return [
+    { ...codex, getModels: () => models, getAllModels: () => models },
+    apertureProvider(),
+  ];
 }
 
 function lookup(models: Models, name: string, wanted: string): Model<Api> {
