@@ -69,7 +69,7 @@ resource "netbox_device_type" "rack_component" {
   depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 
   lifecycle {
-    ignore_changes = [description, comments, part_number]
+    ignore_changes = [description, comments, part_number, airflow, subdevice_role, weight_unit]
   }
 }
 
@@ -82,7 +82,7 @@ resource "netbox_device" "rack_component" {
   rack_face      = "front"
   device_type_id = netbox_device_type.rack_component[each.value.model].id
   role_id        = netbox_device_role.rack_component.id
-  description    = each.value.description
+  description    = each.value.description == "" ? null : each.value.description
   status         = "active"
   tags           = [local.managed_tag]
   lifecycle {

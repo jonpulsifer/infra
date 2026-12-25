@@ -62,7 +62,7 @@ resource "netbox_ip_address" "node" {
   tags                = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [dns_name, description, comments]
+    ignore_changes = [dns_name, description, comments, role]
   }
 }
 
@@ -76,7 +76,7 @@ resource "netbox_cable" "node" {
   b_side = { device_interface_ids = [local.switch_ports["Port ${each.value.switch_port}"]] }
 
   lifecycle {
-    ignore_changes = [tags, description, comments, label]
+    ignore_changes = [tags, description, comments, label, color_hex, length_unit, type]
   }
 }
 

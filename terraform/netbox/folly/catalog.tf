@@ -133,7 +133,7 @@ resource "netbox_device_type" "node" {
   tags            = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [description, comments, part_number]
+    ignore_changes = [description, comments, part_number, airflow, subdevice_role, weight_unit]
   }
 }
 

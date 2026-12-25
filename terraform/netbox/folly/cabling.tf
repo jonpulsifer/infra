@@ -22,7 +22,7 @@ resource "netbox_cable" "oldschool_node" {
   b_side     = { rear_port_ids = [netbox_device_rear_port.oldschool[each.key].id] }
 
   lifecycle {
-    ignore_changes = [description, comments, label]
+    ignore_changes = [description, comments, label, color_hex, length_unit, type]
   }
 }
 
@@ -36,7 +36,7 @@ resource "netbox_device_rear_port" "oldschool" {
   tags        = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [label]
+    ignore_changes = [label, color_hex]
   }
 }
 
@@ -50,7 +50,7 @@ resource "netbox_device_front_port" "oldschool" {
   tags               = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [rear_port_id, rear_port_position, description, label]
+    ignore_changes = [rear_port_id, rear_port_position, description, label, color_hex]
   }
 }
 
@@ -84,7 +84,7 @@ resource "netbox_cable" "oldschool_patch_switch" {
   b_side     = { device_interface_ids = [netbox_device_interface.oldschool_node_port[each.key].id] }
 
   lifecycle {
-    ignore_changes = [description, comments, label]
+    ignore_changes = [description, comments, label, color_hex, length_unit, type]
   }
 }
 
@@ -114,7 +114,7 @@ resource "netbox_cable" "oldschool_uplink_switch" {
   b_side     = { device_interface_ids = [netbox_device_interface.oldschool_switch_uplink.id] }
 
   lifecycle {
-    ignore_changes = [description, comments, label]
+    ignore_changes = [description, comments, label, color_hex, length_unit, type]
   }
 }
 
@@ -126,6 +126,6 @@ resource "netbox_cable" "oldschool_uplink_gateway" {
   b_side     = { device_interface_ids = [netbox_device_interface.oldschool_gateway_lan.id] }
 
   lifecycle {
-    ignore_changes = [description, comments, label]
+    ignore_changes = [description, comments, label, color_hex, length_unit, type]
   }
 }

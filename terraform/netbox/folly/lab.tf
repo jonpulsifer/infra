@@ -56,7 +56,7 @@ resource "netbox_device_type" "lab" {
   depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 
   lifecycle {
-    ignore_changes = [description, comments, part_number]
+    ignore_changes = [description, comments, part_number, airflow, subdevice_role, weight_unit]
   }
 }
 
@@ -178,7 +178,7 @@ resource "netbox_ip_address" "lab" {
   tags                = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [description, comments, dns_name]
+    ignore_changes = [description, comments, dns_name, role]
   }
 }
 
@@ -216,6 +216,6 @@ resource "netbox_ip_address" "lab_wifi" {
   tags                = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [description, comments, dns_name]
+    ignore_changes = [description, comments, dns_name, role]
   }
 }

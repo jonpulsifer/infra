@@ -8,7 +8,7 @@ resource "netbox_site" "oldschool" {
   depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 
   lifecycle {
-    ignore_changes = [comments, facility, physical_address, shipping_address]
+    ignore_changes = [comments, facility, physical_address, shipping_address, timezone]
   }
 }
 
@@ -50,6 +50,6 @@ resource "netbox_rack" "lab" {
   depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 
   lifecycle {
-    ignore_changes = [comments, asset_tag, facility_id, serial]
+    ignore_changes = [comments, asset_tag, facility_id, serial, airflow, outer_unit, weight_unit]
   }
 }
