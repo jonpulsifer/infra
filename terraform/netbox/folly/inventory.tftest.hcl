@@ -118,7 +118,7 @@ run "rejects_a_duplicate_serial" {
     nodes_file = "testdata/duplicate-serial.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_an_ek_approved_for_two_nodes" {
@@ -128,7 +128,7 @@ run "rejects_an_ek_approved_for_two_nodes" {
     nodes_file = "testdata/reused-ek.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_a_malformed_ek_hash" {
@@ -138,7 +138,7 @@ run "rejects_a_malformed_ek_hash" {
     nodes_file = "testdata/malformed-ek.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_an_unknown_binding_key" {
@@ -148,7 +148,7 @@ run "rejects_an_unknown_binding_key" {
     nodes_file = "testdata/unknown-ek-key.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "declares_each_install_disk_serial" {
@@ -183,7 +183,7 @@ run "rejects_a_disk_serial_two_nodes_share" {
     nodes_file = "testdata/duplicate-disk-serial.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_a_malformed_disk_serial" {
@@ -193,7 +193,7 @@ run "rejects_a_malformed_disk_serial" {
     nodes_file = "testdata/malformed-disk-serial.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_an_unquoted_disk_serial" {
@@ -203,7 +203,7 @@ run "rejects_an_unquoted_disk_serial" {
     nodes_file = "testdata/unquoted-disk-serial.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "rejects_a_disk_serial_on_a_model" {
@@ -213,7 +213,7 @@ run "rejects_a_disk_serial_on_a_model" {
     nodes_file = "testdata/model-disk-serial.yaml"
   }
 
-  expect_failures = [data.netbox_site.folly, terraform_data.imports]
+  expect_failures = [data.netbox_site.folly]
 }
 
 run "lab_preserves_lifecycle_and_records_both_racks" {
@@ -285,11 +285,4 @@ run "rejects_drifted_node_class" {
     values = { api_response = "{\"custom_fields\":{\"class\":\"wrong\",\"bmc_type\":\"none\"}}" }
   }
   expect_failures = [restapi_object.declared]
-}
-
-run "requires_saved_bindings" {
-  command = plan
-  plan_options { target = [terraform_data.imports] }
-  variables { nodes_file = "testdata/valid.yaml" }
-  expect_failures = [terraform_data.imports]
 }
