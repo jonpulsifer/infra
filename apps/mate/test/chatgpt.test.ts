@@ -65,6 +65,8 @@ interface Call {
   path: string;
   grant?: string;
   authorization?: string;
+  originator: string | null;
+  userAgent: string | null;
 }
 
 class FakeOpenAI {
@@ -95,6 +97,8 @@ class FakeOpenAI {
     this.calls.push({
       host: url.hostname,
       path: url.pathname,
+      originator: headers.get('originator'),
+      userAgent: headers.get('user-agent'),
       ...(grant ? { grant } : {}),
       ...(headers.get('authorization')
         ? { authorization: headers.get('authorization') ?? '' }
@@ -373,6 +377,9 @@ describe('signing in', () => {
       '/oauth/token',
       '/backend-api/codex/responses',
     ]);
+    const request = openai.of('/backend-api/codex/responses')[0];
+    expect(request?.originator).toBe('kthx_crew');
+    expect(request?.userAgent).toBe('kthx_crew/1.0');
     expect(openai.of('/backend-api/codex/responses')[0]?.authorization).toBe(
       `Bearer ${jwt(1)}`,
     );
