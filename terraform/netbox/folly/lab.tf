@@ -37,10 +37,9 @@ data "netbox_manufacturers" "lab" {
 }
 
 resource "netbox_manufacturer" "lab" {
-  for_each   = { asus = "ASUS", cisco = "Cisco", unknown = "Unknown", jetkvm = "JetKVM", philips-hue = "Philips Hue", cable-matters = "Cable Matters", iwillink = "iWillink", cyberpower = "CyberPower" }
-  name       = each.value
-  slug       = each.key
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  for_each = { asus = "ASUS", cisco = "Cisco", unknown = "Unknown", jetkvm = "JetKVM", philips-hue = "Philips Hue", cable-matters = "Cable Matters", iwillink = "iWillink", cyberpower = "CyberPower" }
+  name     = each.value
+  slug     = each.key
 }
 
 data "netbox_device_type" "lab" {
@@ -56,15 +55,13 @@ resource "netbox_device_type" "lab" {
   u_height        = 0
   is_full_depth   = false
   tags            = [local.managed_tag]
-  depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device_role" "lab" {
-  for_each   = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
-  name       = each.key
-  slug       = each.key
-  color_hex  = each.value
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  for_each  = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
+  name      = each.key
+  slug      = each.key
+  color_hex = each.value
 }
 
 data "netbox_device_role" "gateway" {
@@ -77,10 +74,9 @@ data "netbox_platform" "lab" {
 }
 
 resource "netbox_platform" "lab" {
-  for_each   = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
-  name       = each.key
-  slug       = each.value
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  for_each = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
+  name     = each.key
+  slug     = each.value
 }
 
 resource "netbox_device" "lab" {
@@ -97,7 +93,6 @@ resource "netbox_device" "lab" {
   lifecycle {
     ignore_changes = all
   }
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "restapi_object" "lab_declared" {
@@ -133,7 +128,7 @@ resource "netbox_device_interface" "lab" {
 }
 
 resource "restapi_object" "lab_rack" {
-  depends_on              = [restapi_object.lab_declared, netbox_device_primary_ip.lab]
+  depends_on              = [restapi_object.lab_declared]
   for_each                = { for k, v in local.lab_devices : k => v if contains(keys(v), "rack") }
   path                    = "/dcim/devices"
   object_id               = tostring(netbox_device.lab[each.key].id)
@@ -162,13 +157,6 @@ resource "netbox_ip_address" "lab" {
   object_type  = "dcim.interface"
   interface_id = netbox_device_interface.lab[each.key].id
   tags         = [local.managed_tag]
-}
-
-resource "netbox_device_primary_ip" "lab" {
-  depends_on    = [restapi_object.lab_declared]
-  for_each      = local.lab_addresses
-  device_id     = netbox_device.lab[each.key].id
-  ip_address_id = each.key == "homepi4" ? netbox_ip_address.lab_wifi[each.key].id : netbox_ip_address.lab[each.key].id
 }
 
 resource "netbox_device_interface" "lab_wifi" {

@@ -43,14 +43,12 @@ resource "restapi_object" "mounted_type" {
   destroy_data            = jsonencode({})
   ignore_server_additions = true
   data                    = jsonencode({ u_height = 1 })
-  depends_on              = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device_role" "rack_component" {
-  name       = "rack-component"
-  slug       = "rack-component"
-  color_hex  = "607d8b"
-  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  name      = "rack-component"
+  slug      = "rack-component"
+  color_hex = "607d8b"
 }
 
 resource "netbox_device_type" "rack_component" {
@@ -61,7 +59,6 @@ resource "netbox_device_type" "rack_component" {
   u_height        = each.value.height
   is_full_depth   = false
   tags            = [local.managed_tag]
-  depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device" "rack_component" {
@@ -107,7 +104,7 @@ resource "restapi_object" "mounted_device" {
     position    = each.value.unit
     face        = "front"
   })
-  depends_on = [restapi_object.mounted_type, restapi_object.lab_declared, netbox_device_primary_ip.lab]
+  depends_on = [restapi_object.mounted_type, restapi_object.lab_declared]
 }
 
 resource "restapi_object" "shelved_node" {
