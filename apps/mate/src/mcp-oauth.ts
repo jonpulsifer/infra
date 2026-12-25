@@ -28,6 +28,7 @@ const Grant = z.object({
   expires: z.number(),
   tools: z.array(z.string()),
   catalogueVersion: z.literal(1).optional(),
+  approvedForAgents: z.boolean().optional(),
 });
 type Grant = z.infer<typeof Grant>;
 export interface GrantStore {
@@ -80,6 +81,10 @@ export class McpOAuth {
   }
   get enabled(): readonly string[] {
     return this.grant?.tools ?? [];
+  }
+
+  get agentTools(): readonly string[] | undefined {
+    return this.grant?.approvedForAgents ? this.enabled : undefined;
   }
 
   private serial<T>(work: () => Promise<T>) {
@@ -180,6 +185,7 @@ export class McpOAuth {
       refresh,
       expires: Date.now() + result.data.expires_in * 1000,
       tools: previous?.tools ?? [],
+      approvedForAgents: previous?.approvedForAgents ?? false,
       catalogueVersion: 1,
     });
   }
@@ -196,10 +202,15 @@ export class McpOAuth {
     });
   }
 
-  enable(tools: string[]) {
+  enable(tools: string[], approvedForAgents = false) {
     return this.serial(async () => {
       if (!this.grant) throw Error('Not connected');
-      await this.save({ ...this.grant, tools, catalogueVersion: 1 });
+      await this.save({
+        ...this.grant,
+        tools,
+        catalogueVersion: 1,
+        approvedForAgents,
+      });
     });
   }
 

@@ -386,6 +386,7 @@ export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
 }
 
 export interface AdminControlDeps {
+  readonly elevenLabsAgentTools?: () => readonly string[] | undefined;
   readonly radio?: boolean;
   readonly playground?: Playground | undefined;
   readonly config: Config;
@@ -535,18 +536,24 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       );
     const operator = agentProfiles.get(person.profile)!;
     const available = registry.availableTools();
+    const voice = deps.elevenLabsAgentTools?.();
     const tools = [
       'read',
       ...scopedVoice,
       ...(deps.agentRemoval?.sites ? scopedSites : []),
-    ].filter(
-      (name) =>
+    ].filter((name) => {
+      if (scopedVoice.includes(name))
+        return (
+          available.has(name) &&
+          (voice?.includes(name) ?? lists(operator, name))
+        );
+      return (
         lists(operator, name) &&
         (!['site_write_files', 'site_create'].includes(name) ||
           (!operator.siteAccess?.allowedSites &&
-            operator.siteAccess?.maxRole !== 'viewer')) &&
-        (!scopedVoice.includes(name) || available.has(name)),
-    );
+            operator.siteAccess?.maxRole !== 'viewer'))
+      );
+    });
     return {
       tools: deps.radio ? [...tools, RADIO_TOOL] : tools,
       sandboxPools: registry.sandboxPools.filter(

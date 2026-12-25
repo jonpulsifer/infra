@@ -284,6 +284,55 @@ test('bulk agent grants snapshot only eligible tools, including those hidden by 
   });
 });
 
+test('the owner can confirm unchanged ElevenLabs picks once for restricted agents', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const helper = 'elevenlabs_creative_get_flow_node_types';
+  const saved: unknown[] = [];
+  try {
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        saved.push(JSON.parse(String(init.body)));
+        return Response.json({ ok: true });
+      }
+      return Response.json({
+        servers: [
+          {
+            name: 'elevenlabs',
+            connected: true,
+            online: true,
+            tools: [helper, 'elevenlabs_creative_generate_speech'],
+            enabled: [helper],
+            reviewAgentTools: saved.length === 0,
+          },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    await act(async () => root.render(<Connectors />));
+    const button = (label: string) =>
+      props(
+        nodes(host).find(
+          (n) => n.tagName === 'BUTTON' && n.textContent === label,
+        )!,
+      );
+    expect(saved).toHaveLength(0);
+    expect(host.textContent).toContain(helper);
+    expect(host.textContent).not.toContain(
+      'elevenlabs_creative_generate_speech',
+    );
+    expect(button('Confirm tools').disabled).toBe(false);
+    await act(async () => button('Confirm tools').onClick());
+    expect(saved).toEqual([{ tools: [helper], approvedForAgents: true }]);
+    expect(button('Save tools').disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    globalThis.fetch = original;
+    dom.restore();
+  }
+});
+
 test('the owner saves only the selected ElevenLabs tools', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');

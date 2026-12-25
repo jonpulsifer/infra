@@ -386,6 +386,7 @@ describe('web admin API', () => {
       },
     } as never;
     const admin = createAdminControl({
+      elevenLabsAgentTools: () => options.oauth?.agentTools,
       radio: options.radio,
       config,
       people,
@@ -699,6 +700,63 @@ describe('web admin API', () => {
       (await call(`${path}login`, { method: 'DELETE', login })).status,
     ).toBe(200);
     expect(oauth.connected).toBe(false);
+  });
+
+  test('one owner confirmation unlocks matching scoped tools without editing Personal chat', async () => {
+    const { elevenLabs, McpOAuth } = await import('../src/mcp-oauth.ts');
+    const helper = 'elevenlabs_creative_get_flow_node_types';
+    const other = 'elevenlabs_creative_generate_speech';
+    const inventory = [helper, other, 'elevenlabs_transcripts'];
+    const oauth = new McpOAuth(elevenLabs, {
+      load: async () => ({
+        access: 'test',
+        refresh: 'rotate',
+        expires: Date.now() + 300000,
+        catalogueVersion: 1,
+        tools: [helper],
+      }),
+      save: async () => {},
+    });
+    await oauth.access();
+    const { call, admin, people, agents } = await mount({
+      owner: true,
+      fixtureAgents: true,
+      oauth,
+      mcpInventory: inventory,
+      mcp: {
+        tools: () => [],
+        status: () => [{ name: 'elevenlabs', online: true, tools: inventory }],
+        onChange: () => () => {},
+        start: () => {},
+        ready: async () => true,
+        close: async () => {},
+      },
+    });
+    const login = 'owner@example.test';
+    const path = '/api/admin/connectors';
+    const review = async () =>
+      (await (await call(path, { login })).json()).servers[0].reviewAgentTools;
+    const options = () => admin.scopedOptions!(people.get('jo')!).tools;
+    const save = (tools: string[], as = login) =>
+      call(`${path}/elevenlabs/tools`, {
+        method: 'PUT',
+        login: as,
+        body: { tools, approvedForAgents: true },
+      });
+    expect(await review()).toBe(true);
+    expect(options()).not.toContain(helper);
+    expect((await save([helper], ADMIN)).status).toBe(403);
+    expect(options()).not.toContain(helper);
+    expect((await save([helper])).status).toBe(200);
+    expect(await review()).toBe(false);
+    expect(options()).toEqual(['read', helper]);
+    expect(agents.profiles.get('operator')?.tools.mcp).toEqual([]);
+    expect((await save([other, 'elevenlabs_transcripts'])).status).toBe(200);
+    expect(options()).toEqual(['read', other]);
+    inventory.splice(1, 1);
+    expect(options()).toEqual(['read']);
+    expect((await save([])).status).toBe(200);
+    expect(oauth.agentTools).toEqual([]);
   });
 
   describe('Personal chat GitHub access', () => {
