@@ -33,7 +33,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kthx-proxy
-          image: ghcr.io/jonpulsifer/kthx-proxy:latest@sha256:e9639916483cb30446399d6562f5bad57970d48c1380c3faee2cf6f4558cd2ba
+          image: ghcr.io/jonpulsifer/kthx-proxy:latest@sha256:513753778d05b5bb089926d978326224825b31baaa9da0db58061941d460c852
           imagePullPolicy: IfNotPresent
           args:
             - --mode=edge
