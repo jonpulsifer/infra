@@ -47,6 +47,11 @@ test('keeps the binding across replicas, session expiry, role changes and logout
     await first.handle({ ...create, login: 'unknown@example.test' }, people),
   ).toBeNull();
   expect(await first.handle(create, people)).toEqual({ created: true });
+  const [session] =
+    await sql`SELECT expires_at BETWEEN now() + interval '23 hours 59 minutes'
+    AND now() + interval '24 hours' AS valid_lifetime
+    FROM mate_crew_sessions WHERE digest=${create.digest}`;
+  expect(session.valid_lifetime).toBe(true);
   expect(await second.handle(resolve, people)).toMatchObject({
     id: member.id,
     role: 'member',

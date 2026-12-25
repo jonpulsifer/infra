@@ -49,7 +49,7 @@ export class CrewSessions {
           VALUES (${issuer}, ${subject}, ${person.id}) ON CONFLICT DO NOTHING`;
         const [created] = await tx`INSERT INTO mate_crew_sessions
           (digest, host, client, login, issuer, subject, expires_at)
-          SELECT ${digest}, ${host}, ${client}, ${login}, issuer, subject, now() + interval '1 hour'
+          SELECT ${digest}, ${host}, ${client}, ${login}, issuer, subject, now() + interval '24 hours'
           FROM mate_crew_bindings WHERE issuer = ${issuer} AND subject = ${subject} AND person_id = ${person.id}
           RETURNING 1`;
         return created ? { created: true } : null;

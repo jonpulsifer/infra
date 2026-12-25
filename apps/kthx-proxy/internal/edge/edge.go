@@ -431,32 +431,44 @@ func (h *Handler) writeSignIn(w http.ResponseWriter, r *http.Request, site strin
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if h.cfg.PrivateTLS {
-		if r.Method == http.MethodGet && len(h.cfg.ConsoleHosts) > 0 && strings.TrimSpace(h.cfg.ConsoleHosts[0]) != "" {
-			next := r.URL.RequestURI()
-			if r.URL.Query().Has("_preview") || strings.HasPrefix(next, "//") {
-				next = "/"
-			}
-			w.Header().Set("Location", "https://"+strings.TrimSpace(h.cfg.ConsoleHosts[0])+"/open-site/"+site+"?next="+url.QueryEscape(next))
+	next := r.URL.RequestURI()
+	if r.URL.Query().Has("_preview") || strings.HasPrefix(next, "//") {
+		next = "/"
+	}
+	open := "/open-site/" + site + "?next=" + url.QueryEscape(next)
+	navigation := r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document" &&
+		(r.Header.Get("Sec-Fetch-Site") == "same-site" || r.Header.Get("Sec-Fetch-User") == "?1")
+	if r.Method == http.MethodGet && (h.cfg.PrivateTLS || navigation) && len(h.cfg.ConsoleHosts) > 0 {
+		if host := strings.TrimSpace(h.cfg.ConsoleHosts[0]); host != "" {
+			w.Header().Set("Location", "https://"+host+open)
 			w.WriteHeader(http.StatusFound)
 			return
 		}
-		w.WriteHeader(http.StatusUnauthorized)
-		return
 	}
 	w.WriteHeader(http.StatusUnauthorized)
+	if h.cfg.PrivateTLS {
+		return
+	}
 	title, prompt := "Private site", "Sign in as the site owner or an invited viewer."
 	_, _ = fmt.Fprintf(w, `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>%s | kthx</title><body style="background:#150b22;color:#f7f0fc;font:16px/1.5 system-ui,sans-serif;text-align:center;margin:20vh auto;padding:1rem"><h1>%s</h1><p>%s</p>`, title, title, prompt)
-	next := r.URL.RequestURI()
-	if r.URL.Query().Has("_preview") {
-		next = "/"
-	}
+	links := 0
 	for _, raw := range h.cfg.ConsoleHosts {
 		host := strings.TrimSpace(raw)
 		if host == "" {
 			continue
 		}
-		link := "https://" + host + "/open-site/" + site + "?next=" + url.QueryEscape(next)
-		_, _ = fmt.Fprintf(w, `<p><a style="color:#ffa5dc" href="%s" target="_blank" rel="noopener noreferrer">Open via %s</a></p>`, html.EscapeString(link), html.EscapeString(host))
+		link := html.EscapeString("https://" + host + open)
+		links++
+		if links == 1 {
+			_, _ = fmt.Fprintf(w, `<p><a style="display:inline-block;padding:.65rem 1rem;border-radius:2rem;background:#c3fa63;color:#150b22;font-weight:bold;text-decoration:none" href="%s" target="_blank" rel="noopener noreferrer">Open site</a></p>`, link)
+			continue
+		}
+		if links == 2 {
+			_, _ = fmt.Fprint(w, `<details><summary style="cursor:pointer">Use another console</summary>`)
+		}
+		_, _ = fmt.Fprintf(w, `<p><a style="color:#ffa5dc" href="%s" target="_blank" rel="noopener noreferrer">Open via %s</a></p>`, link, html.EscapeString(host))
+	}
+	if links > 1 {
+		_, _ = fmt.Fprint(w, `</details>`)
 	}
 }

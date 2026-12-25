@@ -415,6 +415,9 @@ func TestDirectRestrictedLinkOffersConsoleHandoff(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized || rec.Header().Get("Cache-Control") != "no-store" {
 			t.Fatal("missing session must not serve site content")
 		}
+		if !strings.Contains(rec.Body.String(), ">Open site</a>") || !strings.Contains(rec.Body.String(), "<details><summary") {
+			t.Fatal("show one primary action with alternate consoles collapsed")
+		}
 		for _, host := range h.cfg.ConsoleHosts {
 			if !strings.Contains(rec.Body.String(), "https://"+host+"/open-site/vault?next=%2Fsub%2F%3Fone%3D1%26two%3D2") {
 				t.Errorf("missing link through %s", host)
@@ -448,6 +451,42 @@ func TestPrivateTLS(t *testing.T) {
 		}
 		if tc.status == 302 && (rec.Header().Get("Location") != "https://one.test/open-site/vault?next=%2Fsub%2F%3Fa%3D1%26b%3D2" || rec.Header().Get("Cache-Control") != "no-store" || rec.Body.Len() != 0) {
 			t.Fatal("unexpected handoff")
+		}
+	}
+}
+
+func TestSharedEdgePrivateNavigation(t *testing.T) {
+	store := newFakeStore()
+	store.put("bkt", "vault/.kthx", "{}", "application/json", "1", map[string]string{visibilityKey: "private"})
+	h := NewHandler(Config{Store: store, SitesBucket: "bkt", ConsoleHosts: []string{"one.test", "two.test"}})
+	for _, tc := range []struct {
+		method, mode, dest, site, user string
+		redirect                       bool
+	}{
+		{"GET", "navigate", "document", "same-site", "", true},
+		{"GET", "navigate", "document", "cross-site", "?1", true},
+		{"GET", "navigate", "document", "cross-site", "", false},
+		{"GET", "navigate", "iframe", "same-site", "?1", false},
+		{"GET", "cors", "empty", "same-site", "", false},
+		{"POST", "navigate", "document", "same-site", "?1", false},
+	} {
+		req := httptest.NewRequest(tc.method, "https://vault.kthx.dev/deep%20link/?a=1&b=2", nil)
+		req.Header.Set("Sec-Fetch-Mode", tc.mode)
+		req.Header.Set("Sec-Fetch-Dest", tc.dest)
+		req.Header.Set("Sec-Fetch-Site", tc.site)
+		req.Header.Set("Sec-Fetch-User", tc.user)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatal("missing private response headers")
+		}
+		location := rec.Header().Get("Location")
+		if tc.redirect {
+			if rec.Code != 302 || location != "https://one.test/open-site/vault?next=%2Fdeep%2520link%2F%3Fa%3D1%26b%3D2" || rec.Body.Len() != 0 {
+				t.Errorf("%+v: expected direct handoff, got %d %q", tc, rec.Code, location)
+			}
+		} else if rec.Code != 401 || location != "" {
+			t.Errorf("%+v: unexpected handoff", tc)
 		}
 	}
 }

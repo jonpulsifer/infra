@@ -240,6 +240,9 @@ func TestCrewOIDCFlow(t *testing.T) {
 	}
 	session := w.Result().Cookies()[1]
 	checkCookie(session, crewSession)
+	if session.MaxAge != 24*60*60 {
+		t.Fatalf("Crew session max age = %d seconds", session.MaxAge)
+	}
 	legacy := &http.Cookie{Name: "__Host-kthx_session", Value: "legacy"}
 	if w := request(two, "GET", host, "/", legacy); w.Code != 401 {
 		t.Fatalf("legacy cookie authenticated Crew: %d", w.Code)

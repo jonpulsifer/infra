@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { isCrewHost } from '../../crew.ts';
 import { memberView } from '../../impersonation.ts';
 import { cn } from '../../ui/utils.ts';
 import { api } from '../mate/lib/api.ts';
@@ -44,7 +45,7 @@ export function SitePreview({
   useEffect(() => {
     if (memberView) return;
     const fallback = directPreviewUrl(url, version, reloadNonce);
-    if (!authenticated) {
+    if (!authenticated || isCrewHost()) {
       setPreviewSrc(fallback);
       return;
     }

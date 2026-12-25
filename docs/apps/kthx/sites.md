@@ -25,14 +25,14 @@ Visibility, not grants, controls browsing:
 
 | Visibility | Who can browse |
 | --- | --- |
-| Private | The signed-in site owner and admins in `KTHX_ADMIN_LOGINS` |
+| Private | The signed-in site owner and invited viewers |
 | Internal (`household` in the API) | Anyone with LAN or tailnet access to the private Apps Gateway |
 | Unlisted | Anyone with the URL |
 | Public | Anyone. The directory lists the site. |
 
 Share `https://<name>.internal.kthx.dev` for Internal sites. The browser opens the site directly without signing in. The old `<name>.kthx.dev` URL returns 404. Update bookmarks and absolute links when switching visibility. The new origin has separate browser storage and visitor cookies.
 
-For Private sites, share the credential-free console link or choose a console on arrival.
+Private links from Crew open through the primary Tailscale console when the site needs a sign-in. In a preview, select Open site.
 
 Load `/api/sdk.js` for `window.kthx`. See `https://kthx.dev/skill.md` for quotas.
 

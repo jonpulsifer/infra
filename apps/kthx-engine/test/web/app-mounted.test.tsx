@@ -11,6 +11,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DEFAULT_PLACEHOLDER_MANIFEST } from '../../src/config/manifest.ts';
 import { App } from '../../src/web/app.tsx';
+import { reportSessionExpired } from '../../src/web/session-events.ts';
 import { type DomShim, installDomShim } from '../harness/dom.ts';
 
 const OPERATOR = { id: 'usr_test', displayName: 'Operator' };
@@ -28,9 +29,13 @@ let lastRetry = null as string | null;
 const reload = jest.fn();
 const browserLocation = {
   reload,
+  replace: jest.fn(),
   hash: '',
+  pathname: '/',
+  search: '',
   origin: 'https://console.example.test',
 };
+let handoff: unknown;
 let sessionFailure:
   | 'expired'
   | 'network'
@@ -52,7 +57,13 @@ beforeAll(() => {
       getItem: () => null,
       setItem: () => undefined,
     },
-    fetch: async (url: string) => {
+    fetch: async (url: string, init?: RequestInit) => {
+      if (url === '/api/kthx-sites/acme/handoff') {
+        handoff = JSON.parse(String(init?.body));
+        return Response.json({
+          url: 'https://acme.kthx.dev/api/auth/handoff?next=%2Fnotes%3Fq%3D1',
+        });
+      }
       if (url.endsWith('/session')) {
         if (sessionFailure === 'expired')
           return Response.json({ error: 'sign in to Crew' }, { status: 401 });
@@ -104,6 +115,11 @@ beforeAll(() => {
 afterAll(() => dom.restore());
 
 beforeEach(() => {
+  lastRetry = null;
+  reload.mockClear();
+  browserLocation.pathname = '/';
+  browserLocation.search = '';
+  browserLocation.hash = '';
   browserLocation.origin = 'https://console.example.test';
   sessionFailure = null;
   answer = { kind: 'ok', configured: true };
@@ -131,6 +147,7 @@ describe('the installation decides which application is rendered', () => {
     sessionFailure = 'expired';
     const screen = await mount();
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.text()).not.toContain('Continue on Tailscale');
     screen.unmount();
     const fallback = await mount();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -138,6 +155,30 @@ describe('the installation decides which application is rendered', () => {
     expect(fallback.text()).toContain('Continue on Tailscale');
     expect(fallback.text()).not.toContain('passkey');
     fallback.unmount();
+  });
+
+  test('simultaneous Crew expiry events retry once without flashing the login screen', async () => {
+    browserLocation.origin = 'https://crew.kthx.dev';
+    const screen = await mount();
+    act(() => {
+      reportSessionExpired();
+      reportSessionExpired();
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.text()).not.toContain('Continue on Tailscale');
+    screen.unmount();
+  });
+
+  test('the console keeps the inherited site fragment in the browser', async () => {
+    browserLocation.pathname = '/open-site/acme';
+    browserLocation.search = '?next=%2Fnotes%3Fq%3D1';
+    browserLocation.hash = '#today';
+    const screen = await mount();
+    expect(handoff).toEqual({ next: '/notes?q=1', restricted: true });
+    expect(browserLocation.replace).toHaveBeenCalledWith(
+      'https://acme.kthx.dev/api/auth/handoff?next=%2Fnotes%3Fq%3D1#today',
+    );
+    screen.unmount();
   });
 
   test.each(['network', 'invalid', 'refused', 'http', 'expired'] as const)(
