@@ -46,9 +46,6 @@ data "netbox_device_type" "lab" {
 }
 
 resource "netbox_device_type" "lab" {
-  description     = ""
-  comments        = ""
-  part_number     = ""
   for_each        = { for k, v in local.lab_models : k => v if v.existing_slug == null }
   model           = each.value.model
   slug            = "lab-${replace(lower(each.key), "/[^a-z0-9_-]/", "-")}"
@@ -57,17 +54,23 @@ resource "netbox_device_type" "lab" {
   is_full_depth   = false
   tags            = [local.managed_tag]
   depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments, part_number]
+  }
 }
 
 resource "netbox_device_role" "lab" {
-  description = ""
-  comments    = ""
-  tags        = []
-  for_each    = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
-  name        = each.key
-  slug        = each.key
-  color_hex   = each.value
-  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  tags       = []
+  for_each   = { server = "2196f3", desktop = "9e9e9e", console = "ff9800", "access-point" = "4caf50", "home-automation" = "673ab7" }
+  name       = each.key
+  slug       = each.key
+  color_hex  = each.value
+  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments]
+  }
 }
 
 data "netbox_device_role" "gateway" {
@@ -80,13 +83,15 @@ data "netbox_platform" "lab" {
 }
 
 resource "netbox_platform" "lab" {
-  description = ""
-  comments    = ""
-  tags        = []
-  for_each    = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
-  name        = each.key
-  slug        = each.value
-  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  tags       = []
+  for_each   = { Windows = "windows", "Raspberry Pi OS" = "raspberry-pi-os" }
+  name       = each.key
+  slug       = each.value
+  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments]
+  }
 }
 
 resource "netbox_device" "lab" {
@@ -166,13 +171,15 @@ resource "netbox_mac_address" "lab" {
 }
 
 resource "netbox_ip_address" "lab" {
-  description         = ""
-  comments            = ""
   for_each            = local.lab_addresses
   ip_address          = "${each.value.address}/${each.value.prefix}"
   status              = "active"
   device_interface_id = netbox_device_interface.lab[each.key].id
   tags                = [local.managed_tag]
+
+  lifecycle {
+    ignore_changes = [description, comments, dns_name]
+  }
 }
 
 resource "netbox_primary_ip" "lab" {
@@ -202,11 +209,13 @@ resource "netbox_mac_address" "lab_wifi" {
 }
 
 resource "netbox_ip_address" "lab_wifi" {
-  description         = ""
-  comments            = ""
   for_each            = netbox_device_interface.lab_wifi
   ip_address          = "${cidrhost(local.lab_networks["folly-anchor"].prefix, local.lab_clients.folly.rpis["${each.key}-wifi"].ip)}/${split("/", local.lab_networks["folly-anchor"].prefix)[1]}"
   status              = "active"
   device_interface_id = each.value.id
   tags                = [local.managed_tag]
+
+  lifecycle {
+    ignore_changes = [description, comments, dns_name]
+  }
 }

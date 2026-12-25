@@ -123,10 +123,7 @@ locals {
 }
 
 resource "netbox_device_type" "node" {
-  description = ""
-  comments    = ""
-  part_number = ""
-  for_each    = local.models
+  for_each = local.models
 
   model           = each.value.name
   slug            = each.key
@@ -134,6 +131,10 @@ resource "netbox_device_type" "node" {
   u_height        = 0
   is_full_depth   = false
   tags            = [local.managed_tag]
+
+  lifecycle {
+    ignore_changes = [description, comments, part_number]
+  }
 }
 
 resource "netbox_interface_template" "node" {

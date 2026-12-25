@@ -47,19 +47,18 @@ resource "restapi_object" "mounted_type" {
 }
 
 resource "netbox_device_role" "rack_component" {
-  description = ""
-  comments    = ""
-  tags        = []
-  name        = "rack-component"
-  slug        = "rack-component"
-  color_hex   = "607d8b"
-  depends_on  = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+  tags       = []
+  name       = "rack-component"
+  slug       = "rack-component"
+  color_hex  = "607d8b"
+  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments]
+  }
 }
 
 resource "netbox_device_type" "rack_component" {
-  description     = ""
-  comments        = ""
-  part_number     = ""
   for_each        = local.rack_inventory.models
   model           = each.value.model
   slug            = "lab-rack-${each.key}"
@@ -68,12 +67,13 @@ resource "netbox_device_type" "rack_component" {
   is_full_depth   = false
   tags            = [local.managed_tag]
   depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments, part_number]
+  }
 }
 
 resource "netbox_device" "rack_component" {
-  comments       = ""
-  asset_tag      = ""
-  serial         = ""
   for_each       = local.rack_components
   name           = each.key
   site_id        = local.lab_sites[each.value.rack]
@@ -86,7 +86,7 @@ resource "netbox_device" "rack_component" {
   status         = "active"
   tags           = [local.managed_tag]
   lifecycle {
-    ignore_changes = [status, custom_fields]
+    ignore_changes = [status, custom_fields, comments, asset_tag, serial, local_context_data]
     precondition {
       condition     = each.value.unit >= 1 && each.value.unit + local.rack_inventory.models[each.value.model].height - 1 <= local.racks[each.value.rack].height
       error_message = "Every rack component must fit within its rack's unit range."

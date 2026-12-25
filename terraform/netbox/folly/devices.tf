@@ -54,7 +54,6 @@ locals {
 }
 
 resource "netbox_ip_address" "node" {
-  comments = ""
   for_each = local.nodes
 
   ip_address          = "${each.value.address}/${local.node_prefix_length}"
@@ -63,15 +62,12 @@ resource "netbox_ip_address" "node" {
   tags                = [local.managed_tag]
 
   lifecycle {
-    ignore_changes = [dns_name, description]
+    ignore_changes = [dns_name, description, comments]
   }
 }
 
 resource "netbox_cable" "node" {
-  description = ""
-  comments    = ""
-  label       = ""
-  for_each    = local.nodes
+  for_each = local.nodes
 
   status = "connected"
   tags   = [local.managed_tag]
@@ -80,7 +76,7 @@ resource "netbox_cable" "node" {
   b_side = { device_interface_ids = [local.switch_ports["Port ${each.value.switch_port}"]] }
 
   lifecycle {
-    ignore_changes = [tags]
+    ignore_changes = [tags, description, comments, label]
   }
 }
 
