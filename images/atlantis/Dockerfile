@@ -2,7 +2,7 @@ FROM ghcr.io/runatlantis/atlantis:v0.50.0@sha256:83570c831dd301871704b02375a2091
 USER root
 
 # renovate: datasource=github-releases depName=opentofu/opentofu
-ARG OPENTOFU_VERSION=1.13.11
+ARG OPENTOFU_VERSION=1.13.13
 RUN apk add --no-cache unzip \
     && curl -fsSL "https://github.com/opentofu/opentofu/releases/download/v${OPENTOFU_VERSION}/tofu_${OPENTOFU_VERSION}_linux_amd64.zip" -o /tmp/tofu.zip \
     && unzip -o /tmp/tofu.zip -d /usr/local/bin/ \
