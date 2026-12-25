@@ -28,8 +28,7 @@ import {
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
   COMPLETION_SUMMARY,
-  DEFAULT_GUARDRAILS,
-  PROTECT,
+  resolvePolicy,
   WEB_HANDOFF,
   WEB_NARRATION,
 } from './prompt-defaults.ts';
@@ -124,10 +123,7 @@ function effectiveAuthorization(
     grants.kube &&
       `Kubernetes credential: ${grants.kube}. Use only for authorized operations.`,
     grants.vault &&
-      '1Password Connect injection is optional. Agent Sandbox only; no homelab or owner credentials. ' +
-        'First verify access via Connect GET /v1/vaults (metadata only). Never list items or put auth in argv or logs. Connect does not support `op vault list`. ' +
-        'Never print secrets or token files, escalate access or fall back to other credentials. ' +
-        'For durable workload credentials, ask the owner to provision the secret. Use GitOps and ESO to sync what the workload needs: only the derived verifier for verifier consumers, the secret itself when required.',
+      '1Password Connect injection is optional. Agent Sandbox only; no homelab or owner credentials.',
     grants.ssh &&
       'Host SSH credentials are scoped to authorized hosts and operations.',
     siteAccess &&
@@ -183,6 +179,7 @@ export async function loadPromptSource(options: ProfileOptions) {
           : available.has('bash');
       const workspace = subagent?.workspace ?? options.workspace;
       const grants = effectiveGrants(profile.grants, options.configured);
+      const policy = resolvePolicy(options.guardrails?.());
       const projectGithub =
         !subagent &&
         shell &&
@@ -243,11 +240,9 @@ export async function loadPromptSource(options: ProfileOptions) {
       turn?.observePrivateMemory?.(Boolean(privateBlock));
       const sections = compilePrompt({
         '1. Guardrails': [
-          PROTECT,
-          promptBlock(
-            'Global policy',
-            options.guardrails?.() ?? DEFAULT_GUARDRAILS,
-          ),
+          policy.core,
+          promptBlock('Global policy', policy.global),
+          grants.vault && promptBlock('Vault guidance', policy.vault),
           promptBlock(
             'Effective authorization',
             [

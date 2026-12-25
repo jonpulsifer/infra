@@ -317,6 +317,7 @@ describe('MateSettingsPanel routed pages', () => {
         return Response.json({
           text: null,
           defaultText: 'Standing policy',
+          policyDefaults: { core: 'Core policy', vault: 'Vault policy' },
           revision: 0,
           history: [],
         });
@@ -579,6 +580,7 @@ describe('MateSettingsPanel routed pages', () => {
       'Copy Discord voice transcripts',
     );
     expect(visibleText(container)).toContain('Global agent guardrails');
+    expect(visibleText(container)).toContain('1Password guidance');
     expect(visibleText(container)).not.toContain('Run now');
     await draw('/settings/spaces');
     expect(visibleText(container)).toContain('Private · default');

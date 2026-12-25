@@ -40,7 +40,7 @@ export interface ModelSetup {
 }
 
 export interface ProfileOptions {
-  readonly guardrails?: () => string | null | undefined;
+  readonly guardrails?: () => import('./prompt-defaults.ts').PolicyInput;
   readonly trustedRepositoryContext?: (
     profile: Profile,
     capabilities: readonly string[],

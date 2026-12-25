@@ -120,6 +120,27 @@ function each(prompts: SystemPrompts): [string, string][] {
   ]);
 }
 
+test('edited guidance follows grants without changing authorization', async () => {
+  const all = await loadSystemPrompts(
+    {
+      root: profileRoot(),
+      ...OPTIONS,
+      configured: CONFIGURED,
+      log: new RecordingLog(),
+      guardrails: () => ({
+        agentGuardrails: 'Tenant policy',
+        agentPolicy: { core: 'Custom core', vault: 'Custom vault' },
+      }),
+    },
+    PROFILES.values(),
+  );
+  expect(all.operator!.web).toContain('Custom vault');
+  expect(all.operator!.web).toContain('Agent Sandbox only');
+  expect(all.operator!.web).not.toContain('ask the owner to provision');
+  expect(all.investigator!.web).toContain('Custom core');
+  expect(all.investigator!.web).not.toContain('Custom vault');
+});
+
 test('only the vault grant enables scoped Connect guidance', async () => {
   const { prompts, all } = await load(profileRoot());
   expect(prompts.web).toContain('1Password Connect injection is optional');

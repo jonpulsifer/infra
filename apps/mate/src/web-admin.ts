@@ -49,7 +49,7 @@ import {
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
 import { lists, type Mode, type Profile } from './profiles.ts';
-import { DEFAULT_GUARDRAILS } from './prompt-defaults.ts';
+import { DEFAULT_GUARDRAILS, policyDefaults } from './prompt-defaults.ts';
 import type { ProviderHealth } from './provider-health.ts';
 import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
 import type { RexRows } from './rex-hosts.ts';
@@ -275,7 +275,10 @@ export function managesConnectors(admin: AdminControl, person: PersonEntry) {
   );
 }
 
-type GuardrailsView = GuardrailsState & { defaultText: string };
+type GuardrailsView = GuardrailsState & {
+  defaultText: string;
+  policyDefaults: typeof policyDefaults;
+};
 
 type AgentChange = {
   linksRevision?: string;
@@ -892,6 +895,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         throw new AdminError(503, 'Settings store unavailable');
       return {
         ...(await deps.settings.readGuardrails()),
+        policyDefaults,
         defaultText: DEFAULT_GUARDRAILS,
       };
     },
@@ -912,7 +916,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         );
       if (result === 'missing')
         throw new AdminError(404, 'Guardrails revision not found');
-      return { ...result, defaultText: DEFAULT_GUARDRAILS };
+      return { ...result, policyDefaults, defaultText: DEFAULT_GUARDRAILS };
     },
     canManageAgents,
     ...(registry

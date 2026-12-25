@@ -2796,12 +2796,17 @@ function ChannelsTab({
 function GuardrailsEditor() {
   const [state, setState] = useState<GuardrailsState | null>(null);
   const [draft, setDraft] = useState('');
+  const [fields, setFields] = useState({ core: '', vault: '' });
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const accept = useCallback((next: GuardrailsState) => {
     setState(next);
     setDraft(next.text ?? next.defaultText);
+    setFields({
+      core: next.policy?.core ?? next.policyDefaults?.core ?? '',
+      vault: next.policy?.vault ?? next.policyDefaults?.vault ?? '',
+    });
     setConflict(false);
   }, []);
   const reload = useCallback(async () => {
@@ -2831,6 +2836,20 @@ function GuardrailsEditor() {
       setBusy(false);
     }
   }
+  const defaults = state?.policyDefaults;
+  const text = draft.trim() === state?.defaultText ? null : draft.trim();
+  const policy = defaults
+    ? {
+        core: fields.core.trim() === defaults.core ? null : fields.core.trim(),
+        vault:
+          fields.vault.trim() === defaults.vault ? null : fields.vault.trim(),
+      }
+    : undefined;
+  const changed =
+    text !== state?.text ||
+    (policy?.core ?? null) !== (state?.policy?.core ?? null) ||
+    (policy?.vault ?? null) !== (state?.policy?.vault ?? null);
+  const custom = state?.text != null || state?.policy != null;
   return (
     <Card>
       <CardHeader>
@@ -2863,9 +2882,8 @@ function GuardrailsEditor() {
         {state && (
           <>
             <label className="grid gap-1 text-sm">
-              {state.text === null
-                ? 'Using source defaults'
-                : `Custom policy · revision ${state.revision}`}
+              Global policy ·{' '}
+              {custom ? `revision ${state.revision}` : 'Using source defaults'}
               <textarea
                 className="w-full rounded-md border bg-background p-2"
                 rows={8}
@@ -2876,6 +2894,24 @@ function GuardrailsEditor() {
                 onChange={(event) => setDraft(event.target.value)}
               />
             </label>
+            {defaults &&
+              (['core', 'vault'] as const).map((key) => (
+                <label key={key} className="grid gap-1 text-sm">
+                  {key === 'core'
+                    ? 'Core guidance · all agents'
+                    : '1Password guidance · vault grant only'}
+                  <textarea
+                    className="w-full rounded-md border bg-background p-2"
+                    rows={key === 'core' ? 10 : 6}
+                    maxLength={16000}
+                    disabled={busy}
+                    value={fields[key]}
+                    onChange={(event) =>
+                      setFields({ ...fields, [key]: event.target.value })
+                    }
+                  />
+                </label>
+              ))}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -2883,10 +2919,18 @@ function GuardrailsEditor() {
                   busy ||
                   conflict ||
                   !draft.trim() ||
-                  draft.trim() === (state.text ?? state.defaultText).trim()
+                  !changed ||
+                  policy?.core === '' ||
+                  policy?.vault === ''
                 }
                 onClick={() =>
-                  void save({ expectedRevision: state.revision, text: draft })
+                  void save({
+                    expectedRevision: state.revision,
+                    text,
+                    ...(policy
+                      ? { policy: policy.core || policy.vault ? policy : null }
+                      : {}),
+                  })
                 }
               >
                 Save guardrails
@@ -2894,9 +2938,13 @@ function GuardrailsEditor() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || conflict || state.text === null}
+                disabled={busy || conflict || !custom}
                 onClick={() =>
-                  void save({ expectedRevision: state.revision, text: null })
+                  void save({
+                    expectedRevision: state.revision,
+                    text: null,
+                    ...(defaults ? { policy: null } : {}),
+                  })
                 }
               >
                 Restore source defaults
@@ -2923,6 +2971,10 @@ function GuardrailsEditor() {
                         <summary>View policy</summary>
                         <p className="whitespace-pre-wrap break-words">
                           {entry.text ?? 'Source defaults'}
+                          {entry.policy?.core &&
+                            `\n\nCore guidance\n${entry.policy.core}`}
+                          {entry.policy?.vault &&
+                            `\n\n1Password guidance\n${entry.policy.vault}`}
                         </p>
                       </details>
                       {entry.revision !== state.revision && (

@@ -1118,6 +1118,10 @@ describe('web admin API', () => {
     expect(await initial.json()).toEqual({
       revision: 0,
       defaultText: expect.any(String),
+      policyDefaults: {
+        core: expect.stringContaining('Never expose'),
+        vault: expect.stringContaining('GitOps'),
+      },
       text: null,
       history: [],
     });
@@ -1163,6 +1167,23 @@ describe('web admin API', () => {
       200,
     );
     expect(settings.get().agentGuardrails).toBeNull();
+    const policy = { core: 'Custom baseline', vault: 'Custom vault' };
+    expect(
+      (await change({ expectedRevision: 4, text: null, policy })).status,
+    ).toBe(200);
+    expect((await settingsStore.readAll()).agentPolicy).toEqual(policy);
+    expect(
+      (await change({ expectedRevision: 5, text: 'New global' })).status,
+    ).toBe(200);
+    expect(settings.get().agentPolicy).toEqual(policy);
+    expect((await change({ expectedRevision: 6, rollbackTo: 1 })).status).toBe(
+      200,
+    );
+    expect(settings.get().agentPolicy).toBeNull();
+    expect((await change({ expectedRevision: 7, rollbackTo: 5 })).status).toBe(
+      200,
+    );
+    expect(settings.get().agentPolicy).toEqual(policy);
   });
 
   test('only the owner may opt the dedicated scoped studio into content publishing', async () => {

@@ -882,12 +882,16 @@ export type PromptSection = {
   text: string;
 };
 
+type GuardrailPolicy = { core: string | null; vault: string | null };
 export type GuardrailsState = {
+  policyDefaults?: { core: string; vault: string };
+  policy?: GuardrailPolicy | null;
   defaultText: string;
   revision: number;
   text: string | null;
   history: {
     revision: number;
+    policy?: GuardrailPolicy | null;
     text: string | null;
     actor: string;
     at: number;
@@ -895,7 +899,7 @@ export type GuardrailsState = {
   }[];
 };
 export type GuardrailsChange = { expectedRevision: number } & (
-  | { text: string | null }
+  | { text: string | null; policy?: GuardrailPolicy | null }
   | { rollbackTo: number }
 );
 export type CommunicationPreferences = {
