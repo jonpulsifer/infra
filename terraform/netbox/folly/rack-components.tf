@@ -15,7 +15,7 @@ locals {
   }
   mounted_device_ids = {
     folly_gateway = netbox_device.lab["folly-fml.pulsifer.ca-a5e7"].id
-    folly_switch  = data.netbox_devices.switch.devices[0].device_id
+    folly_switch  = data.netbox_devices.switch.devices[0].id
   }
   rack_occupied_units = { for rack in keys(local.racks) : rack => concat(
     flatten([for c in values(local.rack_components) : range(c.unit, c.unit + local.rack_inventory.models[c.model].height) if c.rack == rack]),
@@ -43,12 +43,19 @@ resource "restapi_object" "mounted_type" {
   destroy_data            = jsonencode({})
   ignore_server_additions = true
   data                    = jsonencode({ u_height = 1 })
+  depends_on              = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 }
 
 resource "netbox_device_role" "rack_component" {
-  name      = "rack-component"
-  slug      = "rack-component"
-  color_hex = "607d8b"
+  tags       = []
+  name       = "rack-component"
+  slug       = "rack-component"
+  color_hex  = "607d8b"
+  depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments]
+  }
 }
 
 resource "netbox_device_type" "rack_component" {
@@ -59,6 +66,11 @@ resource "netbox_device_type" "rack_component" {
   u_height        = each.value.height
   is_full_depth   = false
   tags            = [local.managed_tag]
+  depends_on      = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
+
+  lifecycle {
+    ignore_changes = [description, comments, part_number, airflow, subdevice_role, weight_unit]
+  }
 }
 
 resource "netbox_device" "rack_component" {
@@ -70,11 +82,11 @@ resource "netbox_device" "rack_component" {
   rack_face      = "front"
   device_type_id = netbox_device_type.rack_component[each.value.model].id
   role_id        = netbox_device_role.rack_component.id
-  description    = each.value.description
+  description    = each.value.description == "" ? null : each.value.description
   status         = "active"
   tags           = [local.managed_tag]
   lifecycle {
-    ignore_changes = [status, custom_fields]
+    ignore_changes = [status, custom_fields, comments, asset_tag, serial, local_context_data]
     precondition {
       condition     = each.value.unit >= 1 && each.value.unit + local.rack_inventory.models[each.value.model].height - 1 <= local.racks[each.value.rack].height
       error_message = "Every rack component must fit within its rack's unit range."
@@ -104,7 +116,7 @@ resource "restapi_object" "mounted_device" {
     position    = each.value.unit
     face        = "front"
   })
-  depends_on = [restapi_object.mounted_type, restapi_object.lab_declared]
+  depends_on = [restapi_object.mounted_type, restapi_object.lab_declared, netbox_primary_ip.lab]
 }
 
 resource "restapi_object" "shelved_node" {
@@ -128,18 +140,14 @@ data "netbox_device_role" "anchor" {
 }
 
 data "netbox_devices" "anchors" {
-  filter {
-    name  = "site_id"
-    value = data.netbox_site.folly.id
-  }
-  filter {
-    name  = "role_id"
-    value = data.netbox_device_role.anchor.id
-  }
+  filters = [
+    { name = "site_id", value = data.netbox_site.folly.id },
+    { name = "role_id", value = data.netbox_device_role.anchor.id },
+  ]
 }
 
 locals {
-  anchor_ids = { for d in data.netbox_devices.anchors.devices : d.name => d.device_id }
+  anchor_ids = { for d in data.netbox_devices.anchors.devices : d.name => d.id }
 }
 
 resource "restapi_object" "rack_anchor" {
