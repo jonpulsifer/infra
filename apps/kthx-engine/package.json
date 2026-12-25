@@ -27,7 +27,7 @@
     "@opentelemetry/semantic-conventions": "^1.30.0",
     "@repo/archive": "workspace:*",
     "drizzle-orm": "0.45.4",
-    "vercel": "68.10.0",
+    "vercel": "69.5.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
