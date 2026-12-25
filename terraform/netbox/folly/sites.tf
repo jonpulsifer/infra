@@ -50,6 +50,10 @@ resource "netbox_rack" "lab" {
   depends_on = [netbox_permission.terraform_manage, netbox_permission.terraform_read]
 
   lifecycle {
-    ignore_changes = [comments, asset_tag, facility_id, serial, airflow, outer_unit, weight_unit]
+    ignore_changes = [comments, asset_tag, facility_id, serial, airflow, outer_unit, weight_unit, form_factor]
+    postcondition {
+      condition     = each.value.form_factor == null || self.form_factor == each.value.form_factor
+      error_message = "The rack form factor must match the inventory when specified."
+    }
   }
 }
