@@ -17,6 +17,8 @@ on:
       - apps/fleetd/lldp/**
       - apps/fleetd/fleetboot/**
       - apps/fleetd/classes/**
+      - packages/pkcs11signer/**
+      - flake.lock
       - terraform/network/tailscale/fleet.tf.json
       - .github/scripts/talos-image-inputs.sh
       - .github/scripts/talos-image-inputs_test.sh
@@ -53,6 +55,7 @@ env:
 jobs:
   inputs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.inputs.outputs.version }}
       build: ${{ steps.gate.outputs.build }}
@@ -79,7 +82,6 @@ jobs:
             pem=$(openssl x509 -in "$ROOT/secureboot/$cert.pem" -noout -fingerprint -sha256)
             der=$(openssl x509 -inform der -in "$ROOT/secureboot/$cert.der" -noout -fingerprint -sha256)
             [[ "$pem" == "$der" ]] || { echo "::error::$cert.pem and .der differ"; exit 1; }
-            # The firmware boots an image only when db holds its certificate.
             [[ "$(hex "$ROOT/secureboot/db.auth")" == *"$(hex "$ROOT/secureboot/$cert.der")"* ]] || {
               echo "::error::db.auth does not enroll $cert"
               exit 1
@@ -103,6 +105,7 @@ jobs:
               nix/images/ipxe-folly.nix nix/images/hookos-folly.nix nix/images/fleet-boot.nix \
               apps/fleetd/package.nix apps/fleetd/go.mod apps/fleetd/go.sum apps/fleetd/cmd/fleet-boot \
               apps/fleetd/client apps/fleetd/protocol apps/fleetd/lldp apps/fleetd/fleetboot apps/fleetd/classes \
+              packages/pkcs11signer flake.lock \
               terraform/network/tailscale/fleet.tf.json \
               .github/scripts/talos-images-build.sh .github/scripts/talos-netboot-build.sh \
               .github/workflows/talos-images.yml
@@ -133,6 +136,7 @@ jobs:
     needs: inputs
     if: needs.inputs.outputs.build == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
       packages: write
@@ -143,20 +147,25 @@ jobs:
       VERSION: ${{ needs.inputs.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      - uses: ./.github/actions/setup-mise
         with:
-          version: v0.21.6
+          tools: crane
+      - name: Login to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install the signature tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq sbsigntool mtools zstd
       - name: Test the installer check
         run: bash .github/scripts/talos-installer-verify_test.sh
       - name: Test the metal image check
         run: bash .github/scripts/talos-metal-verify_test.sh
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
+      - uses: ./.github/actions/setup-nix
         with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Load the signing keys
         id: op
@@ -309,6 +318,7 @@ jobs:
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -316,33 +326,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          persist-credentials: false
-      - name: Mint a continuous-delivery App token
-        id: cd-app-token
-        if: vars.CD_APP_ID != ''
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          app-id: ${{ vars.CD_APP_ID }}
-          private-key: ${{ secrets.CD_APP_PRIVATE_KEY }}
-      - name: Pin the installer digest and the metal image in the class table
+      - name: Update the class table
         env:
-          GH_TOKEN: ${{ steps.cd-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           DIGEST: ${{ needs.build.outputs.installer_digest }}
           METAL_DIGEST: ${{ needs.build.outputs.metal_digest }}
           VERSION: ${{ needs.inputs.outputs.version }}
           CLASSES: clusters/folly/fleet/classes.json
-          BRANCH_NAME: cd/talos-installer-digest
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build pushed no digest"; exit 1; }
           [[ "$METAL_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build published no metal image digest"; exit 1; }
           image="$INSTALLER_REPO@$DIGEST"
-          # The release the build job published, its tag's slash encoded.
           metal="https://github.com/$GITHUB_REPOSITORY/releases/download/talos-$SITE%2F$VERSION-$GITHUB_RUN_ID/metal-amd64-secureboot.raw.zst"
-          # Each build's metal image hashes differently and lives in its own
-          # release, so it moves only with the installer: a build whose
-          # installer every Talos class already pins, beside an image, pins
-          # nothing.
           if jq -e --arg image "$image" '[.[] | select(.os == "talos") | .installer_image == $image and (.image // "") != ""] | all' "$CLASSES" >/dev/null; then
             echo "$CLASSES already pins $image and a metal image beside it"
             exit 0
@@ -351,18 +346,17 @@ jobs:
             'with_entries(if .value.os == "talos" then .value.installer_image = $image | .value.image = $metal | .value.image_digest = $digest | .value.image_format = "raw.zst" else . end)' \
             "$CLASSES" >"$RUNNER_TEMP/classes.json"
           cp "$RUNNER_TEMP/classes.json" "$CLASSES"
-          git config user.name "${{ steps.cd-app-token.outputs.app-slug || 'github-actions' }}[bot]"
-          git config user.email "${{ steps.cd-app-token.outputs.app-slug || 'github-actions' }}[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git checkout -B "$BRANCH_NAME"
-          git commit -am "fix(cd): pin the Talos $VERSION installer and metal image" -m "$image" -m "$metal $METAL_DIGEST"
-          git push origin "$BRANCH_NAME" --force
-          title="fix(cd): pin the Talos $VERSION installer and metal image"
-          body="Automated pin of the installer this build pushed, and of the metal disk image it published for fleet-boot, by URL and sha256, for fleetd's class table."
-          if [ -z "$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH_NAME" --state open --json number --jq '.[0].number')" ]; then
-            gh pr create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --head "$BRANCH_NAME" --base main
-          else
-            gh pr edit "$BRANCH_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
-          # On the merge commit only: the branch commit keeps its checks.
-          gh pr merge "$BRANCH_NAME" --repo "$GITHUB_REPOSITORY" --auto --squash --body "[skip ci]"
+      - uses: ./.github/actions/open-pin-pr
+        with:
+          app-id: ${{ vars.CD_APP_ID }}
+          app-private-key: ${{ secrets.CD_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.GITHUB_TOKEN }}
+          branch: cd/talos-installer-digest
+          title: "fix(cd): pin the Talos ${{ needs.inputs.outputs.version }} installer and metal image"
+          body: |
+            Automated pin of the installer this build pushed and the metal disk image published for fleet-boot.
+
+            - ${{ env.INSTALLER_REPO }}@${{ needs.build.outputs.installer_digest }}
+            - ${{ needs.build.outputs.metal_digest }}
+          paths: clusters/folly/fleet/classes.json
+          merge-body: "[skip ci]"

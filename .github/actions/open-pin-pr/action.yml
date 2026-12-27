@@ -28,6 +28,10 @@ inputs:
     description: Enable squash auto-merge on the PR
     required: false
     default: "true"
+  merge-body:
+    description: Optional commit body for squash merge (e.g. [skip ci])
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -47,6 +51,7 @@ runs:
         PR_BODY: ${{ inputs.body }}
         STAGE_PATHS: ${{ inputs.paths }}
         AUTO_MERGE: ${{ inputs.auto-merge }}
+        MERGE_BODY: ${{ inputs.merge-body }}
       run: |
         set -euo pipefail
         read -ra files <<<"$STAGE_PATHS"
@@ -75,5 +80,9 @@ runs:
           pr_num="${pr_url##*/}"
         fi
         if [[ "$AUTO_MERGE" == "true" ]]; then
-          gh pr merge "$pr_num" --auto --squash || true
+          if [[ -n "$MERGE_BODY" ]]; then
+            gh pr merge "$pr_num" --auto --squash --body "$MERGE_BODY" || true
+          else
+            gh pr merge "$pr_num" --auto --squash || true
+          fi
         fi

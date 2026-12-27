@@ -39,15 +39,15 @@ env:
 jobs:
   evaluate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       build: ${{ steps.gate.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
+      - uses: ./.github/actions/setup-nix
         with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: "true"
       - name: The image must evaluate
         run: |
           set -euo pipefail
@@ -74,6 +74,7 @@ jobs:
     needs: evaluate
     if: needs.evaluate.outputs.build == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: write
     outputs:
@@ -85,11 +86,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq sbsigntool mtools zstd
       - name: Allow user namespaces for systemd-repart
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
+      - uses: ./.github/actions/setup-nix
         with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Load the signing key
         id: op
@@ -202,7 +202,6 @@ jobs:
             "$RUNNER_TEMP/out/$ASSET" \
             "$RUNNER_TEMP/out/$ASSET.sha256"
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/${tag//\//%2F}/$ASSET"
-          # The pinned URL must serve the digest the pin names.
           curl -fsSL --retry 8 --retry-delay 10 --retry-all-errors -o "$RUNNER_TEMP/served.img.zst" "$url"
           served="sha256:$(sha256sum "$RUNNER_TEMP/served.img.zst" | cut -d' ' -f1)"
           [[ "$served" == "$DIGEST" ]] || { echo "::error::$url serves $served, not $DIGEST"; exit 1; }
@@ -220,6 +219,7 @@ jobs:
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
       pull-requests: write
@@ -227,21 +227,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: main
-          persist-credentials: false
-      - name: Mint a continuous-delivery App token
-        id: cd-app-token
-        if: vars.CD_APP_ID != ''
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          app-id: ${{ vars.CD_APP_ID }}
-          private-key: ${{ secrets.CD_APP_PRIVATE_KEY }}
-      - name: Pin the image in the class table
+      - name: Update the class table
         env:
-          GH_TOKEN: ${{ steps.cd-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           IMAGE_URL: ${{ needs.build.outputs.url }}
           DIGEST: ${{ needs.build.outputs.digest }}
           CLASSES: clusters/folly/fleet/classes.json
-          BRANCH_NAME: cd/node-nixos-image
         run: |
           set -euo pipefail
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::the build published no digest"; exit 1; }
@@ -257,23 +247,18 @@ jobs:
           jq --arg image "$IMAGE_URL" --arg digest "$DIGEST" \
             '.nixos.image = $image | .nixos.image_digest = $digest | .nixos.image_format = "raw.zst"' \
             "$CLASSES" >"$RUNNER_TEMP/classes.json"
-          if cmp -s "$CLASSES" "$RUNNER_TEMP/classes.json"; then
-            echo "$CLASSES already pins $IMAGE_URL"
-            exit 0
-          fi
           cp "$RUNNER_TEMP/classes.json" "$CLASSES"
-          git config user.name "${{ steps.cd-app-token.outputs.app-slug || 'github-actions' }}[bot]"
-          git config user.email "${{ steps.cd-app-token.outputs.app-slug || 'github-actions' }}[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          git checkout -B "$BRANCH_NAME"
-          git commit -am "fix(cd): pin the NixOS node image" -m "$IMAGE_URL" -m "$DIGEST"
-          git push origin "$BRANCH_NAME" --force
-          title="fix(cd): pin the NixOS node image"
-          body="Automated pin of the node image this build published, for fleetd's class table."
-          if [ -z "$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH_NAME" --state open --json number --jq '.[0].number')" ]; then
-            gh pr create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --head "$BRANCH_NAME" --base main
-          else
-            gh pr edit "$BRANCH_NAME" --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
-          fi
-          # On the merge commit only: the branch commit keeps its checks.
-          gh pr merge "$BRANCH_NAME" --repo "$GITHUB_REPOSITORY" --auto --squash --body "[skip ci]"
+      - uses: ./.github/actions/open-pin-pr
+        with:
+          app-id: ${{ vars.CD_APP_ID }}
+          app-private-key: ${{ secrets.CD_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.GITHUB_TOKEN }}
+          branch: cd/node-nixos-image
+          title: "fix(cd): pin the NixOS node image"
+          body: |
+            Automated pin of the node image this build published, for fleetd's class table.
+
+            - ${{ needs.build.outputs.url }}
+            - ${{ needs.build.outputs.digest }}
+          paths: clusters/folly/fleet/classes.json
+          merge-body: "[skip ci]"

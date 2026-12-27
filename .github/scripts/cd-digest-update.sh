@@ -105,12 +105,31 @@ rewrite() {
   done
 }
 
+ghcr_token() {
+  local repository="$1" cache_dir cache_file token
+  cache_dir="${RUNNER_TEMP:-/tmp}/ghcr-tokens-$$"
+  cache_file="$cache_dir/${repository//\//_}"
+  if [ -n "${GHCR_TOKEN_CACHE_DIR:-}" ]; then
+    cache_dir="$GHCR_TOKEN_CACHE_DIR"
+    cache_file="$cache_dir/${repository//\//_}"
+  fi
+  if [ -s "$cache_file" ]; then
+    cat "$cache_file"
+    return 0
+  fi
+  token=$(curl -fsS --retry 3 --retry-connrefused "https://ghcr.io/token?scope=repository:${repository}:pull&service=ghcr.io" | jq -r '.token // empty') || return 0
+  [ -n "$token" ] || return 0
+  mkdir -p "$cache_dir"
+  printf '%s' "$token" >"$cache_file"
+  printf '%s' "$token"
+}
+
 config_blob() {
   local repository="$1" reference="$2" platform="${3:-}" accept token doc child config
 
   accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
 
-  token=$(curl -fsS --retry 3 --retry-connrefused "https://ghcr.io/token?scope=repository:${repository}:pull&service=ghcr.io" | jq -r '.token // empty') || return 0
+  token=$(ghcr_token "$repository") || return 0
   [ -n "$token" ] || return 0
 
   doc=$(curl -fsS --retry 3 --retry-connrefused -H "Authorization: Bearer $token" -H "Accept: $accept" \
