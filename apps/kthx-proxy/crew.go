@@ -88,6 +88,22 @@ func nativeCrewApp(ctx context.Context, logger *slog.Logger) (http.Handler, erro
 	if mateTok == nil || engineTok == nil {
 		return nil, errors.New("Crew requires Mate and engine token files")
 	}
+	var kthxURL *url.URL
+	kthxTok := tokenSourceFromEnv("KTHX_TOKEN_FILE")
+	_, hasURL := os.LookupEnv("KTHX_UPSTREAM")
+	_, hasToken := os.LookupEnv("KTHX_TOKEN_FILE")
+	if hasURL || hasToken {
+		kthxURL, err = crewUpstream("KTHX_UPSTREAM")
+		if err != nil {
+			return nil, err
+		}
+		if kthxTok == nil {
+			return nil, errors.New("Crew sites require KTHX_TOKEN_FILE")
+		}
+		if _, err := kthxTok.Token(); err != nil {
+			return nil, errors.New("Crew sites credential unavailable")
+		}
+	}
 	sessionURL := mateURL
 	if _, set := os.LookupEnv("CREW_SESSION_UPSTREAM"); set {
 		sessionURL, err = crewUpstream("CREW_SESSION_UPSTREAM")
@@ -106,6 +122,7 @@ func nativeCrewApp(ctx context.Context, logger *slog.Logger) (http.Handler, erro
 	}
 	go loadPeople(ctx, store, logger, 10*time.Second)
 	return console.NewHandler(console.Config{
+		CrewSites: kthxURL != nil, KthxUpstream: kthxURL, KthxToken: kthxTok,
 		CrewHost: crewTLSHost, Crew: auth, People: store, Logger: logger,
 		MateUpstream: mateURL, MateToken: mateTok, EngineUpstream: engineURL, EngineToken: engineTok,
 	}), nil

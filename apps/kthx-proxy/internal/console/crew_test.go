@@ -140,10 +140,12 @@ func TestCrewOIDCFlow(t *testing.T) {
 	}))
 	defer sessions.Close()
 	cfg := CrewConfig{Host: host, Issuer: issuer, ClientID: "crew", ClientSecret: "test-secret", Mate: mustURL(t, sessions.URL), MateToken: tokens.StaticSource("mate-tok"), People: reg, Client: idp.Client()}
+	var seenPath atomic.Value
 	var seen atomic.Value
 	seen.Store(http.Header{})
 	forwarded := func(name string) string { return seen.Load().(http.Header).Get(name) }
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPath.Store(r.URL.RequestURI())
 		seen.Store(r.Header.Clone())
 		http.SetCookie(w, &http.Cookie{Name: "upstream-cookie", Value: "not-for-crew"})
 		_, _ = io.WriteString(w, "upstream")
@@ -280,6 +282,40 @@ func TestCrewOIDCFlow(t *testing.T) {
 			t.Fatalf("unexpected %s status %d", p, w.Code)
 		}
 	}
+	sites := newReplica()
+	sites.cfg.CrewSites = true
+	if w := request(sites, "POST", host, "/api/kthx-sites/demo/handoff", session); w.Code != 403 {
+		t.Fatalf("originless handoff: %d", w.Code)
+	}
+	for _, p := range []string{"/api/sites", "/api/cli", "/api/kthx-sites/../other", "/api/kthx-sites/%2e%2e/other"} {
+		if w := request(sites, "GET", host, p, session); w.Code != 404 {
+			t.Fatalf("unexpected %s: %d", p, w.Code)
+		}
+	}
+	for _, tc := range []struct{ method, path, target, role string }{
+		{"GET", "/api/kthx-sites?scope=mine", "/api/internal/sites?scope=mine", "member"},
+		{"GET", "/api/kthx-grants", "/api/internal/grants", "member"},
+		{"POST", "/api/kthx-sites/demo/db/query", "/api/internal/sites/demo/db/query", "member"},
+		{"POST", "/api/kthx-sites/demo/handoff", "/api/internal/sites/demo/handoff", "member"},
+		{"DELETE", "/api/kthx-sites/demo/grants/user%2Btest%40example.test", "/api/internal/sites/demo/grants/user+test@example.test", "member"},
+		{"GET", "/api/kthx-sites/demo/files", "/api/internal/sites/demo/files", "admin"},
+	} {
+		reg.admin = tc.role == "admin"
+		r := httptest.NewRequest(tc.method, "https://"+host+tc.path, nil)
+		r.AddCookie(session)
+		r.AddCookie(legacy)
+		r.Header.Set("Origin", "https://"+host)
+		r.Header.Set("Authorization", "Bearer spoof")
+		r.Header.Set("X-Kthx-Owner-Login", "spoof")
+		r.Header.Set("Connection", "X-Kthx-Crew-Session, X-Kthx-Role")
+		r.Header.Set("X-Kthx-Role", "admin")
+		w := httptest.NewRecorder()
+		sites.ServeHTTP(w, r)
+		if w.Code != 200 || seenPath.Load() != tc.target || forwarded("X-Kthx-Role") != tc.role || forwarded("X-Kthx-Owner-Login") != "member@example.test" || forwarded("X-Kthx-Person-Id") != reg.id || forwarded("X-Kthx-Principal-Kind") != "human" || forwarded("X-Kthx-Crew-Session") != "1" || forwarded("X-Kthx-Proxy-Auth") != "Bearer kthx-tok" || forwarded("Cookie") != "" || forwarded("Authorization") != "" || w.Header().Get("Set-Cookie") != "" || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("sites isolation failed for %s: %d", tc.path, w.Code)
+		}
+	}
+	reg.admin = false
 	logout := httptest.NewRequest(http.MethodPost, "https://"+host+"/internal/auth/signout", nil)
 	logout.Header.Set("Origin", "https://"+host)
 	logout.AddCookie(session)
@@ -299,8 +335,22 @@ func TestCrewOIDCFlow(t *testing.T) {
 }
 
 func TestCrewReturnPath(t *testing.T) {
+	for _, p := range []string{"/datastores", "/sites/demo", "/open-site/demo", "/apps/demo", "/settings/mate/general"} {
+		if crewReturnPath(p) != p {
+			t.Errorf("lost console path %q", p)
+		}
+	}
 	for _, p := range []string{"", "https://untrusted.example.test", "//untrusted.example.test", `/mate/\evil`, "/mate/../api", "/mate/%2F", "/mate/id?ask=hello", "/api/mate/me", "/internal/auth/signout", "/mate/" + strings.Repeat("a", 129)} {
 		if crewReturnPath(p) != "/" {
+			t.Errorf("accepted %q", p)
+		}
+	}
+}
+
+func TestCrewGrantDeleteRejectsEncodedSeparators(t *testing.T) {
+	for _, p := range []string{"demo%2Fgrants/user%40example.test", "demo/grants/user%2Fother%40example.test", "demo/grants/user%2540example.test"} {
+		r := httptest.NewRequest(http.MethodDelete, "/api/kthx-sites/"+p, nil)
+		if canonicalCrewGrantDelete(r) {
 			t.Errorf("accepted %q", p)
 		}
 	}

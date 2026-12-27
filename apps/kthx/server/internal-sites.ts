@@ -117,6 +117,7 @@ function bearerFrom(request: Request): string | null {
 export async function verifyInternalCaller(
   request: Request,
   ctx: Ctx,
+  segments?: readonly string[],
 ): Promise<boolean> {
   if (ctx.engine === null) return false;
   const bearer = bearerFrom(request);
@@ -126,7 +127,20 @@ export async function verifyInternalCaller(
         (subject) => subject === 'system:serviceaccount:mate:mate',
       )
     : ctx.config.internalSubjects;
-  const verdict = await ctx.engine.verify(bearer, subjects);
+  const allowCrewConsole =
+    request.headers.get('x-kthx-crew-session') === '1' &&
+    ['member', 'admin'].includes(request.headers.get('x-kthx-role') ?? '') &&
+    request.headers.has('x-kthx-proxy-auth') &&
+    request.headers.get('x-kthx-principal-kind') === 'human' &&
+    !request.headers.has('x-kthx-private-preview') &&
+    !request.headers.has('x-kthx-created-by') &&
+    segments?.[1] === 'api' &&
+    segments[2] === 'internal' &&
+    ((segments[3] === 'sites' && segments[5] !== 'preview-files') ||
+      (segments[3] === 'grants' &&
+        segments.length === 4 &&
+        request.method === 'GET'));
+  const verdict = await ctx.engine.verify(bearer, subjects, allowCrewConsole);
   return verdict.ok;
 }
 
@@ -379,6 +393,7 @@ function isActingAdmin(request: Request, ctx: Ctx, owner: string): boolean {
   if (request.headers.get('x-kthx-role')?.trim().toLowerCase() === 'admin') {
     return true;
   }
+  if (request.headers.get('x-kthx-crew-session') === '1') return false;
   return ctx.config.adminLogins.includes(owner);
 }
 
@@ -422,7 +437,7 @@ export async function internalSitesApi(
   ctx: Ctx,
   segments: readonly string[],
 ): Promise<Response> {
-  if (!(await verifyInternalCaller(request, ctx))) {
+  if (!(await verifyInternalCaller(request, ctx, segments))) {
     return refuse('FORBIDDEN', ctx.id);
   }
   const login = actingOwner(request);
@@ -488,8 +503,10 @@ export async function internalSitesApi(
     return siteDirectory(request, ctx, {
       subject: login,
       isGlobalAdmin:
-        principalKind(request) === 'human' &&
-        ctx.config.adminLogins.includes(login),
+        request.headers.get('x-kthx-crew-session') === '1'
+          ? isActingAdmin(request, ctx, login)
+          : principalKind(request) === 'human' &&
+            ctx.config.adminLogins.includes(login),
       tokenLimit: null,
     });
   }

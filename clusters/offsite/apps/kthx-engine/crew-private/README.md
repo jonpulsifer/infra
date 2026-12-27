@@ -31,19 +31,22 @@ component from the offsite apps Kustomization to restore the health-only
 path and remove the separate verifier settings and network allowances.
 Do not enable Crew on the shared proxy.
 
-- Set `MATE_UPSTREAM` and `ENGINE_UPSTREAM` to the offsite service origins.
+- Set `MATE_UPSTREAM`, `KTHX_UPSTREAM` and `ENGINE_UPSTREAM` to the offsite service origins.
   Native mode fetches the household registry from Mate, without a file or
-  owner fallback. It uses no kthx, device voice, Rex or tailnet-header auth.
+  owner fallback. The sites backend accepts the dedicated `crew-kthx` audience for human
+  site operations and grant reads. Device voice, local Rex and tailnet-header
+  sign-in remain separate.
 - Supply the approved issuer in `CREW_OIDC_ISSUER` and mount the provisioned
   client ID and secret as `CREW_OIDC_CLIENT_ID_FILE` and
   `CREW_OIDC_CLIENT_SECRET_FILE`. The redirect URI is
   `https://crew.kthx.dev/internal/auth/tailscale/callback`.
-- Keep service account automount disabled. Use only the audience-bound Mate
-  and engine token projections (`MATE_TOKEN_FILE`, `ENGINE_TOKEN_FILE`).
+- Keep service account automount disabled. Use only the audience-bound Mate,
+  sites and engine token projections (`MATE_TOKEN_FILE`, `KTHX_TOKEN_FILE`,
+  `ENGINE_TOKEN_FILE`).
   Review each verifier's accepted subject and scope before activation; do not
   grant Kubernetes API permissions or change existing account assignments.
 - Keep the current ingress boundary. Permit egress only to cluster DNS, the
-  selected Mate and engine backends on their service ports, and the approved
+  selected Mate, sites and engine backends on their service ports, and the approved
   issuer on HTTPS for discovery, token exchange and signing keys. No generic
   Internet egress or new DNS records are needed.
 - Keep exact TLS SNI and Host checks. A TCP readiness probe only verifies the

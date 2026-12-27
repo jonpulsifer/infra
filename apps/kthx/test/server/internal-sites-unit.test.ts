@@ -9,6 +9,10 @@ import {
   writeMarker,
 } from '../../server/bucket.ts';
 import { EngineKeys } from '../../server/engine.ts';
+import {
+  internalSitesApi,
+  verifyInternalCaller,
+} from '../../server/internal-sites.ts';
 import { Sites } from '../../server/markers.ts';
 import {
   HOUSEHOLD_COOKIE,
@@ -17,6 +21,7 @@ import {
   mintHandoffToken,
   verifyHandoffToken,
 } from '../../server/me.ts';
+import type { Ctx } from '../../server/sites.ts';
 
 const KEY = 'test-signing-key-one';
 const PREV = 'test-signing-key-zero';
@@ -215,14 +220,14 @@ describe('EngineKeys multiple internalSubjects', () => {
     server.stop(true);
   });
 
-  async function signSubject(sub: string): Promise<string> {
+  async function signSubject(sub: string, aud = ['kthx']): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     const enc = (value: unknown) =>
       base64urlEncode(new TextEncoder().encode(JSON.stringify(value)));
     const head = enc({ alg: 'RS256', kid, typ: 'JWT' });
     const body = enc({
       iss: issuer,
-      aud: ['kthx'],
+      aud,
       sub,
       iat: now,
       exp: now + 300,
@@ -234,6 +239,83 @@ describe('EngineKeys multiple internalSubjects', () => {
     );
     return `${head}.${body}.${base64urlEncode(sig)}`;
   }
+
+  test('Crew tokens authenticate only human console site and grants requests', async () => {
+    const sub = 'system:serviceaccount:kthx:crew-proxy-native';
+    const engine = new EngineKeys({
+      issuer,
+      audience: 'kthx',
+      subject: 'engine',
+    });
+    const token = await signSubject(sub, ['crew-kthx']);
+    const ctx = {
+      engine,
+      config: {
+        internalSubjects: ['engine'],
+        adminLogins: ['admin@example.test'],
+      },
+    } as unknown as Ctx;
+    const makeRequest = (
+      path: string,
+      extra: Record<string, string> = {},
+      jwt = token,
+    ) => {
+      return new Request(`http://localhost${path}`, {
+        headers: {
+          'x-kthx-proxy-auth': `Bearer ${jwt}`,
+          'x-kthx-principal-kind': 'human',
+          'x-kthx-crew-session': '1',
+          'x-kthx-role': 'member',
+          'x-kthx-owner-login': 'admin@example.test',
+          ...extra,
+        },
+      });
+    };
+    const check = (
+      path: string,
+      extra?: Record<string, string>,
+      jwt?: string,
+    ) => {
+      return verifyInternalCaller(
+        makeRequest(path, extra, jwt),
+        ctx,
+        path.split('/'),
+      );
+    };
+    const sites = '/api/internal/sites';
+    expect(await check(sites)).toBe(true);
+    expect(await check(sites, { 'x-kthx-crew-session': '' })).toBe(false);
+    expect(await check(sites, { 'x-kthx-role': '' })).toBe(false);
+    const list = await internalSitesApi(
+      makeRequest(`${sites}?scope=all`),
+      ctx,
+      sites.split('/'),
+    );
+    expect(list.status).toBe(403);
+    expect(await check(`${sites}/demo/files`)).toBe(true);
+    expect(await check('/api/internal/grants')).toBe(true);
+    expect(await check('/api/internal/tokens')).toBe(false);
+    expect(await check('/api/cli/sites')).toBe(false);
+    expect(await check(`${sites}/demo/preview-files`)).toBe(false);
+    expect(await check(sites, { 'x-kthx-private-preview': '-' })).toBe(false);
+    expect(await check(sites, { 'x-kthx-principal-kind': 'agent' })).toBe(
+      false,
+    );
+    expect((await engine.verify(token)).ok).toBe(false);
+    for (const aud of [['kthx'], ['crew-engine'], ['crew-kthx', 'kthx']]) {
+      expect(await check(sites, {}, await signSubject(sub, aud))).toBe(false);
+    }
+    expect(
+      await check(sites, {}, await signSubject('engine', ['crew-kthx'])),
+    ).toBe(false);
+    const peer = new EngineKeys({
+      issuer: 'https://primary.invalid',
+      extraIssuers: [issuer],
+      audience: 'kthx',
+      subject: 'engine',
+    });
+    expect((await peer.verify(token, [], true)).ok).toBe(false);
+  });
 
   test('accepts any configured allowedSubjects override while default stays strict', async () => {
     const keys = new EngineKeys({

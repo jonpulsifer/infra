@@ -59,10 +59,10 @@ type CrewAuth struct {
 
 type crewTransaction struct{ State, Nonce, Verifier, ReturnPath string }
 
-var crewChatPath = regexp.MustCompile(`^/mate(/[a-zA-Z0-9_-]{1,128})?$`)
+var crewPagePath = regexp.MustCompile(`^/(mate|apps|sites|open-site|datastores|deploys|builds|functions|settings|agents|overview|terminal|targets|repos|storage|sources|artifacts|developer)(/[a-zA-Z0-9_-]{1,128}){0,3}$`)
 
 func crewReturnPath(p string) string {
-	if crewChatPath.MatchString(p) {
+	if crewPagePath.MatchString(p) {
 		return p
 	}
 	return "/"
@@ -214,7 +214,17 @@ func (c *CrewAuth) complete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, crewReturnPath(flow.ReturnPath), http.StatusSeeOther)
 }
 
-func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller {
+var crewGrantDelete = regexp.MustCompile(`^/api/kthx-sites/[a-z0-9-]+/grants/[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$`)
+
+func canonicalCrewGrantDelete(r *http.Request) bool {
+	if r.Method != http.MethodDelete || !crewGrantDelete.MatchString(r.URL.Path) {
+		return false
+	}
+	prefix, subject, _ := strings.Cut(r.URL.Path, "/grants/")
+	return r.URL.RawPath == prefix+"/grants/"+url.QueryEscape(subject)
+}
+
+func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request, sitesEnabled bool) *caller {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !crewOriginAllowed(r) {
@@ -222,7 +232,7 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 		return nil
 	}
 	p := r.URL.Path
-	if (p != "/" && path.Clean(strings.TrimSuffix(p, "/")) != strings.TrimSuffix(p, "/")) || strings.ContainsAny(p, `\%`) || r.URL.RawPath != "" {
+	if (p != "/" && path.Clean(strings.TrimSuffix(p, "/")) != strings.TrimSuffix(p, "/")) || strings.ContainsAny(p, `\%`) || (r.URL.RawPath != "" && !(sitesEnabled && canonicalCrewGrantDelete(r))) {
 		http.NotFound(w, r)
 		return nil
 	}
@@ -262,7 +272,7 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 		p == "/rex" || strings.HasPrefix(p, "/rex/") || strings.HasPrefix(p, "/api/mate/rex-local/") ||
 		(strings.HasPrefix(p, "/internal/auth/") && p != "/internal/auth/session") ||
 		isKthxPassthroughPath(p) || p == "/cli" || strings.HasPrefix(p, "/cli/") ||
-		p == "/api/kthx-grants" || p == "/api/kthx-sites" || strings.HasPrefix(p, "/api/kthx-sites/") {
+		(!sitesEnabled && isSitesAPI(p)) {
 		http.NotFound(w, r)
 		return nil
 	}

@@ -22,6 +22,7 @@ spec:
               protocol: TCP
           rules:
             dns:
+              - matchName: kthx.kthx.svc.cluster.local
               - matchName: mate.mate.svc.cluster.local
               - matchName: mate-sessions.mate.svc.cluster.local
               - matchName: kthx-engine.kthx-engine.svc.cluster.local
@@ -46,6 +47,15 @@ spec:
       toPorts:
         - ports:
             - port: "3000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kthx
+            app.kubernetes.io/name: kthx
+            app.kubernetes.io/instance: kthx
+      toPorts:
+        - ports:
+            - port: "8080"
               protocol: TCP
     - toFQDNs:
         - matchName: idp.${TAILNET_DOMAIN}

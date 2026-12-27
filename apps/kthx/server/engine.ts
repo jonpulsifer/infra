@@ -223,6 +223,7 @@ export class EngineKeys {
   async verify(
     bearer: string | null,
     allowedSubjects?: readonly string[],
+    allowCrewConsole = false,
   ): Promise<Verdict> {
     if (bearer === null) return refused('bearer');
     const [head, body, signature, extra] = bearer.split('.');
@@ -271,9 +272,17 @@ export class EngineKeys {
     const { aud, exp, nbf } = claims;
     const audiences = Array.isArray(aud) ? aud : [aud];
     const subjects = allowedSubjects ?? [this.#engine.subject];
-    if (!audiences.includes(this.#engine.audience)) return refused('aud', seen);
-    if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
-      return refused('sub', seen);
+    if (claims.sub === 'system:serviceaccount:kthx:crew-proxy-native') {
+      if (!allowCrewConsole) return refused('sub', seen);
+      if (claims.iss !== this.#engine.issuer) return refused('iss', seen);
+      if (audiences.length !== 1 || audiences[0] !== 'crew-kthx')
+        return refused('aud', seen);
+    } else {
+      if (!audiences.includes(this.#engine.audience))
+        return refused('aud', seen);
+      if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
+        return refused('sub', seen);
+      }
     }
     if (typeof exp !== 'number' || exp <= now - SKEW_SECONDS) {
       return refused('exp', seen);
