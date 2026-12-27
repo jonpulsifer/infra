@@ -4,7 +4,6 @@
 with pkgs;
 let
   packages = [
-    argocd
     cilium-cli
     fluxcd
     git
@@ -14,21 +13,18 @@ let
     mise
     nix
     nixos-rebuild
+    opentofu
     python3
     sops
-    terraform
   ];
 in
 mkShell {
   buildInputs = packages;
 
   shellHook = ''
-    ${pkgs.figlet}/bin/figlet -f isometric3 "Infra" | ${dotacat}/bin/dotacat
-    echo -e "Welcome to the infra repo! This is a nix-shell environment.
-    It contains all the tools you need to work with my infra." | ${dotacat}/bin/dotacat
-    echo "Available packages:" | ${dotacat}/bin/dotacat
-    printf '${
-      lib.concatMapStringsSep "\\n" (pkg: "  • ${pkg.pname or pkg.name}") packages
-    }\n' | ${dotacat}/bin/dotacat
+    if [ -t 1 ]; then
+      ${pkgs.figlet}/bin/figlet -f isometric3 "Infra" | ${dotacat}/bin/dotacat
+      echo "Welcome to the infra repo Nix dev shell." | ${dotacat}/bin/dotacat
+    fi
   '';
 }

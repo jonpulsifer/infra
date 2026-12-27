@@ -20,7 +20,7 @@ echo "== submitted array job $jobid: $((nodes * 2)) tasks over $nodes nodes"
 for _ in $(seq 12); do
   echo "-- $(date +%T)"
   squeue --job "$jobid" -o "%.12i %.8T %.10M %.6D %R" || true
-  squeue -h --job "$jobid" | grep -q . || break
+  grep -q . < <(squeue -h --job "$jobid") || break
   sleep 3
 done
 

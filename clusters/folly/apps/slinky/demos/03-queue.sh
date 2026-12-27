@@ -16,7 +16,7 @@ echo "== hog $big took all $nodes nodes; small $small waits; toobig: $never"
 for _ in $(seq 10); do
   echo "-- $(date +%T)"
   squeue -o "%.8i %.8j %.8T %.10M %.6D %R"
-  squeue -h --job "$small" | grep -q . || break
+  grep -q . < <(squeue -h --job "$small") || break
   sleep 4
 done
 

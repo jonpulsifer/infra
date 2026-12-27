@@ -50,7 +50,6 @@
         "$TURBO_ROOT$/.dockerignore",
         "$TURBO_ROOT$/clusters/offsite/apps/atlantis/policies/appliers.rego",
         "$TURBO_ROOT$/.agents/skills/**",
-        "$TURBO_ROOT$/mise.toml",
         "$TURBO_ROOT$/images/mate-sandbox/gh",
         "$TURBO_ROOT$/images/mate-sandbox/mise.toml",
         "$TURBO_ROOT$/terraform/pki/certs/fml-root.pem",
@@ -72,8 +71,7 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/clusters/folly/apps/pbx/config/**",
-        "$TURBO_ROOT$/clusters/folly/apps/pbx/switchboard.yaml"
+        "$TURBO_ROOT$/clusters/folly/apps/pbx/config/**"
       ],
       "outputs": []
     },
@@ -114,7 +112,7 @@
         "test/conformance/second-target-admission.test.ts",
         "$TURBO_ROOT$/packages/charts/kthx-engine/Chart.yaml",
         "$TURBO_ROOT$/packages/charts/kthx-app/Chart.yaml",
-        "$TURBO_ROOT$/clusters/base/platform/spindrift-target/oci-repository.yaml",
+        "$TURBO_ROOT$/clusters/base/platform/kthx-engine-target/oci-repository.yaml",
         "$TURBO_ROOT$/clusters/offsite/apps/kthx-engine/oci-repository.yaml"
       ],
       "env": ["DATABASE_URL"],

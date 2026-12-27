@@ -10,8 +10,10 @@ done
 
 shopt -s nullglob
 for template in /templates/base/*.conf /templates/site/*.conf; do
-  envsubst "$vars" <"$template" >"/etc/asterisk/$(basename "$template")"
+  out="/etc/asterisk/$(basename "$template")"
+  envsubst "$vars" <"$template" >"$out"
 done
 
-echo "rendered: $(ls /etc/asterisk | tr '\n' ' ')"
+rendered=(/etc/asterisk/*)
+echo "rendered: ${rendered[*]##*/}"
 echo "substituted:$vars"

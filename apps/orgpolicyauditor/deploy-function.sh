@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-function deploy(){
+function deploy() {
   gcloud functions deploy orgPolicyAuditor \
     --trigger-topic=orglog \
     --region=us-east4 \

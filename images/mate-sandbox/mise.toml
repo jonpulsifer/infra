@@ -1,42 +1,12 @@
 [settings]
 trusted_config_paths = ["/workspace"]
 offline = true
-disable_tools = [
-  "1password-cli",
-  "age",
-  "bat",
-  "cilium-cli",
-  "conftest",
-  "d2",
-  "delta",
-  "dotnet",
-  "eza",
-  "flux2",
-  "fzf",
-  "gcloud",
-  "github:tronbyt/pixlet",
-  "go",
-  "grpcurl",
-  "helm",
-  "jq",
-  "k9s",
-  "kubectl",
-  "kubelogin",
-  "kustomize",
-  "opentofu",
-  "powershell",
-  "promtool",
-  "rclone",
-  "rust",
-  "shellcheck",
-  "shfmt",
-  "sops",
-  "talosctl",
-  "terraform",
-  "terraform-docs",
-  "trivy",
-  "uv",
-  "velero",
-  "vim",
-  "yq",
-]
+auto_install = false
+exec_auto_install = false
+not_found_auto_install = false
+
+[settings.task]
+run_auto_install = false
+
+[settings.status]
+missing_tools = "never"

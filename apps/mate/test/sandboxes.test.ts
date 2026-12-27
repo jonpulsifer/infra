@@ -368,21 +368,30 @@ describe('the manifest', () => {
     ]);
   });
 
-  test('disables every tool the repo declares in the sandbox image', async () => {
-    const toml = async <T>(path: string) =>
-      Bun.TOML.parse(
-        await Bun.file(new URL(path, import.meta.url)).text(),
-      ) as T;
-    const repo = await toml<{ tools: Record<string, unknown> }>(
-      '../../../mise.toml',
-    );
-    const image = await toml<{ settings: { disable_tools: string[] } }>(
-      '../../../images/mate-sandbox/mise.toml',
-    );
+  test('keeps mise offline without auto-installing repo tools in the sandbox image', async () => {
+    const image = Bun.TOML.parse(
+      await Bun.file(
+        new URL('../../../images/mate-sandbox/mise.toml', import.meta.url),
+      ).text(),
+    ) as {
+      settings: {
+        trusted_config_paths: string[];
+        offline: boolean;
+        auto_install: boolean;
+        exec_auto_install: boolean;
+        not_found_auto_install: boolean;
+        task?: { run_auto_install?: boolean };
+        status?: { missing_tools?: string };
+      };
+    };
 
-    expect([...image.settings.disable_tools].sort()).toEqual(
-      Object.keys(repo.tools).sort(),
-    );
+    expect(image.settings.trusted_config_paths).toContain('/workspace');
+    expect(image.settings.offline).toBe(true);
+    expect(image.settings.auto_install).toBe(false);
+    expect(image.settings.exec_auto_install).toBe(false);
+    expect(image.settings.not_found_auto_install).toBe(false);
+    expect(image.settings.task?.run_auto_install).toBe(false);
+    expect(image.settings.status?.missing_tools).toBe('never');
   });
 
   test('reruns checkout without touching a finished workspace', async () => {
