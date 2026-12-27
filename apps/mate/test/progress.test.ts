@@ -29,8 +29,6 @@ const TURN_MS = 30_000;
 
 const config: ThreadsConfig = {
   quietMs: 15 * 60_000,
-  maxTurnsPerThread: 30,
-  maxTurnsPerDay: 120,
   maxConcurrent: 1,
 };
 

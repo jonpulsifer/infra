@@ -580,7 +580,6 @@ describe('WebApi artifact routes', () => {
           logins: ['jo@example.com'],
           profile: 'operator',
           voiceId: null,
-          dailyTurns: 50,
         },
       ],
     });
@@ -618,8 +617,6 @@ describe('WebApi artifact routes', () => {
       log,
       config: {
         quietMs: 30 * 60_000,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         maxConcurrent: 3,
       },
       editCadenceMs: 1_000,

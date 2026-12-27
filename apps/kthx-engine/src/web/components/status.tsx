@@ -205,8 +205,6 @@ export function SessionDot({
 
 export interface UsageLight {
   readonly turnsToday?: number;
-  readonly dailyTurns?: number | null;
-  readonly unlimited?: boolean;
   readonly fallback?: boolean;
 }
 
@@ -215,14 +213,6 @@ export type UsageDotTone = 'live' | 'building' | 'failed' | 'idle';
 export function usageDotTone(usage: UsageLight): UsageDotTone {
   if (usage.fallback) return 'building';
   const turns = usage.turnsToday ?? 0;
-  const limit = usage.unlimited ? 0 : (usage.dailyTurns ?? 0);
-  if (limit > 0) {
-    const ratio = turns / limit;
-    if (ratio >= 0.9) return 'failed';
-    if (ratio >= 0.7) return 'building';
-    if (turns > 0) return 'live';
-    return 'idle';
-  }
   return turns > 0 ? 'live' : 'idle';
 }
 

@@ -1,6 +1,11 @@
 import type { SQL } from 'bun';
+import {
+  checkPrivateCapacity,
+  PrivateFacts,
+  SCOPED_MEMORY_MAX,
+} from './private-memory.ts';
 
-export const SCOPED_MEMORY_MAX = 16_000;
+export { SCOPED_MEMORY_MAX };
 export const WORKFLOW_MEMORY_LIMIT = 4_000;
 export type ScopedMemoryKey = Readonly<{
   scope: 'user' | 'agent' | 'workflow';
@@ -39,6 +44,7 @@ function snapshot(row?: MemoryRow): ScopedMemorySnapshot {
 type Capture = (record: () => Promise<void>) => void;
 
 export interface ScopedMemoryReader {
+  readonly facts?: PrivateFacts;
   read(key: ScopedMemoryKey, capture?: Capture): Promise<string>;
 }
 
@@ -60,11 +66,14 @@ export interface ScopedMemoryStore extends ScopedMemoryReader {
 
 export class PostgresScopedMemory implements ScopedMemoryStore {
   private migration?: Promise<void>;
+  readonly facts: PrivateFacts;
 
   constructor(
     private readonly sql: SQL,
     private readonly ready: () => boolean = () => true,
-  ) {}
+  ) {
+    this.facts = new PrivateFacts(sql, () => this.ensureTable());
+  }
 
   private async ensureTable(): Promise<void> {
     if (!this.ready()) throw new Error('Scoped memory store unavailable');
@@ -83,6 +92,19 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
           ADD COLUMN IF NOT EXISTS updated_by text,
           ADD COLUMN IF NOT EXISTS paused boolean NOT NULL DEFAULT false,
           ADD COLUMN IF NOT EXISTS last_included_at timestamptz`;
+        await tx`CREATE TABLE IF NOT EXISTS mate_private_facts(
+          owner text COLLATE "C" NOT NULL,
+          id uuid NOT NULL DEFAULT gen_random_uuid(),
+          revision uuid NOT NULL DEFAULT gen_random_uuid(),
+          text text NOT NULL CHECK (char_length(text) BETWEEN 1 AND 16000),
+          source text NOT NULL CHECK (source IN ('settings','chat')),
+          pending boolean NOT NULL DEFAULT false,
+          paused boolean NOT NULL DEFAULT false,
+          created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+          updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+          last_included_at timestamptz,
+          PRIMARY KEY (owner,id)
+        )`;
       })
       .catch((error) => {
         this.migration = undefined;
@@ -164,6 +186,12 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
         `;
         if ((row?.revision ?? null) !== expectedRevision) return null;
       }
+      if (scope === 'user' && text) {
+        const facts = await tx<
+          { text: string }[]
+        >`SELECT text FROM mate_private_facts WHERE owner=${id}`;
+        checkPrivateCapacity([text, ...facts.map((fact) => fact.text)]);
+      }
       if (text === '') {
         await tx`DELETE FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}`;
         return snapshot();
@@ -187,13 +215,33 @@ export type TurnMemoryIdentity = Readonly<{
   workflowName?: string;
 }>;
 
+async function readPrivate(
+  store: ScopedMemoryReader,
+  id: string,
+  capture?: Capture,
+) {
+  const events: Array<() => Promise<void>> = [];
+  const record: Capture = (fn) => events.push(fn);
+  const note = await store.read({ scope: 'user', id }, record);
+  const facts = await store.facts?.read(
+    id,
+    SCOPED_MEMORY_MAX - (note ? note.length + 2 : 0),
+    record,
+  );
+  if (events.length)
+    capture?.(async () => {
+      await Promise.all(events.map((fn) => fn()));
+    });
+  return [note, facts].filter(Boolean).join('\n\n');
+}
+
 export async function readTurnMemory(
   store: ScopedMemoryReader,
   { personId, agentId, workflowName }: TurnMemoryIdentity,
   capture?: Capture,
 ) {
   const [privateUser, agent, workflow] = await Promise.all([
-    personId ? store.read({ scope: 'user', id: personId }, capture) : '',
+    personId ? readPrivate(store, personId, capture) : '',
     agentId ? store.read({ scope: 'agent', id: agentId }, capture) : '',
     workflowName ? store.read({ scope: 'workflow', id: workflowName }) : '',
   ]);

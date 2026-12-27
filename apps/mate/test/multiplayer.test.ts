@@ -79,7 +79,6 @@ describe('multiplayer threads backend', () => {
           profile: 'operator',
           admin: true,
           voiceId: null,
-          dailyTurns: 50,
         },
         {
           id: 'kid',
@@ -88,7 +87,6 @@ describe('multiplayer threads backend', () => {
           profile: 'lab-reader',
           admin: false,
           voiceId: null,
-          dailyTurns: 50,
         },
       ],
     });
@@ -117,8 +115,6 @@ describe('multiplayer threads backend', () => {
       log,
       config: {
         quietMs: 30 * 60_000,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         maxConcurrent: 3,
       },
       editCadenceMs: 1_000,

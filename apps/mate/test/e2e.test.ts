@@ -682,7 +682,7 @@ describe('profiles', () => {
             capabilities: {
               ...reader.capabilities,
               workspace: 'deployment',
-              budget: INVESTIGATOR.budget,
+              budget: { ...reader.capabilities.budget, ...INVESTIGATOR.budget },
               grants: INVESTIGATOR.grants,
               tools: {
                 ...INVESTIGATOR.tools,

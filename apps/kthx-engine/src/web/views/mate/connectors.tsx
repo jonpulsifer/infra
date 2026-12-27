@@ -4,6 +4,7 @@ import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
+import { useSettingsDraft } from '../settings/drafts.tsx';
 import { api, type Connector } from './lib/api.ts';
 import { RepositorySources } from './repository-sources.tsx';
 
@@ -230,6 +231,11 @@ function ElevenLabsControls({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useSettingsDraft(
+    'channels',
+    picks.length !== (server.enabled?.length ?? 0) ||
+      picks.some((tool) => !server.enabled?.includes(tool)),
+  );
   const [confirm, setConfirm] = useState(false);
   async function run(action: 'login' | 'save' | 'disconnect') {
     setBusy(true);

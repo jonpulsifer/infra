@@ -29,15 +29,16 @@ import type { DiscoveredRepo } from './github-app.ts';
 import { isPermissionsWithin, permissionsForEntry } from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
-import {
-  cleanPrincipalOverrides,
-  cleanProfileOverrides,
-  type PrincipalLimitOverride,
-  type ProfileLimitOverride,
-  resolvePrincipalLimits,
-} from './limits.ts';
+import { isDefaultSuperAdmin, resolvePrincipalLimits } from './limits.ts';
 import { CHATGPT_PROVIDER } from './model.ts';
-import { grantKey, isAdmin, type People, type PersonEntry } from './people.ts';
+import { grantKey, type People, type PersonEntry } from './people.ts';
+import {
+  type AccessChange,
+  AccessChangeSchema,
+  accessHistory,
+  chatGrants,
+  type PeopleDirectory,
+} from './people-access.ts';
 import {
   checkoutName,
   contributes,
@@ -48,7 +49,7 @@ import {
 } from './personal-github.ts';
 import type { createPlayground, PlaygroundInput } from './playground.ts';
 import type { PromptSection } from './profile.ts';
-import { lists, type Mode, type Profile } from './profiles.ts';
+import { lists, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS, policyDefaults } from './prompt-defaults.ts';
 import type { ProviderHealth } from './provider-health.ts';
 import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
@@ -58,12 +59,13 @@ import {
   runtimesFor,
   type SandboxShape,
 } from './sandbox-shape.ts';
-import type {
-  AgentVersions,
-  EditableSettings,
-  GuardrailsChange,
-  GuardrailsState,
-  RuntimeSettings,
+import {
+  type AgentVersions,
+  type EditableSettings,
+  EditableSettingsSchema,
+  type GuardrailsChange,
+  type GuardrailsState,
+  type RuntimeSettings,
 } from './settings.ts';
 import type { CallerIdentity, KthxSitesClient } from './site-tools.ts';
 import type { SnapshotStats } from './snapshot-store.ts';
@@ -81,38 +83,6 @@ export class AdminError extends Error {
   ) {
     super(message);
   }
-}
-
-export interface PrincipalLimitOverview {
-  readonly id: string;
-  readonly name: string;
-  readonly logins: readonly string[];
-  readonly profile: string;
-  readonly agentGrants: string[];
-  readonly registryProfile: string;
-  readonly profileOverride: string | null;
-  readonly admin: boolean;
-  readonly superAdmin: boolean;
-  readonly owner?: boolean;
-  readonly defaultSuperAdmin: boolean;
-  readonly unlimited: boolean;
-  readonly defaultDailyTurns: number;
-  readonly dailyTurns: number | null;
-  readonly turnsPerThread: number | null;
-  readonly turnsToday: number;
-  readonly override: PrincipalLimitOverride | null;
-}
-
-export interface ProfileLimitOverview {
-  readonly personalChat?: true;
-  readonly displayName?: string | undefined;
-  readonly id: string;
-  readonly mode: Mode;
-  readonly defaultTurnsPerThread: number | null;
-  readonly defaultTurnsPerDay: number | null;
-  readonly turnsPerThread: number | null;
-  readonly turnsPerDay: number | null;
-  readonly override: ProfileLimitOverride | null;
 }
 
 interface ModelControl {
@@ -160,27 +130,11 @@ export interface AdminOverview {
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
     readonly dreamMemory: string;
-    readonly maxTurnsPerThread: number | null;
-    readonly apertureBudget?: EditableSettings['apertureBudget'];
-    readonly apertureSpend?: {
-      day: string;
-      billedUsd: number;
-      estimatedUsd: number;
-      heldUsd: number;
-    } | null;
-    readonly maxTurnsPerDay: number | null;
-    readonly defaultMaxTurnsPerThread: number;
-    readonly defaultMaxTurnsPerDay: number;
     readonly sandboxShape: SandboxShape;
     readonly defaultSandboxShape: SandboxShape;
     readonly sandboxPool: string | null;
     readonly turnCap: number | null;
     readonly sandboxCap: number | null;
-  };
-  readonly limits: {
-    readonly principals: readonly PrincipalLimitOverview[];
-    readonly teams?: readonly { id: string; displayName: string }[];
-    readonly profiles: readonly ProfileLimitOverview[];
   };
   readonly sandboxes: {
     readonly runtimes: readonly string[];
@@ -256,7 +210,6 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
       .nullable()
       .optional(),
     turnMinutes: z.number().int().positive().nullable().optional(),
-    turnsPerThread: z.number().int().positive().nullable().optional(),
   });
 export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
 
@@ -301,6 +254,12 @@ export interface AdminControl {
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
+  people?(actor: PersonEntry, directOwner: boolean): Promise<PeopleDirectory>;
+  changeAccess?(
+    actor: PersonEntry,
+    id: string,
+    change: AccessChange,
+  ): Promise<PeopleDirectory>;
   guardrails?(person: PersonEntry): Promise<GuardrailsView>;
   changeGuardrails?(
     person: PersonEntry,
@@ -334,7 +293,6 @@ export interface AdminControl {
     sandboxPools: readonly string[];
     readonlySubagents: boolean;
     maxTurnMinutes: number;
-    maxTurnsPerThread: number | null;
   };
   scopedSettings?(id: string): ScopedAgentSettings;
   saveScopedAgent?(
@@ -369,10 +327,7 @@ export interface AdminControl {
   resumeRouting(): Promise<ChatgptSnapshot>;
   rexHosts?(): RexRows | null;
   saveRexHosts?(rows: RexRows): Promise<void>;
-  updateSettings(
-    patch: EditableSettings,
-    actor?: PersonEntry,
-  ): Promise<AdminOverview>;
+  updateSettings(patch: EditableSettings): Promise<AdminOverview>;
 }
 
 export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
@@ -394,12 +349,6 @@ export interface AdminControlDeps {
   readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
-  apertureStatus?(): Promise<{
-    day: string;
-    billedUsd: number;
-    estimatedUsd: number;
-    heldUsd: number;
-  }>;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
   readonly chatProfiles?: ReadonlyMap<string, Profile>;
@@ -418,7 +367,9 @@ export interface AdminControlDeps {
     readonly scheduled: (id: string) => Promise<boolean>;
     readonly pause: <T>(id: string, action: () => Promise<T>) => Promise<T>;
   };
-  readonly rows?: Pick<ThreadStore, 'personTurns'>;
+  readonly rows?: Pick<ThreadStore, 'personTurns'> & {
+    latestWebChatStatus?(person: string): Promise<{ at: string } | null>;
+  };
   readonly clock?: Clock;
   readonly providerHealth?: ProviderHealth | undefined;
   readonly chatgpt: ChatgptAccount | null;
@@ -473,18 +424,17 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       (p) => p.mode === 'interactive' && !p.personalChat,
     );
   let agentWrites = Promise.resolve<unknown>(undefined);
+  const registryAgentManager = (person: PersonEntry) =>
+    person.admin === true && person.profile === registry?.defaultAgent();
   const access = (person: PersonEntry) => {
     if (!registered(person))
       return { admin: false, superAdmin: false, canManageAgents: false };
-    const registryAdmin = isAdmin(person);
     const { superAdmin } = resolvePrincipalLimits(person, deps.settings.get());
     return {
-      admin: registryAdmin || superAdmin,
+      admin: person.admin === true || superAdmin,
       superAdmin,
       canManageAgents:
-        !!registry &&
-        (superAdmin ||
-          (registryAdmin && person.profile === registry.defaultAgent())),
+        !!registry && (superAdmin || registryAgentManager(person)),
     };
   };
   const canManageAgents = (person: PersonEntry) =>
@@ -564,7 +514,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       ),
       readonlySubagents: !!operator.tools.subagents,
       maxTurnMinutes: Math.floor(deps.config.sandbox.turnTimeoutMs / 60000),
-      maxTurnsPerThread: deps.settings.get().maxTurnsPerThread,
     };
   };
   const isScopedAgent = (id: string) => {
@@ -680,67 +629,68 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     return { owner, blockers, sites, recipients: [...recipients.values()] };
   };
 
+  const people = async (
+    actor: PersonEntry,
+    directOwner: boolean,
+  ): Promise<PeopleDirectory> => {
+    if (!access(actor).admin)
+      throw new AdminError(403, 'Administrator required.');
+    if (!deps.storeUp())
+      throw new AdminError(503, 'Settings store unavailable.');
+    const current = deps.settings.get();
+    const day = utcDay(clock.now());
+    const catalogue = targets().map((profile) => ({
+      key: grantKey(profile),
+      name: profile.displayName ?? profile.id,
+      ...(profile.team ? { coordinator: profile.team.coordinatorName } : {}),
+    }));
+    const keys = new Set(catalogue.map(({ key }) => key));
+    const entries = await Promise.all(
+      deps.people
+        .list()
+        .map(async (person): Promise<PeopleDirectory['people'][number]> => {
+          const { id, name, logins, profile } = person;
+          const history = accessHistory(current, id);
+          const role = access(person);
+          const [turnsToday, lastChat] = await Promise.all([
+            deps.rows?.personTurns(id, day).catch(() => null),
+            deps.rows?.latestWebChatStatus?.(id).catch(() => null),
+          ]);
+          return {
+            id,
+            name,
+            logins,
+            profile,
+            owner: !!person.ownerLogin,
+            ...role,
+            registryAdmin: person.admin === true,
+            registryAgentManager: registryAgentManager(person),
+            superAdminSource: person.ownerLogin
+              ? 'owner'
+              : current.principalLimits[id]?.superAdmin !== undefined
+                ? 'override'
+                : person.superAdmin
+                  ? 'registry'
+                  : 'default',
+            agentGrants: chatGrants(current, id, keys),
+            turnsToday: turnsToday ?? null,
+            lastChatAt: lastChat?.at ?? null,
+            revision: history[0]?.revision ?? 0,
+            history,
+          };
+        }),
+    );
+    if (!access(actor).admin) throw new AdminError(403, 'Access changed.');
+    return {
+      canEdit: directOwner && !!actor.ownerLogin && access(actor).superAdmin,
+      targets: catalogue,
+      people: entries,
+    };
+  };
+
   const overview = async (): Promise<AdminOverview> => {
     const current = deps.settings.get();
     const voice = deps.voiceStatus();
-    const day = utcDay(clock.now());
-    const principals: PrincipalLimitOverview[] = await Promise.all(
-      deps.people.list().map(async (person) => {
-        const effective = resolvePrincipalLimits(person, current);
-        const turnsToday = deps.rows
-          ? await deps.rows.personTurns(person.id, day).catch(() => 0)
-          : 0;
-        return {
-          id: person.id,
-          name: person.name,
-          logins: person.logins,
-          profile: person.profile,
-          agentGrants: targets()
-            .map(grantKey)
-            .filter((key) => current.agentGrants?.[person.id]?.includes(key)),
-          registryProfile:
-            deps.people.registryProfileOf(person.id) ?? person.profile,
-          profileOverride: current.personProfiles[person.id] ?? null,
-          admin: access(person).admin,
-          superAdmin: effective.superAdmin,
-          ...(person.ownerLogin ? { owner: true } : {}),
-          defaultSuperAdmin: effective.defaultSuperAdmin,
-          unlimited: effective.unlimited,
-          defaultDailyTurns: person.dailyTurns,
-          dailyTurns: effective.dailyTurns,
-          turnsPerThread: effective.turnsPerThread,
-          turnsToday,
-          override: effective.override,
-        };
-      }),
-    );
-    const profiles: ProfileLimitOverview[] = [...agentProfiles.values()].map(
-      (profile) => {
-        const raw = current.profileLimits[profile.id];
-        const cleaned =
-          raw &&
-          (raw.turnsPerThread !== undefined || raw.turnsPerDay !== undefined)
-            ? raw
-            : null;
-        return {
-          id: profile.id,
-          displayName: profile.displayName,
-          ...(profile.personalChat ? { personalChat: true as const } : {}),
-          mode: profile.mode,
-          defaultTurnsPerThread: profile.budget.turnsPerThread,
-          defaultTurnsPerDay: profile.budget.turnsPerDay,
-          turnsPerThread:
-            cleaned && cleaned.turnsPerThread !== undefined
-              ? cleaned.turnsPerThread
-              : profile.budget.turnsPerThread,
-          turnsPerDay:
-            cleaned && cleaned.turnsPerDay !== undefined
-              ? cleaned.turnsPerDay
-              : profile.budget.turnsPerDay,
-          override: cleaned,
-        };
-      },
-    );
     const meter = deps.meterSummary
       ? await deps.meterSummary().catch(() => null)
       : null;
@@ -820,27 +770,11 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,
         dreamMemory: current.dreamMemory,
-        maxTurnsPerThread: current.maxTurnsPerThread,
-        apertureBudget: current.apertureBudget ?? null,
-        apertureSpend: await deps.apertureStatus?.().catch(() => null),
-        maxTurnsPerDay: current.maxTurnsPerDay,
-        defaultMaxTurnsPerThread: deps.config.maxTurnsPerThread,
-        defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,
         sandboxShape: current.sandboxShape,
         defaultSandboxShape: DEFAULT_SHAPE,
         sandboxPool: current.sandboxPool,
         turnCap: current.turnCap,
         sandboxCap: current.sandboxCap,
-      },
-      limits: {
-        principals,
-        teams: targets()
-          .filter((p) => p.team)
-          .map((p) => ({
-            id: grantKey(p),
-            displayName: `Team: ${p.displayName ?? p.id} (${p.team?.coordinatorName})`,
-          })),
-        profiles,
       },
       sandboxes: {
         runtimes: runtimesFor(deps.config.sandbox),
@@ -888,6 +822,41 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     isAdmin: (person) => access(person).admin,
     isSuperAdmin: (person) => access(person).superAdmin,
     overview,
+    people,
+    async changeAccess(actor, id, input) {
+      if (!actor.ownerLogin || !access(actor).superAdmin)
+        throw new AdminError(
+          403,
+          'Only the installation owner can change access.',
+        );
+      if (!deps.storeUp())
+        throw new AdminError(503, 'Settings store unavailable.');
+      const person = deps.people.get(id);
+      if (!person) throw new AdminError(404, 'Unknown person.');
+      if (person.ownerLogin)
+        throw new AdminError(403, 'Owner access is fixed.');
+      const parsed = AccessChangeSchema.safeParse(input);
+      if (!parsed.success) throw new AdminError(400, 'Invalid access change.');
+      const keys = new Set(targets().map(grantKey));
+      if (parsed.data.agentGrants.some((key) => !keys.has(key)))
+        throw new AdminError(
+          400,
+          'Unknown agent or team. Reload and review the available targets.',
+        );
+      const saved = await deps.settings.commitAccess({
+        actor: actor.id,
+        person: id,
+        defaultSuperAdmin: isDefaultSuperAdmin(person),
+        targets: keys,
+        change: parsed.data,
+      });
+      if (!saved)
+        throw new AdminError(
+          409,
+          'Access changed. Reload and review before saving.',
+        );
+      return people(actor, true);
+    },
     async guardrails(person) {
       if (!access(person).superAdmin)
         throw new AdminError(403, 'Superadmin required');
@@ -1140,7 +1109,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               readonlySubagents: definition.tools!.includes('subagent_*'),
               sourceSite: definition.siteAccess?.allowedSites?.[0] ?? null,
               turnMinutes: budget.turnMinutes,
-              turnsPerThread: budget.turnsPerThread,
             });
           },
           async saveScopedAgent(
@@ -1167,7 +1135,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 sourceSite,
                 readonlySubagents,
                 turnMinutes,
-                turnsPerThread,
                 ...fields
               } = parsed.data;
               const old = existing?.definition;
@@ -1207,14 +1174,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const budget = {
                 ...(existing?.capabilities.budget ?? capabilities.budget),
                 ...(turnMinutes !== undefined ? { turnMinutes } : {}),
-                ...(turnsPerThread !== undefined ? { turnsPerThread } : {}),
               };
-              if (
-                (budget.turnMinutes ?? 0) > options.maxTurnMinutes ||
-                (options.maxTurnsPerThread !== null &&
-                  (budget.turnsPerThread ?? 0) > options.maxTurnsPerThread)
-              )
-                throw new AdminError(400, 'Budget exceeds process limits.');
+              if ((budget.turnMinutes ?? 0) > options.maxTurnMinutes)
+                throw new AdminError(
+                  400,
+                  'Turn timeout exceeds the process limit.',
+                );
               const definition: AgentDefinition = {
                 prompt: '',
                 teammates: [],
@@ -1529,7 +1494,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       if (!deps.storeUp()) throw new AdminError(503, 'Settings unavailable');
       await deps.settings.set('rexHosts', rows);
     },
-    async updateSettings(patch: EditableSettings, actor?: PersonEntry) {
+    async updateSettings(patch: EditableSettings) {
+      if (!EditableSettingsSchema.safeParse(patch).success)
+        throw new AdminError(400, 'Invalid settings.');
       if (!deps.storeUp()) {
         throw new AdminError(
           503,
@@ -1561,67 +1528,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       if (patch.realtimeVoiceModel && !deps.config.voice.realtime) {
         throw new AdminError(400, 'Realtime voice is not configured.');
       }
-      let principalLimits = patch.principalLimits;
-      if (principalLimits !== undefined) {
-        for (const id of Object.keys(principalLimits)) {
-          if (!deps.people.get(id)) {
-            throw new AdminError(400, `unknown person id: ${id}`);
-          }
-        }
-        const previous = deps.settings.get().principalLimits;
-        for (const person of deps.people.list()) {
-          const next = principalLimits[person.id]?.superAdmin;
-          if (person.ownerLogin && next === false) {
-            throw new AdminError(
-              403,
-              'The installation owner cannot be demoted.',
-            );
-          }
-          if (
-            previous[person.id]?.superAdmin !== next &&
-            !(actor?.ownerLogin && registered(actor))
-          ) {
-            throw new AdminError(
-              403,
-              'Only the installation owner can change super-admin access.',
-            );
-          }
-        }
-        principalLimits = cleanPrincipalOverrides(principalLimits);
-      }
-      let agentGrants = patch.agentGrants;
-      if (patch.agentGrants) {
-        const allowed = new Set(targets().map(grantKey));
-        if (!actor?.ownerLogin || !registered(actor))
-          throw new AdminError(
-            403,
-            'Only the installation owner can change access.',
-          );
-        for (const [id, ids] of Object.entries(patch.agentGrants)) {
-          if (!deps.people.get(id)) throw new AdminError(400, 'Unknown person');
-          for (const name of ids) {
-            if (!allowed.has(name)) throw new AdminError(400, 'Unknown agent');
-          }
-        }
-        const saved = deps.settings.get().agentGrants;
-        const next: Record<string, string[]> = { ...patch.agentGrants };
-        for (const { id } of deps.people.list()) {
-          const legacy = saved?.[id]?.filter((key) =>
-            key.startsWith('automation:'),
-          );
-          if (legacy?.length) next[id] = [...(next[id] ?? []), ...legacy];
-        }
-        agentGrants = next;
-      }
-      let profileLimits = patch.profileLimits;
-      if (profileLimits !== undefined) {
-        for (const id of Object.keys(profileLimits)) {
-          if (!agentProfiles.has(id)) {
-            throw new AdminError(400, `unknown agent id: ${id}`);
-          }
-        }
-        profileLimits = cleanProfileOverrides(profileLimits);
-      }
       const runtimes = runtimesFor(deps.config.sandbox);
       if (
         patch.sandboxShape &&
@@ -1650,9 +1556,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
             }
           : {}),
-        ...(agentGrants ? { agentGrants } : {}),
-        ...(principalLimits !== undefined ? { principalLimits } : {}),
-        ...(profileLimits !== undefined ? { profileLimits } : {}),
       };
       const next = await deps.settings.update(normalized);
 

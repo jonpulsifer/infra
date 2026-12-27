@@ -69,7 +69,10 @@ test('settings destinations, callbacks, and Crew paths resolve precisely', () =>
     ['/settings/mate/connections/elevenlabs', '/settings/channels/elevenlabs'],
     ['/settings/mate/connections/failed', '/settings/channels/failed'],
     ['/settings/mate/connections/connected', '/settings/channels/connected'],
-    [routePath('/settings/mate/controls'), '/settings/controls'],
+    [routePath('/settings/mate/controls'), '/settings/models'],
+    ['/settings/limits', '/settings/people'],
+    ['/settings/mate/limits', '/settings/people'],
+    ['/settings/controls', '/settings/models'],
     [routePath('/settings/mate/sandboxes'), '/settings/workers'],
   ] as const)
     expect(settingsRoute(from)?.path).toBe(to);

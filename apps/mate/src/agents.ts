@@ -245,8 +245,8 @@ const CapabilitiesSchema = z.strictObject({
   sandbox: z.strictObject({ network: z.enum(NETWORKS), spares: z.boolean() }),
   budget: z.strictObject({
     turnMinutes: limit,
-    turnsPerThread: limit,
-    turnsPerDay: limit,
+    turnsPerThread: limit.default(null),
+    turnsPerDay: limit.default(null),
   }),
   workspace: z.enum(['deployment', 'repositories']),
   defaultGithubAccess: z.enum(['read', 'contribute']).nullable(),
@@ -1183,6 +1183,7 @@ export class AgentRegistry {
           };
       profiles.set(id, {
         ...template,
+        budget: { turnMinutes: template.budget.turnMinutes },
         installationAuthority,
         sandbox: {
           ...template.sandbox,

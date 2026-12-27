@@ -85,8 +85,6 @@ export function effectiveGrants(
 
 export interface Budget {
   readonly turnMinutes: number | null;
-  readonly turnsPerThread: number | null;
-  readonly turnsPerDay: number | null;
 }
 
 export interface PreambleOptions {
@@ -227,7 +225,7 @@ export const CHAT_ONLY: Profile = {
     vault: false,
   },
   sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+  budget: { turnMinutes: null },
 };
 const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();
 
@@ -510,7 +508,7 @@ export function validateProfiles(
   if (base.mode !== 'interactive')
     fail(base.id, 'the default profile must be interactive');
   for (const [key, profile] of profiles) {
-    const { id, mode, tools, grants, sandbox, budget } = profile;
+    const { id, tools, grants, sandbox, budget } = profile;
     if (key !== id || !ID.test(id))
       fail(key, 'its id must be its key and a label value');
     if (!(NETWORKS as readonly string[]).includes(sandbox.network))
@@ -531,7 +529,7 @@ export function validateProfiles(
           `MCP pattern ${pattern} must be <server>_* or <server>_<tool>`,
         );
     }
-    const { turnMinutes, turnsPerThread, turnsPerDay } = budget;
+    const { turnMinutes } = budget;
     if (
       turnMinutes !== null &&
       (!Number.isInteger(turnMinutes) ||
@@ -542,24 +540,6 @@ export function validateProfiles(
         id,
         `turnMinutes must be a whole number from 1 to MATE_TURN_MINUTES, ${limits.turnTimeoutMs / 60_000}`,
       );
-    }
-    if (
-      turnsPerThread !== null &&
-      (!Number.isInteger(turnsPerThread) || turnsPerThread < 1)
-    ) {
-      fail(id, 'turnsPerThread must be a whole number of at least 1');
-    }
-    if (mode === 'interactive' && turnsPerDay !== null) {
-      fail(
-        id,
-        'an interactive profile shares MATE_MAX_TURNS_PER_DAY, so turnsPerDay must be null',
-      );
-    }
-    if (
-      mode !== 'interactive' &&
-      !(Number.isInteger(turnsPerDay) && (turnsPerDay as number) >= 1)
-    ) {
-      fail(id, 'an automation or job profile needs a turnsPerDay of its own');
     }
     if (grants.kube === 'reader' && sandbox.network !== 'mate-sandbox-reader') {
       fail(

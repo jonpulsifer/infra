@@ -588,54 +588,7 @@ export type Me = {
   profileModels?: Record<string, string>;
   personalProfile?: { id: string; personalChat: true; name?: string };
   turnsToday?: number;
-  dailyTurns?: number | null;
-  turnsPerThread?: number | null;
-  unlimited?: boolean;
   fallback?: boolean;
-};
-
-export type PrincipalLimitOverride = {
-  superAdmin?: boolean;
-  unlimited?: boolean;
-  dailyTurns?: number | null;
-  turnsPerThread?: number | null;
-};
-
-export type ProfileLimitOverride = {
-  turnsPerThread?: number | null;
-  turnsPerDay?: number | null;
-};
-
-export type PrincipalLimitEntry = {
-  id: string;
-  name: string;
-  logins: string[];
-  profile: string;
-  registryProfile?: string;
-  agentGrants?: string[];
-  profileOverride?: string | null;
-  admin: boolean;
-  superAdmin: boolean;
-  owner?: boolean;
-  defaultSuperAdmin: boolean;
-  unlimited: boolean;
-  defaultDailyTurns: number;
-  dailyTurns: number | null;
-  turnsPerThread: number | null;
-  turnsToday: number;
-  override: PrincipalLimitOverride | null;
-};
-
-export type ProfileLimitEntry = {
-  displayName?: string;
-  personalChat?: true;
-  id: string;
-  mode: 'interactive' | 'automation' | 'job';
-  defaultTurnsPerThread: number | null;
-  defaultTurnsPerDay: number | null;
-  turnsPerThread: number | null;
-  turnsPerDay: number | null;
-  override: ProfileLimitOverride | null;
 };
 
 export type CodexSignIn =
@@ -758,27 +711,11 @@ export type AdminOverview = {
     voicePrompt: string;
     defaultVoicePrompt: string;
     dreamMemory: string;
-    maxTurnsPerThread?: number | null;
-    apertureSpend?: {
-      day: string;
-      billedUsd: number;
-      estimatedUsd: number;
-      heldUsd: number;
-    } | null;
-    apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
-    maxTurnsPerDay?: number | null;
-    defaultMaxTurnsPerThread?: number;
-    defaultMaxTurnsPerDay?: number;
     sandboxShape: SandboxShape;
     defaultSandboxShape: SandboxShape;
     sandboxPool?: string | null;
     turnCap: number | null;
     sandboxCap: number | null;
-  };
-  limits?: {
-    principals: PrincipalLimitEntry[];
-    teams?: { id: string; displayName: string }[];
-    profiles: ProfileLimitEntry[];
   };
   sandboxes: {
     runtimes: string[];
@@ -863,12 +800,6 @@ export type EditableAdminSettings = Partial<VoicePolicy> & {
   voiceTuning?: VoiceTuning;
   voicePrompt?: string;
   dreamMemory?: string;
-  maxTurnsPerThread?: number | null;
-  apertureBudget?: { dailyUsd: number; alertPercent: number } | null;
-  maxTurnsPerDay?: number | null;
-  principalLimits?: Record<string, PrincipalLimitOverride>;
-  agentGrants?: Record<string, string[]>;
-  profileLimits?: Record<string, ProfileLimitOverride>;
   sandboxShape?: SandboxShape;
   sandboxPool?: string | null;
   turnCap?: number | null;

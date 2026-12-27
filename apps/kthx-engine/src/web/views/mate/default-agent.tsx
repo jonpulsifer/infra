@@ -5,11 +5,8 @@ import { memberView } from '../../impersonation.ts';
 import { Button } from '../../ui/button.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
-import { api } from './lib/api.ts';
-import {
-  patchPersonalAgent,
-  useSessionSnapshot,
-} from './lib/sessions-store.ts';
+import { ApiError, api } from './lib/api.ts';
+import { patchMateSettings, useSessionSnapshot } from './lib/sessions-store.ts';
 import type { Me } from './lib/types.ts';
 import { SpritePicker } from './sprite-picker.tsx';
 
@@ -28,7 +25,8 @@ export function profileSprite(me: Me, id: string) {
 }
 
 function Editor({ me, id }: { me: Me; id: string }) {
-  const [name, setName] = useState(profileLabel(me, id));
+  const [original, setOriginal] = useState(profileLabel(me, id));
+  const [name, setName] = useState(original);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const personal = me.personalProfile;
@@ -38,8 +36,12 @@ function Editor({ me, id }: { me: Me; id: string }) {
     try {
       await run();
       setStatus('Saved.');
-    } catch {
-      setStatus('Could not save. Try again.');
+    } catch (error) {
+      setStatus(
+        error instanceof ApiError && error.status === 409
+          ? 'Changed elsewhere. Refresh before renaming.'
+          : 'Could not save. Try again.',
+      );
     } finally {
       setBusy(false);
     }
@@ -59,7 +61,7 @@ function Editor({ me, id }: { me: Me; id: string }) {
                   const result = await api.setDefaultSprite(
                     sprite ? resolveSprite(sprite) : null,
                   );
-                  patchPersonalAgent(me, result);
+                  patchMateSettings(me, result);
                 })
               }
             />
@@ -82,13 +84,16 @@ function Editor({ me, id }: { me: Me; id: string }) {
             }
             onClick={() =>
               void save(async () => {
-                const { soul } = await api.chatIdentity(false);
+                const current = await api.chatIdentity(false);
+                if (current.name !== original)
+                  throw new ApiError(409, 'Name changed');
                 const result = await api.chatIdentity(false, {
-                  soul,
+                  ...current,
                   name: name.trim(),
                 });
+                setOriginal(result.name);
                 setName(result.name);
-                patchPersonalAgent(me, {
+                patchMateSettings(me, {
                   personalProfile: { ...personal, name: result.name },
                 });
               })

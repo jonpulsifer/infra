@@ -26,6 +26,7 @@ function trail(
   path: string,
   settingsOwner: boolean,
   chatAdmin: boolean,
+  superAdmin: boolean,
 ): Crumb[] {
   const [head, ...rest] = path.split('/').filter(Boolean);
   if (head === undefined || head === 'overview')
@@ -44,7 +45,7 @@ function trail(
       {
         label: !page
           ? 'Not found'
-          : visibleSettings(settingsOwner, chatAdmin).includes(page)
+          : visibleSettings(settingsOwner, chatAdmin, superAdmin).includes(page)
             ? page.label
             : 'Access required',
       },
@@ -126,8 +127,9 @@ export function crumbsFor(
   path: string,
   settingsOwner = true,
   chatAdmin = settingsOwner,
+  superAdmin = settingsOwner,
 ): readonly Crumb[] {
-  const crumbs = trail(path, settingsOwner, chatAdmin);
+  const crumbs = trail(path, settingsOwner, chatAdmin, superAdmin);
   return crumbs.map((crumb, index) =>
     index === crumbs.length - 1 ? { label: crumb.label } : crumb,
   );
@@ -138,13 +140,15 @@ export function Breadcrumbs({
   onNavigate,
   settingsOwner,
   chatAdmin,
+  superAdmin,
 }: {
   readonly settingsOwner: boolean;
   readonly chatAdmin: boolean;
+  readonly superAdmin?: boolean;
   readonly path: string;
   readonly onNavigate: (path: string) => void;
 }) {
-  const crumbs = crumbsFor(path, settingsOwner, chatAdmin);
+  const crumbs = crumbsFor(path, settingsOwner, chatAdmin, superAdmin);
 
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">

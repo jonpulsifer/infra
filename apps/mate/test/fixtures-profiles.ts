@@ -112,7 +112,7 @@ const operator: Profile = {
   },
   grants: FULL,
   sandbox: { network: 'mate-sandbox', spares: true },
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+  budget: { turnMinutes: null },
 };
 
 const investigator: Profile = {
@@ -132,7 +132,7 @@ const investigator: Profile = {
   },
   grants: READER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: null },
+  budget: { turnMinutes: 20 },
 };
 
 const household: Profile = { ...investigator, id: 'default' };
@@ -146,7 +146,7 @@ const dreamer: Profile = {
   tools: { base: ['read'], mcp: [], wake: false, recall: true },
   grants: DREAMER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 30, turnsPerThread: 5, turnsPerDay: 5 },
+  budget: { turnMinutes: 30 },
 };
 
 const responder: Profile = {
@@ -160,7 +160,7 @@ const responder: Profile = {
     handoff: false,
     worktree: false,
   },
-  budget: { turnMinutes: 20, turnsPerThread: 10, turnsPerDay: 30 },
+  budget: { turnMinutes: 20 },
 };
 
 const builder: Profile = {
@@ -172,7 +172,7 @@ const builder: Profile = {
   tools: { base: [], mcp: [], wake: false, recall: false },
   grants: BUILDER,
   sandbox: { network: 'mate-sandbox-reader', spares: false },
-  budget: { turnMinutes: 20, turnsPerThread: 30, turnsPerDay: null },
+  budget: { turnMinutes: 20 },
 };
 
 export const FIXTURE_PROFILES: ReadonlyMap<string, Profile> = new Map(

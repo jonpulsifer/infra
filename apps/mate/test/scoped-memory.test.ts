@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { parsePeople } from '../src/people.ts';
+import { privateMemoryRoute } from '../src/private-memory.ts';
 import {
   PostgresScopedMemory,
   readMemoryPreview,
@@ -397,4 +398,135 @@ test('personal pause is private, revision guarded and independent of edits and i
   await record[0]!();
   expect(await store.read(key)).toBe('');
   expect((await toggle(key.id, current.revision, false)).status).toBe(409);
+});
+
+test('private entries keep provenance, revision checks and pauses separate, including the legacy note', async () => {
+  const store = new PostgresScopedMemory(database().sql);
+  const key = { scope: 'user' as const, id: 'reader' };
+  const note = await store.compareAndWrite(key, 'Previous fact', null, key.id);
+  await store.setPaused(key.id, note!.revision!, true);
+  const request = (change?: object, owner = key.id, view = false) =>
+    privateMemoryRoute(
+      new Request(
+        `${origin}/api/memories`,
+        change ? { method: 'POST', body: JSON.stringify(change) } : {},
+      ),
+      owner,
+      store,
+      view,
+      false,
+    );
+  const prompt = (capture?: (fn: () => Promise<void>) => void) =>
+    readTurnMemory(store, { personId: key.id }, capture).then(
+      (memory) => memory.privateUser,
+    );
+  const list = async () => (await (await request()).json()).items;
+  expect((await request()).headers.get('cache-control')).toBe('no-store');
+  expect((await request(undefined, key.id, true)).status).toBe(403);
+  expect(
+    (await request({ action: 'add', text: 'impersonation' }, key.id, true))
+      .status,
+  ).toBe(403);
+  expect(
+    (await request({ action: 'add', text: 'forged', person: 'other' })).status,
+  ).toBe(400);
+  expect((await request({ action: 'add', text: 'Atlantic time' })).status).toBe(
+    200,
+  );
+  expect(
+    (await request({ action: 'suggest', text: 'Likes hiking' })).status,
+  ).toBe(200);
+  const [legacy, added, pending] = await list();
+  expect(legacy).toMatchObject({
+    source: 'legacy',
+    paused: true,
+    text: 'Previous fact',
+    updatedBy: 'reader',
+  });
+  expect(added).toMatchObject({ source: 'settings', pending: false });
+  expect(pending).toMatchObject({ source: 'chat', pending: true });
+  expect(await prompt()).toBe('Atlantic time');
+  const accept = {
+    action: 'approve',
+    id: pending.id,
+    revision: pending.revision,
+  };
+  expect((await request(accept, 'other')).status).toBe(409);
+  expect((await request({ ...accept, action: 'resume' })).status).toBe(400);
+  expect((await request({ ...accept, text: 'changed' })).status).toBe(400);
+  const race = await Promise.all([request(accept), request(accept)]);
+  expect(race.map((r) => r.status).sort()).toEqual([200, 409]);
+  const marks: Array<() => Promise<void>> = [];
+  expect(await prompt((fn) => marks.push(fn))).toBe(
+    'Atlantic time\n\nLikes hiking',
+  );
+  const edit = {
+    id: added.id,
+    revision: added.revision,
+    action: 'edit',
+    text: 'Eastern time',
+  };
+  expect((await request(edit)).status).toBe(200);
+  expect((await request(edit)).status).toBe(409);
+  await marks[0]!();
+  const [, updated, approved] = await list();
+  expect(updated.lastIncludedAt).toBeNull();
+  expect(approved.lastIncludedAt).toBeTruthy();
+  expect(approved.source).toBe('chat');
+  expect(
+    (
+      await request({
+        action: 'pause',
+        id: updated.id,
+        revision: updated.revision,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await request({
+        action: 'delete',
+        id: approved.id,
+        revision: approved.revision,
+      })
+    ).status,
+  ).toBe(200);
+  expect(await prompt()).toBe('');
+  expect(
+    (
+      await request({
+        action: 'resume',
+        id: 'legacy',
+        revision: legacy.revision,
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await request({
+        action: 'edit',
+        id: 'legacy',
+        revision: (await list())[0].revision,
+        text: 'x'.repeat(SCOPED_MEMORY_MAX),
+      })
+    ).status,
+  ).toBe(400);
+  expect(await prompt()).toBe('Previous fact');
+  expect((await request({ action: 'suggest', text: 'Ignored' })).status).toBe(
+    200,
+  );
+  const suggestion = (await list()).at(-1);
+  expect(
+    (
+      await request({
+        action: 'reject',
+        id: suggestion.id,
+        revision: suggestion.revision,
+      })
+    ).status,
+  ).toBe(200);
+  expect(await list()).toHaveLength(2);
+  expect(
+    (await request({ action: 'add', text: 'x'.repeat(16000) })).status,
+  ).toBe(400);
 });

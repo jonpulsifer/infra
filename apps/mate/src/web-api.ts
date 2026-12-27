@@ -43,7 +43,9 @@ import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { Impersonations } from './impersonation.ts';
 import {
+  type ChatIdentity,
   INSTRUCTIONS_MAX,
+  identityRevision,
   type PersonalInstructions,
   SOUL_MAX,
 } from './instructions.ts';
@@ -65,9 +67,11 @@ import {
   personalChatFor,
   profilesFor,
 } from './people.ts';
+import { AccessChangeSchema } from './people-access.ts';
 import { PersonalGithubChange } from './personal-github.ts';
 import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
+import { privateMemoryRoute } from './private-memory.ts';
 import {
   type Configured,
   effectiveGrants,
@@ -818,10 +822,12 @@ export class WebApi {
         if (!store?.identity || !store.saveIdentity || this.stopped)
           return failed(503, STORE_DOWN);
         const key = template ? null : who.id;
+        let identity: ChatIdentity;
         if (method === 'PUT') {
-          const value = await this.body(
+          const { revision, ...value } = await this.body(
             request,
             z.strictObject({
+              revision: z.string().regex(/^[a-f0-9]{64}$/),
               name: z
                 .string()
                 .trim()
@@ -835,15 +841,32 @@ export class WebApi {
                 .max(template ? 8000 : SOUL_MAX),
             }),
           );
-          await store.saveIdentity(key, value);
-        } else if (method !== 'GET') return failed(405, 'Unsupported method');
-        return Response.json(await store.identity(key), {
-          headers: { 'Cache-Control': 'no-store' },
-        });
+          if (!(await store.saveIdentity(key, value, revision)))
+            return failed(
+              409,
+              'These instructions changed elsewhere. Reload before saving.',
+            );
+          identity = value;
+        } else if (method === 'GET') identity = await store.identity(key);
+        else return failed(405, 'Unsupported method');
+        return Response.json(
+          { ...identity, revision: identityRevision(identity) },
+          {
+            headers: { 'Cache-Control': 'no-store' },
+          },
+        );
       }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
       }
+      if (pathname === '/api/memories')
+        return await privateMemoryRoute(
+          request,
+          who.id,
+          this.deps.scopedMemory,
+          viewId !== null,
+          this.stopped,
+        );
       if (pathname === SCOPED_MEMORY_PATH) {
         return await scopedMemoryRoute(request, {
           personId: who.id,
@@ -854,6 +877,7 @@ export class WebApi {
         });
       }
       if (pathname === '/api/instructions') {
+        if (viewId !== null) return failed(403, 'Unavailable');
         const store = this.deps.instructions?.store;
         if (!store) return failed(503, STORE_DOWN);
         if (method === 'GET') return json({ text: await store.read(who.id) });
@@ -1670,6 +1694,35 @@ export class WebApi {
         headers: { 'Cache-Control': 'no-store' },
       });
     }
+    if (
+      pathname === '/api/admin/people' ||
+      pathname.startsWith('/api/admin/people/')
+    ) {
+      if (request.headers.has('x-mate-member-view'))
+        return failed(403, 'Admin view required');
+      const directOwner = this.directOwner(person, request);
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && pathname === '/api/admin/people' && admin.people)
+        return Response.json(await admin.people(person, directOwner), {
+          headers,
+        });
+      const id = /^\/api\/admin\/people\/([a-z][a-z0-9-]{0,30})$/.exec(
+        pathname,
+      )?.[1];
+      if (method === 'PUT' && id && admin.changeAccess) {
+        if (!directOwner || !admin.isSuperAdmin?.(person))
+          return failed(
+            403,
+            'Sign in as the installation owner to change access.',
+          );
+        const change = await this.body(request, AccessChangeSchema);
+        if (this.stopped) return failed(503, 'Crew is restarting');
+        return Response.json(await admin.changeAccess(person, id, change), {
+          headers,
+        });
+      }
+      return failed(404, 'Unknown access target.');
+    }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
     }
@@ -1763,16 +1816,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
-      if (
-        (patch.principalLimits !== undefined ||
-          patch.agentGrants !== undefined) &&
-        request.headers.has('x-mate-member-view')
-      )
-        return failed(
-          403,
-          'Agent assignments cannot be changed in member view.',
-        );
-      return json(await admin.updateSettings(patch, person));
+      return json(await admin.updateSettings(patch));
     }
     if (
       pathname === '/api/admin/agents' ||
@@ -2355,9 +2399,6 @@ export class WebApi {
           }
         : {}),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
-      dailyTurns: effective ? effective.dailyTurns : person.dailyTurns,
-      ...(effective?.unlimited ? { unlimited: true } : {}),
-      ...(effective ? { turnsPerThread: effective.turnsPerThread } : {}),
       fallback: this.deps.fallback(),
     });
     me.headers.set('Cache-Control', 'no-store');
@@ -2378,6 +2419,8 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     if (this.stopped) return failed(503, 'Crew is restarting');
+    if (request.headers.has('x-mate-member-view'))
+      return failed(403, 'Personal defaults cannot be changed in member view.');
     const set = this.deps.setModelDefault;
     if (!set) return failed(503, STORE_DOWN);
     const { model } = await this.body(
@@ -3044,6 +3087,13 @@ export class WebApi {
       (row.visibility ?? 'private') === 'private' &&
       !row.automationId;
     await this.deps.threads.onMessage({
+      ...(request &&
+      !request.headers.has('x-mate-member-view') &&
+      row.person === person.id &&
+      !row.automationId &&
+      !row.automationOrigin
+        ? { directPersonal: true as const }
+        : {}),
       ...(crewOwner ? { crewOwner: true as const } : {}),
       authorize: this.authorizeReply(person, row),
       ...(rex ? { rex } : {}),

@@ -8,7 +8,6 @@ import { type Channel, type ThreadRef, threadKey } from '../src/channel.ts';
 import { CHUNK_BUDGET } from '../src/discord.ts';
 import {
   CHATGPT,
-  DAY_SPENT,
   GAVE_UP_WAITING,
   HARNESS_FAILED,
   LIMIT_FALLBACK,
@@ -26,7 +25,6 @@ import {
   SIGNED_OUT,
   STORE_DOWN,
   THREAD_CLOSED,
-  THREAD_SPENT,
   TURN_WAITING,
   UNDELIVERED,
   UNRUN,
@@ -77,8 +75,6 @@ const QUIET_MS = 15 * 60_000;
 
 const config: ThreadsConfig = {
   quietMs: QUIET_MS,
-  maxTurnsPerThread: 30,
-  maxTurnsPerDay: 120,
   maxConcurrent: 3,
 };
 
@@ -209,7 +205,7 @@ const job: Profile = {
   ...(PROFILES.get('operator') as Profile),
   id: 'test-job',
   mode: 'job',
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: 10 },
+  budget: { turnMinutes: null },
 };
 const withJob = new Map([...PROFILES, [job.id, job]]);
 
@@ -300,7 +296,7 @@ const testAuto: Profile = {
   ...job,
   id: 'test-auto',
   mode: 'automation',
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: 5 },
+  budget: { turnMinutes: null },
 };
 const withAuto: ReadonlyMap<string, Profile> = new Map([
   ...withJob,
@@ -394,7 +390,6 @@ describe('trusted starts', () => {
         id: OWNER,
         name: 'Jo',
         profile: 'operator',
-        dailyTurns: 20,
         logins: [],
         voiceId: null,
       },
@@ -441,35 +436,25 @@ describe('trusted starts', () => {
     expect(await threads.start(start)).toBe(false);
   });
 
-  test('a spent day cap is told once, whatever the trigger does next', async () => {
+  test('independent jobs keep running and closing throughout the day', async () => {
     const slack = slackChannel();
-    const { threads, store, brain } = build({ channels: [slack] });
-    const day = new Date(clock.now()).toISOString().slice(0, 10);
-    for (let i = 0; i < 10; i += 1) {
-      await store.claimTurn('test-job', day, 10);
-    }
-    const start = () =>
-      threads.start({
-        ref: daily,
-        profile: 'test-job',
-        asker: OWNER,
-        text: 'check',
-      });
-    expect(await start()).toBe(true);
-    await clock.advance(5_000);
-    expect(await start()).toBe(false);
-    await clock.advance(5_000);
-    const spent = `${DAY_SPENT} 10 test-job turns is spent — it resets at 00:00 UTC`;
-    expect(slack.linesIn('daily-root')).toEqual([
-      assignmentPost('check'),
-      spent,
-    ]);
-    expect(brain.prompts).toEqual([]);
-    expect(metrics.started).toBe(0);
-    expect(await store.get(threadKey(daily))).toMatchObject({
-      turns: 0,
-      state: 'closed',
+    const { threads, store, brain } = build({
+      channels: [slack],
+      script: streaming('done'),
     });
+    for (let i = 0; i < 12; i++) {
+      const ref = { ...daily, thread: `run-${i}` };
+      const start = { ref, profile: 'test-job', asker: OWNER, text: 'check' };
+      expect(await threads.start(start)).toBe(true);
+      await clock.advance(5_000);
+      expect(await threads.start(start)).toBe(false);
+      expect(await store.get(threadKey(ref))).toMatchObject({
+        turns: 1,
+        state: 'closed',
+      });
+    }
+    expect(brain.prompts).toHaveLength(12);
+    expect(metrics.started).toBe(12);
   });
 
   test('a store that is down at the open is told once, and the next start does nothing', async () => {
@@ -1101,7 +1086,7 @@ describe('modes', () => {
     expect(slack.linesIn('daily-root').at(-1)).toBe(THREAD_CLOSED);
   });
 
-  test("an investigator thread holds its profile's turns per thread", async () => {
+  test('an investigator thread continues beyond its former turn allowance', async () => {
     const { threads, brain } = build({ script: streaming('ok') });
     await threads.onMessage(mention('+investigator 1'));
     await clock.advance(5_000);
@@ -1110,10 +1095,8 @@ describe('modes', () => {
       await threads.onMessage(inThread(threadId, `${i}`));
       await clock.advance(5_000);
     }
-    expect(brain.prompts).toHaveLength(10);
-    expect(discord.contentsIn(threadId).at(-1)).toBe(
-      `${THREAD_SPENT} 10 turns — start a new thread`,
-    );
+    expect(brain.prompts).toHaveLength(11);
+    expect(discord.contentsIn(threadId).at(-1)).toBe('ok ');
   });
 
   test('a restarted Crew keeps the thread profile', async () => {
@@ -1466,7 +1449,7 @@ describe('stopping a turn', () => {
 
   test('a non-interactive assignment with equal grants cannot dispatch after the transcript read', async () => {
     let profile = 'operator';
-    channel.person = () => ({ id: OWNER, name: 'Jo', dailyTurns: 10, profile });
+    channel.person = () => ({ id: OWNER, name: 'Jo', profile });
     const { threads, brain } = build();
     spyOn(channel, 'history').mockImplementationOnce(async () => {
       profile = job.id;
@@ -1848,33 +1831,9 @@ describe('delivery failures', () => {
   });
 });
 
-describe('turn budgets', () => {
-  test('the per-thread cap trips with the thread told', async () => {
-    const { threads } = build({
-      script: streaming('ok'),
-      config: { maxTurnsPerThread: 2 },
-    });
-    await threads.onMessage(mention('one'));
-    await clock.advance(5_000);
-    const threadId = discord.threads[0]!.id;
-    await threads.onMessage(inThread(threadId, 'two'));
-    await clock.advance(5_000);
-    await threads.onMessage(inThread(threadId, 'three'));
-    await clock.advance(5_000);
-    expect(discord.contentsIn(threadId).at(-1)).toBe(
-      `${THREAD_SPENT} 2 turns — start a new thread`,
-    );
-    expect(
-      discord.contentsIn(threadId).filter((c) => c === 'ok '),
-    ).toHaveLength(2);
-    expect(threads.stateOf(key(threadId))).toBe('idle');
-  });
-
-  test('turns survive a quiet close and a restart, and the cap still trips', async () => {
-    const first = build({
-      script: streaming('ok'),
-      config: { maxTurnsPerThread: 2 },
-    });
+describe('turn accounting', () => {
+  test('turns survive a quiet close and a restart and continue to accumulate', async () => {
+    const first = build({ script: streaming('ok') });
     await first.threads.onMessage(mention('one'));
     await clock.advance(5_000);
     const threadId = discord.threads[0]!.id;
@@ -1882,35 +1841,24 @@ describe('turn budgets', () => {
     await first.threads.onMessage(inThread(threadId, 'two'));
     await clock.advance(5_000);
 
-    const second = rebuild(first, { config: { maxTurnsPerThread: 2 } });
+    const second = rebuild(first);
     await second.threads.rehydrate();
     await settle();
     await second.threads.onMessage(inThread(threadId, 'three'));
     await clock.advance(5_000);
-    expect(discord.contentsIn(threadId).at(-1)).toBe(
-      `${THREAD_SPENT} 2 turns — start a new thread`,
-    );
-    expect((await first.store.get(key(threadId)))?.turns).toBe(2);
+    expect(discord.contentsIn(threadId).at(-1)).toBe('ok ');
+    expect((await first.store.get(key(threadId)))?.turns).toBe(3);
   });
 
-  test('the daily cap trips across threads and frees after 24 hours', async () => {
-    const { threads } = build({
-      script: streaming('ok'),
-      config: { maxTurnsPerDay: 2 },
-    });
-    await threads.onMessage(mention('a'));
-    await threads.onMessage(mention('b'));
-    await threads.onMessage(mention('c'));
+  test('a failed usage counter does not block an authorized turn', async () => {
+    channel.person = () => ({ id: OWNER, name: 'Jo', profile: 'operator' });
+    const { threads, brain, store } = build({ script: streaming('ok') });
+    spyOn(store, 'recordPersonTurn').mockRejectedValueOnce(new Error('down'));
+    await threads.onMessage(mention('one'));
     await clock.advance(5_000);
-    const third = discord.threads[2]!.id;
-    expect(discord.contentsIn(third)).toEqual([
-      `${DAY_SPENT} 2 turns is spent — try again later`,
-    ]);
-    await clock.advance(QUIET_MS);
-    await clock.advance(24 * 3_600_000);
-    await threads.onMessage(inThread(third, 'tomorrow'));
-    await clock.advance(5_000);
-    expect(discord.contentsIn(third).at(-1)).toBe('ok ');
+    expect(log.of('a thread row could not be written')).toHaveLength(1);
+    expect(brain.prompts).toEqual(['one']);
+    expect((await store.get(key(discord.threads[0]!.id)))?.turns).toBe(1);
   });
 });
 
@@ -1938,20 +1886,6 @@ describe('marking the message', () => {
     await threads.onStop(key(discord.threads[0]!.id), OWNER, async () => {});
     await clock.advance(2_000);
     expect(discord.reactionsOn(CHANNEL, start.id)).toEqual(['⏹️']);
-  });
-
-  test('is ⚠️ for a message the budget refused', async () => {
-    const { threads } = build({
-      script: streaming('ok'),
-      config: { maxTurnsPerThread: 1 },
-    });
-    await threads.onMessage(mention('one'));
-    await clock.advance(5_000);
-    const threadId = discord.threads[0]!.id;
-    const refused = inThread(threadId, 'two');
-    await threads.onMessage(refused);
-    await settle();
-    expect(discord.reactionsOn(threadId, refused.id)).toEqual(['⚠️']);
   });
 
   test('that cannot be marked is a warning, and the answer still lands', async () => {
@@ -2273,7 +2207,6 @@ describe('a mate restart', () => {
       id: 'owner',
       name: 'Owner',
       profile: 'investigator',
-      dailyTurns: 10,
     });
     const built = build({ profiles });
     await built.store.open(ref('personal'), 'operator', 'owner');
@@ -3084,7 +3017,6 @@ describe('durable web replies', () => {
         id: OWNER,
         name: 'Jo',
         profile: 'operator',
-        dailyTurns: 20,
         logins: [],
         voiceId: null,
       },

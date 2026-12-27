@@ -26,8 +26,6 @@ describe('config from the environment', () => {
   test('applies the contract defaults', () => {
     const config = readConfig(minimal);
     expect(config.quietMs).toBe(30 * 60_000);
-    expect(config.maxTurnsPerThread).toBe(30);
-    expect(config.maxTurnsPerDay).toBe(120);
     expect(config.maxConcurrent).toBeNull();
     expect(config.maxSandboxes).toBeNull();
     expect(config.port).toBe(8080);
@@ -35,6 +33,16 @@ describe('config from the environment', () => {
       '1509024937422356532',
       '1509024937422356533',
     ]);
+  });
+
+  test('ignores retired turn settings even when their values are invalid', () => {
+    const config = readConfig({
+      ...minimal,
+      MATE_MAX_TURNS_PER_THREAD: '0',
+      MATE_MAX_TURNS_PER_DAY: 'invalid',
+    });
+    expect(config).not.toHaveProperty('maxTurnsPerThread');
+    expect(config).not.toHaveProperty('maxTurnsPerDay');
   });
 
   test('refuses a missing token, an empty allowlist, and a non-snowflake id', () => {

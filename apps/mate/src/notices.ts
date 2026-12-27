@@ -20,8 +20,6 @@ export const SANDBOX_SNAPSHOTTED = '💾 Sandbox snapshotted to S3';
 export const SESSION_PAUSED = '💤 Session paused';
 export const HARNESS_FAILED = '⚠️ the agent hit an error';
 export const UNDELIVERED = "⚠️ couldn't deliver the reply";
-export const THREAD_SPENT = '🛑 this thread has used its';
-export const DAY_SPENT = '🛑 the daily budget of';
 
 export const RUNS_AS = '🔒 this thread runs as';
 export const PROFILE_UNKNOWN = '🚫 no agent opens a thread as';
@@ -32,7 +30,6 @@ export const PROFILE_PLACE = '🚫 put the agent first:';
 export const UNRUN = '⚠️ this assignment never started — reply here to run it';
 export const PROFILE_CEILING = '🚫 your agent permissions do not reach';
 export const NOT_A_PERSON = '🚫 Crew does not know who is asking';
-export const PERSON_DAY_SPENT = '🛑 your daily budget of';
 export const NOTHING_TO_STOP = '✋ nothing to stop here';
 
 export const WAITING = '⏳ waiting for a free worker';
@@ -97,8 +94,8 @@ const PREFIXES: readonly string[] = [
   SESSION_PAUSED,
   HARNESS_FAILED,
   UNDELIVERED,
-  THREAD_SPENT,
-  DAY_SPENT,
+  '🛑 this thread has used its',
+  '🛑 the daily budget of',
   RUNS_AS,
   PROFILE_UNKNOWN,
   PROFILE_GONE,
@@ -106,7 +103,7 @@ const PREFIXES: readonly string[] = [
   PROFILE_PLACE,
   PROFILE_CEILING,
   NOT_A_PERSON,
-  PERSON_DAY_SPENT,
+  '🛑 your daily budget of',
   UNRUN,
   NOTHING_TO_STOP,
   WAITING,

@@ -1119,7 +1119,14 @@ Continue only the interrupted request from the saved conversation. Check the act
     access?.addEventListener('abort', revoke, { once: true });
     let result: PromptResult | null = null;
     try {
-      if (tb.profile.profile.personalChat) {
+      const personal = tb.profile.profile.personalChat;
+      const direct =
+        personal &&
+        context.directPersonal &&
+        actor === context.asker &&
+        tb.ref.channel === 'web' &&
+        (await this.privateAudience(tb.row, context.asker));
+      if (personal && (tb.ref.channel !== 'web' || direct)) {
         turn.personalPersona =
           (await this.deps.instructions?.persona(
             tb.ref.channel,
@@ -1131,9 +1138,7 @@ Continue only the interrupted request from the saved conversation. Check the act
           throw new BrainUnavailable('Team memory unavailable');
         turn.teamMemory = await this.deps.teams.readMemory(active.team.id);
       } else if (this.deps.scopedMemory) {
-        const personId = tb.profile.profile.personalChat
-          ? this.deps.activePerson?.(tb.ref.channel, context.asker)
-          : undefined;
+        const personId = direct ? actor : undefined;
         try {
           const memory = await readTurnMemory(
             this.deps.scopedMemory,
@@ -1183,6 +1188,31 @@ Continue only the interrupted request from the saved conversation. Check the act
       }
       tb.turn?.translator.routed(event, event.sessionId === tb.row.sessionId);
       return;
+    }
+  }
+
+  private async privateAudience(row: ThreadRow, asker: string) {
+    if (!this.deps.members || row.person !== asker) return false;
+    try {
+      const [current, members] = await Promise.all([
+        this.deps.store.get(row.key),
+        this.deps.members.listForThread(row.key),
+      ]);
+      return (
+        current?.person === asker &&
+        current.ref.channel === 'web' &&
+        current.sessionId === row.sessionId &&
+        current.profile === row.profile &&
+        !current.automationId &&
+        !current.automationOrigin &&
+        !current.archived &&
+        !current.spaceId &&
+        !current.turn?.team &&
+        (current.visibility ?? 'private') === 'private' &&
+        members.every((m) => m.personId === asker)
+      );
+    } catch {
+      return false;
     }
   }
 
@@ -2295,6 +2325,15 @@ Continue only the interrupted request from the saved conversation. Check the act
               observeFacts,
             });
             if (turn) {
+              if (
+                ref.channel === 'web' &&
+                (turn.userMemory || turn.personalPersona) &&
+                !(await this.privateAudience(row, turn.asker))
+              ) {
+                turn.userMemory = '';
+                turn.personalPersona = null;
+                turn.recordMemory = undefined;
+              }
               turn.privatePrompt =
                 turn.personalPersona || turn.userMemory
                   ? promptForTurn(profile, ref.channel, {

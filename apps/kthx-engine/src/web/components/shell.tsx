@@ -339,7 +339,7 @@ function AccountMenu({
           {(
             [
               ['Account', '/settings/account'],
-              ['Chat settings', '/settings/mate'],
+              ['My assistant', '/settings/mate'],
               ...(isSettingsOwner(principal)
                 ? [['Agent tokens', '/settings/identity'] as const]
                 : []),
@@ -1178,8 +1178,6 @@ export function AppShell({
       : fetchedSessions.me
         ? {
             turnsToday: fetchedSessions.me.turnsToday,
-            dailyTurns: fetchedSessions.me.dailyTurns,
-            unlimited: fetchedSessions.me.unlimited,
             fallback: fetchedSessions.me.fallback,
           }
         : null;
@@ -1191,21 +1189,15 @@ export function AppShell({
       (s.callPeers?.length ?? 0) > 0,
   ).length;
   const usageLabel =
-    !usage?.unlimited &&
-    typeof usage?.dailyTurns === 'number' &&
-    usage.dailyTurns > 0
-      ? `${usage.turnsToday ?? 0}/${usage.dailyTurns}`
-      : activeSessionsCount > 0
-        ? `${activeSessionsCount} live`
+    activeSessionsCount > 0
+      ? `${activeSessionsCount} live`
+      : usage?.turnsToday !== undefined
+        ? `${usage.turnsToday} today`
         : allSessions.length > 0
           ? `${allSessions.length}`
           : null;
   const usageTitle = [
-    usage?.unlimited
-      ? `${usage.turnsToday ?? 0} turns today (unlimited)`
-      : typeof usage?.dailyTurns === 'number' && usage.dailyTurns > 0
-        ? `${usage.turnsToday ?? 0} of ${usage.dailyTurns} turns today`
-        : null,
+    usage?.turnsToday !== undefined ? `${usage.turnsToday} turns today` : null,
     activeSessionsCount > 0 ? `${activeSessionsCount} running` : null,
     usage?.fallback ? 'Fallback routing active' : null,
   ]
@@ -1303,6 +1295,11 @@ export function AppShell({
             onNavigate={onNavigate}
             settingsOwner={isSettingsOwner(principal)}
             chatAdmin={chatAdmin}
+            superAdmin={
+              fetchedSessions.me
+                ? !!fetchedSessions.me.person.superAdmin
+                : isSettingsOwner(principal)
+            }
           />
           {WORKSPACE.some(
             (item) =>
@@ -1345,6 +1342,11 @@ export function AppShell({
       <CommandPalette
         settingsOwner={isSettingsOwner(principal)}
         chatAdmin={chatAdmin}
+        superAdmin={
+          fetchedSessions.me
+            ? !!fetchedSessions.me.person.superAdmin
+            : isSettingsOwner(principal)
+        }
         canManageAgents={fetchedSessions.me?.canManageAgents === true}
         isAdmin={isAdminPrincipal(principal)}
         onNavigate={onNavigate}

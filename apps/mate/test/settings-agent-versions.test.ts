@@ -9,7 +9,6 @@ import {
 } from '../src/agents.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
-  DEFAULT_LIMIT_SETTINGS,
   MemorySettingsStore,
   PostgresSettingsStore,
   RuntimeSettings,
@@ -36,7 +35,7 @@ async function load(store: SettingsStore, retired = false) {
   const settings = new RuntimeSettings(
     store,
     {
-      ...DEFAULT_LIMIT_SETTINGS,
+      principalLimits: {},
       principalModels: {},
       voiceTranscripts: false,
       discordVoiceName: '',

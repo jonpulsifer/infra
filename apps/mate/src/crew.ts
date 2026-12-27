@@ -2,8 +2,6 @@ import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
-import { apertureProvider } from './aperture.ts';
-import { postgresBudget } from './aperture-budget.ts';
 import { PostgresAutomationConsole } from './automation-console.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
@@ -39,7 +37,6 @@ import {
   CHATGPT_PROVIDER,
   chatgptModel,
   createModelSetup,
-  defaultProviders,
   profileModel,
   refreshAperture,
   webModelCatalog,
@@ -289,26 +286,13 @@ export class Crew {
       this.chatgptPrimary() && db.sql
         ? new PostgresCredentialStore({ db, log, clock, metrics })
         : null;
-    const budget = db.sql ? postgresBudget(db.sql, clock, log) : null;
     const setup = createModelSetup({
       spec: brainConfig.model,
       thinking: brainConfig.thinking,
       fallbackSpec: brainConfig.fallbackModel,
       fallbackThinking: brainConfig.fallbackThinking,
       credentials: credentials ?? undefined,
-      providers:
-        this.edges.providers ??
-        defaultProviders().map((p) =>
-          p.id === 'aperture'
-            ? apertureProvider(
-                fetch,
-                budget?.reserve ??
-                  (async () => {
-                    throw new Error('Budget unavailable');
-                  }),
-              )
-            : p,
-        ),
+      providers: this.edges.providers,
       log,
       clock,
       metrics,
@@ -333,11 +317,8 @@ export class Crew {
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: await loadMemorySeed(profileRoot, log),
         chatgptPausedUntil: null,
-        maxTurnsPerThread: config.maxTurnsPerThread,
-        maxTurnsPerDay: config.maxTurnsPerDay,
         principalLimits: {},
         principalModels: {},
-        profileLimits: {},
         sandboxShape: DEFAULT_SHAPE,
         turnCap: config.maxConcurrent,
         sandboxCap: config.maxSandboxes,
@@ -989,8 +970,6 @@ export class Crew {
       log,
       config: {
         quietMs: config.quietMs,
-        maxTurnsPerThread: config.maxTurnsPerThread,
-        maxTurnsPerDay: config.maxTurnsPerDay,
         get maxConcurrent() {
           return settings.get().turnCap;
         },
@@ -1009,7 +988,6 @@ export class Crew {
               channels.web?.people.onChannel(channel, authorId),
           }
         : {}),
-      limits: () => settings.get(),
       identityDomain: config.identityDomain,
       ...tuning?.threads,
     });
@@ -1027,7 +1005,6 @@ export class Crew {
           people: channels.web.people,
           chatProfiles: chat.profiles,
           settings,
-          apertureStatus: budget?.status,
           agents,
           playground: createPlayground(setup.direct, pickerWebModels, () =>
             settings.get(),

@@ -88,7 +88,6 @@ export interface Instruments
   primaryFailed(reason: Failure): void;
   primaryUp(up: boolean | null): void;
   webMessage(person: string, kind: WebMessageKind): void;
-  personCapped(person: string): void;
 }
 
 export type WebMessageKind = 'thread' | 'reply';
@@ -236,7 +235,6 @@ export function getInstruments(): Instruments {
     'mate_model_primary_failures_total',
   );
   const webMessages = meter.createCounter('mate_web_messages_total');
-  const personCaps = meter.createCounter('mate_person_capped_turns_total');
   const firstToken = meter.createHistogram(
     'mate_turn_first_token_milliseconds',
     { unit: 'ms' },
@@ -424,7 +422,6 @@ export function getInstruments(): Instruments {
       primary = up;
     },
     webMessage: (person, kind) => webMessages.add(1, { person, kind }),
-    personCapped: (person) => personCaps.add(1, { person }),
     snapshotOp: (op, result, bytes) => {
       snapshotOps.add(1, { op, result });
       if (typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0) {
@@ -478,7 +475,6 @@ export function lazyInstruments(): Instruments {
     primaryFailed: (reason) => getInstruments().primaryFailed(reason),
     primaryUp: (up) => getInstruments().primaryUp(up),
     webMessage: (person, kind) => getInstruments().webMessage(person, kind),
-    personCapped: (person) => getInstruments().personCapped(person),
     snapshotOp: (op, result, bytes) =>
       getInstruments().snapshotOp?.(op, result, bytes),
   };

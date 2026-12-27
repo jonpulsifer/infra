@@ -342,8 +342,8 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
     );
     expect(memberMarkup).toContain('Access required');
     expect(memberMarkup).toContain('>Account<');
-    expect(memberMarkup).toContain('>Chat<');
-    expect(memberMarkup).toContain('>Memory<');
+    expect(memberMarkup).toContain('>My assistant<');
+    expect(memberMarkup).toContain('>Privacy &amp; memory<');
     expect(memberMarkup).not.toContain('>Identity<');
     expect(memberMarkup).not.toContain('Agent tokens');
     expect(memberMarkup).not.toContain('>Connections<');
@@ -357,8 +357,8 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(adminMarkup).toContain('>Connections &amp; channels<');
-    expect(adminMarkup).toContain('>Chat<');
+    expect(adminMarkup).toContain('>Voice &amp; channels<');
+    expect(adminMarkup).toContain('>My assistant<');
     expect(adminMarkup).toContain('>Installation<');
     expect(adminMarkup).toContain('Agent tokens');
     expect(adminMarkup).not.toContain('Operator credentials');
@@ -468,7 +468,6 @@ describe('MateScreen mounted interactions', () => {
           models: ['gpt-5'],
           modelEfforts: { 'gpt-5': ['low', 'high'] },
           turnsToday: 3,
-          dailyTurns: 100,
         });
       }
       if (url === '/api/mate/threads') {
@@ -640,7 +639,6 @@ describe('MateScreen mounted interactions', () => {
           voices: [{ id: 'pvc', label: 'PVC' }],
           defaultVoice: 'pvc',
           turnsToday: 7,
-          dailyTurns: 400,
         });
       }
       if (url === '/api/mate/threads') {
@@ -679,7 +677,7 @@ describe('MateScreen mounted interactions', () => {
     expect(host.textContent).not.toContain('CREW_');
     expect(host.textContent).not.toContain('----------/CREW');
     expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
-    expect(host.textContent).toContain('7/400 turns today');
+    expect(host.textContent).toContain('7 turns today');
     expect(host.textContent).not.toContain('Check cluster health');
     expect(host.textContent).not.toContain('Recent sessions');
     expect(host.textContent).not.toContain('DNS audit');
@@ -730,16 +728,25 @@ describe('MateScreen mounted interactions', () => {
   test('submits personal chat unqualified and keeps Agent and Team targets distinct', async () => {
     storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
+    const proposals: unknown[] = [];
     const bodies: unknown[] = [];
     globalThis.fetch = (async (input, init) => {
       const path = String(input);
+      if (path === '/api/mate/memories') {
+        proposals.push(JSON.parse(String(init?.body)));
+        return Response.json({ pending: true });
+      }
       if (path === '/api/mate/chat-identity') {
         if (init?.method === 'PUT') {
           const edit = JSON.parse(String(init.body));
           edits.push(edit);
           return Response.json(edit);
         }
-        return Response.json({ name: 'Personal chat', soul: 'Keep me' });
+        return Response.json({
+          name: 'Personal chat',
+          soul: 'Keep me',
+          revision: 'r1',
+        });
       }
       if (path === '/api/mate/me') {
         return Response.json({
@@ -783,12 +790,12 @@ describe('MateScreen mounted interactions', () => {
       )!;
       return (node as unknown as Record<string, T>)[key]!;
     };
-    const send = async () => {
+    const send = async (message = 'Check the docs') => {
       await act(async () =>
         reactProps<{
           onChange: (event: { currentTarget: { value: string } }) => void;
         }>(byAria('Message')).onChange({
-          currentTarget: { value: 'Check the docs' },
+          currentTarget: { value: message },
         }),
       );
       const form = all(host).find(
@@ -819,6 +826,11 @@ describe('MateScreen mounted interactions', () => {
           }),
         );
       expect(picker.textContent).toBe('Personal chat');
+      await send('/remember Use Atlantic time');
+      expect(proposals).toEqual([
+        { action: 'suggest', text: 'Use Atlantic time' },
+      ]);
+      expect(bodies).toHaveLength(0);
       await send();
       await open();
       const name = all(dom.document.body).find((n) => n.tagName === 'INPUT')!;
@@ -833,7 +845,9 @@ describe('MateScreen mounted interactions', () => {
       await act(async () =>
         reactProps<{ onClick: () => void }>(save).onClick(),
       );
-      expect(edits).toEqual([{ name: 'Skipper', soul: 'Keep me' }]);
+      expect(edits).toEqual([
+        { name: 'Skipper', soul: 'Keep me', revision: 'r1' },
+      ]);
       expect(picker.textContent).toBe('Skipper');
       expect(all(dom.document.body).some((n) => n.tagName === 'SELECT')).toBe(
         false,

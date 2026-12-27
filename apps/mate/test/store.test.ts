@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { CommitOutcomeUnknownError, migrate } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import type { ThreadRef } from '../src/channel.ts';
-import { PostgresInstructions } from '../src/instructions.ts';
+import { identityRevision, PostgresInstructions } from '../src/instructions.ts';
 import { silentLog } from '../src/log.ts';
 import {
   composeUrl,
@@ -457,27 +457,6 @@ for (const [kind, storeOf] of stores) {
       expect(reopened.model).toBe(model);
     });
 
-    test('a daily cap grants its turns and then refuses, apart for each profile and day', async () => {
-      const store = storeOf(new FakeClock());
-      const profile = `p${++serial}`;
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(true);
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(true);
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(false);
-      expect(await store.claimTurn(profile, '2026-10-02', 2)).toBe(true);
-      expect(await store.claimTurn(`${profile}-b`, '2026-10-01', 2)).toBe(true);
-    });
-
-    test('claims racing at the cap grant exactly the cap', async () => {
-      const store = storeOf(new FakeClock());
-      const profile = `p${++serial}`;
-      const granted = await Promise.all(
-        Array.from({ length: 10 }, () =>
-          store.claimTurn(profile, '2026-10-01', 3),
-        ),
-      );
-      expect(granted.filter(Boolean)).toHaveLength(3);
-    });
-
     test('retention finds closed rows of the profiles it is given only', async () => {
       const clock = new FakeClock();
       const store = storeOf(clock);
@@ -563,22 +542,20 @@ for (const [kind, storeOf] of stores) {
       );
     });
 
-    test("a person's day grants its turns, counts them, and refuses past the cap", async () => {
+    test('counts every concurrent turn independently by person and UTC day', async () => {
       const store = storeOf(new FakeClock());
       const person = `jo${++serial}`;
       expect(await store.personTurns(person, '2026-10-01')).toBe(0);
-      const granted = await Promise.all(
-        Array.from({ length: 5 }, () =>
-          store.claimPersonTurn(person, '2026-10-01', 3),
+      await Promise.all([
+        ...Array.from({ length: 10 }, () =>
+          store.recordPersonTurn(person, '2026-10-01'),
         ),
-      );
-      expect(granted.filter(Boolean)).toHaveLength(3);
-      expect(await store.personTurns(person, '2026-10-01')).toBe(3);
-      expect(await store.claimPersonTurn(person, '2026-10-02', 3)).toBe(true);
-      expect(await store.claimPersonTurn(`${person}-b`, '2026-10-01', 0)).toBe(
-        false,
-      );
-      expect(await store.claimTurn(person, '2026-10-01', 1)).toBe(true);
+        store.recordPersonTurn(person, '2026-10-02'),
+        store.recordPersonTurn(`${person}-b`, '2026-10-01'),
+      ]);
+      expect(await store.personTurns(person, '2026-10-01')).toBe(10);
+      expect(await store.personTurns(person, '2026-10-02')).toBe(1);
+      expect(await store.personTurns(`${person}-b`, '2026-10-01')).toBe(1);
     });
   });
 }
@@ -784,22 +761,31 @@ describe('a store that cannot be reached', () => {
   });
 });
 
+async function setIdentity(
+  store: PostgresInstructions,
+  key: string | null,
+  value: { name: string; soul: string },
+) {
+  const revision = identityRevision(await store.identity(key));
+  expect(await store.saveIdentity(key, value, revision)).toBe(true);
+}
+
 test('personal agents copy the template once per stable ID, even on concurrent first use', async () => {
   const { sql } = database();
   const store = new PostgresInstructions(sql);
   const first = { name: 'Skipper', soul: '# Be brief' };
-  await store.saveIdentity(null, first);
+  await setIdentity(store, null, first);
   const copies = await Promise.all(
     Array.from({ length: 5 }, () => store.identity('stable-anna')),
   );
   expect(copies).toEqual(Array(5).fill(first));
   const second = { name: 'Piper', soul: 'Use examples' };
-  await store.saveIdentity(null, second);
+  await setIdentity(store, null, second);
   expect(await new PostgresInstructions(sql).identity('stable-anna')).toEqual(
     first,
   );
   expect(await store.identity('stable-jo')).toEqual(second);
-  await store.saveIdentity('stable-anna', { ...first, name: 'Buddy' });
+  await setIdentity(store, 'stable-anna', { ...first, name: 'Buddy' });
   expect(await store.identity(null)).toEqual(second);
   expect(await store.identity('stable-jo')).toEqual(second);
 });
@@ -808,7 +794,7 @@ test('legacy preferences join a private SOUL once and cannot return after editin
   const { sql } = database();
   const store = new PostgresInstructions(sql);
   const custom = { name: 'North', soul: 'x'.repeat(8000) };
-  await store.saveIdentity('custom', custom);
+  await setIdentity(store, 'custom', custom);
   const note = 'y'.repeat(2000);
   await sql`INSERT INTO mate_instructions(person,text) VALUES ('custom',${note}),('new-person','Be brief')`;
   const copies = await Promise.all(
@@ -819,7 +805,7 @@ test('legacy preferences join a private SOUL once and cannot return after editin
     expect(copy.soul.startsWith(custom.soul)).toBe(true);
     expect(copy.soul.split(note)).toHaveLength(2);
   }
-  await store.saveIdentity('custom', custom);
+  await setIdentity(store, 'custom', custom);
   expect(await new PostgresInstructions(sql).identity('custom')).toEqual(
     custom,
   );
@@ -832,16 +818,40 @@ test('legacy preferences join a private SOUL once and cannot return after editin
   expect(await store.identity(null)).toEqual(template);
 });
 
-test('legacy text already present stays once; a direct save retires unread preferences', async () => {
+test('legacy text already present stays once; a fresh save replaces migrated preferences', async () => {
   const { sql } = database();
   const store = new PostgresInstructions(sql);
   const value = { name: 'Finch', soul: '# Style\n\nUse examples.' };
-  await store.saveIdentity('overlap', value);
+  await setIdentity(store, 'overlap', value);
   await sql`INSERT INTO mate_instructions(person,text) VALUES ('overlap','Use examples.'),('direct','Old text')`;
   expect(await store.identity('overlap')).toEqual(value);
-  await store.saveIdentity('direct', value);
+  await setIdentity(store, 'direct', value);
   expect(await store.identity('direct')).toEqual(value);
   const replacement = { ...value, soul: 'Give me the short version.' };
-  await store.saveIdentity('overlap', replacement);
+  await setIdentity(store, 'overlap', replacement);
   expect(await store.identity('overlap')).toEqual(replacement);
+});
+
+test('identity saves compare under lock, including Discord edits and concurrent template creation', async () => {
+  const { sql } = database();
+  const store = new PostgresInstructions(sql);
+  for (const key of [null, 'member']) {
+    const initial = await store.identity(key);
+    const revision = identityRevision(initial);
+    const results = await Promise.all(
+      ['One', 'Two'].map((name) =>
+        store.saveIdentity(key, { ...initial, name: name + key }, revision),
+      ),
+    );
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect((await store.identity(key)).name).toBe(
+      (results[0] ? 'One' : 'Two') + key,
+    );
+  }
+  const before = await store.identity('member');
+  await store.write('member', 'Answer briefly');
+  expect(
+    await store.saveIdentity('member', before, identityRevision(before)),
+  ).toBe(false);
+  expect(await store.read('member')).toBe('Answer briefly');
 });

@@ -54,6 +54,8 @@ import type {
   UploadImage,
 } from './types.ts';
 
+export type ChatIdentity = { name: string; soul: string; revision: string };
+
 export const PAGE_SIZE = 50;
 
 export class ApiError extends Error {
@@ -65,11 +67,12 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(
+export async function call<T>(
   path: string,
   init?: {
     method?: string;
     body?: unknown;
+    cache?: 'no-store';
     mp3?: File;
     timeoutMs?: number;
     signal?: AbortSignal;
@@ -88,6 +91,7 @@ async function call<T>(
   let body: unknown;
   try {
     response = await fetch(consolePath(path), {
+      cache: init?.cache,
       signal,
       method: init?.method ?? 'GET',
       headers: init?.mp3
@@ -187,8 +191,13 @@ export const api = {
       signal,
       body: { repository, issue, before },
     }),
-  chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
-    call<{ name: string; soul: string }>(
+  suggestMemory: (text: string) =>
+    call<{ pending: true }>('/api/mate/memories', {
+      method: 'POST',
+      body: { action: 'suggest', text },
+    }),
+  chatIdentity: (template: boolean, value?: ChatIdentity) =>
+    call<ChatIdentity>(
       template
         ? '/api/mate/admin/new-user-template'
         : '/api/mate/chat-identity',

@@ -253,7 +253,7 @@ function makeProfile(network: 'mate-sandbox' | 'mate-sandbox-reader'): Profile {
       vault: false,
     },
     tools: { base: ['read', 'bash'], mcp: [] },
-    budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+    budget: { turnMinutes: null },
   } as unknown as Profile;
 }
 

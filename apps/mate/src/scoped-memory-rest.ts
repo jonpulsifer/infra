@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MemoryFull } from './private-memory.ts';
 import {
   SCOPED_MEMORY_MAX,
   type ScopedMemoryKey,
@@ -131,7 +132,9 @@ export async function scopedMemoryRoute(
       );
     await store.write(key, parsed.data.text, options.personId);
     return reply(parsed.data);
-  } catch {
+  } catch (error) {
+    if (error instanceof MemoryFull)
+      return reply({ error: error.message }, 400);
     return reply({ error: 'Memory store unavailable.' }, 503);
   }
 }

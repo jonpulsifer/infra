@@ -219,7 +219,7 @@
       "id": 5,
       "type": "stat",
       "title": "Turns (rolling day)",
-      "description": "Interactive turns in the same rolling 24h window mate itself counts against MATE_MAX_TURNS_PER_DAY. Past 120 every interactive thread is told the day is spent. Automation and job profiles have their own caps in mate-db.",
+      "description": "Interactive turns over the last 24 hours, excluding scheduled automations and jobs.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -240,14 +240,6 @@
               {
                 "color": "green",
                 "value": null
-              },
-              {
-                "color": "orange",
-                "value": 96
-              },
-              {
-                "color": "red",
-                "value": 120
               }
             ]
           },
@@ -1975,7 +1967,7 @@
     {
       "id": 11,
       "type": "row",
-      "title": "Budget",
+      "title": "Workload and capacity",
       "collapsed": false,
       "gridPos": {
         "h": 1,

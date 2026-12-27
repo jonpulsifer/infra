@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Input } from '../../ui/input.tsx';
+import { useSettingsDraft } from '../settings/drafts.tsx';
 import { api } from './lib/api.ts';
 import type { Me, RexHost } from './lib/types.ts';
 
@@ -46,6 +47,7 @@ export function RexHostsTab({
   const [original, select] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  useSettingsDraft('workers', draft !== null);
   const available = approved.filter((h) => !rows.some((r) => r.host === h));
   function start(row?: RexHost) {
     select(row?.host ?? '');

@@ -3,7 +3,9 @@ import { consolePath } from '../../impersonation.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 
-type Scope = 'user' | 'agent' | 'workflow';
+import { PrivateMemories } from './private-memory.tsx';
+
+type Scope = 'agent' | 'workflow';
 type Note = {
   text: string;
   revision: string | null;
@@ -15,7 +17,6 @@ type Note = {
   contextLimit?: number;
 };
 const audience: Record<Scope, string> = {
-  user: 'Only you can open this note. When active, it goes into personal chat turns that identify you as the speaker. Replies in shared threads may reflect these facts.',
   agent: 'This note can inform replies to anyone who uses this agent.',
   workflow:
     'Authorized workflow steps can read this note by workflow definition name. They cannot read your private memory.',
@@ -25,9 +26,7 @@ class StaleMemory extends Error {}
 async function requestMemory(
   path: string,
   signal: AbortSignal,
-  update?:
-    | { text: string; expectedRevision: string | null }
-    | { paused: boolean; expectedRevision: string | null },
+  update?: { text: string; expectedRevision: string | null },
 ): Promise<Note> {
   const response = await fetch(consolePath(path), {
     signal,
@@ -58,38 +57,48 @@ export function ScopedMemory({
   canManageTeams = false,
   canManageShared = false,
   profiles = [],
+  sharedOnly = false,
+  onDirtyChange,
 }: {
+  sharedOnly?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
   canManageTeams?: boolean;
   canManageShared?: boolean;
   superAdmin: boolean;
   profiles?: readonly string[];
 }) {
   const [dirty, setDirty] = useState(false);
+  useEffect(() => {
+    if (sharedOnly) onDirtyChange?.(dirty);
+  }, [sharedOnly, onDirtyChange, dirty]);
   function leave() {
     if (dirty && !window.confirm('Discard the unsaved memory draft?'))
       return false;
     setDirty(false);
     return true;
   }
-  const [scope, setScope] = useState<Scope>('user');
+  const [scope, setScope] = useState<Scope>('agent');
   const [id, setId] = useState('');
   const [selected, setSelected] = useState('');
+  if (!sharedOnly) return <PrivateMemories onDirtyChange={onDirtyChange} />;
   const path =
-    scope === 'user'
-      ? '/api/mate/memory?inspect=1'
-      : selected &&
-        `/api/mate/memory?inspect=1&scope=${scope}&id=${encodeURIComponent(selected)}`;
+    selected &&
+    `/api/mate/memory?inspect=1&scope=${scope}&id=${encodeURIComponent(selected)}`;
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Memory</CardTitle>
+        <CardTitle>Agent & workflow notes</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
           Save facts, not secrets or instructions. Source and inclusion apply to
           the whole note, not individual facts.
         </p>
-        <p className="rounded-md border p-3 text-sm">{audience[scope]}</p>
+        {superAdmin ? (
+          <p className="rounded-md border p-3 text-sm">{audience[scope]}</p>
+        ) : (
+          <p>Only superadmins can edit agent and workflow notes.</p>
+        )}
         {superAdmin && (
           <div className="flex flex-wrap items-end gap-2">
             <label className="grid gap-1">
@@ -103,53 +112,48 @@ export function ScopedMemory({
                   setId('');
                 }}
               >
-                <option value="user">My private memory</option>
                 <option value="agent">Agent memory</option>
                 <option value="workflow">Workflow memory</option>
               </select>
             </label>
-            {scope !== 'user' && (
-              <form
-                className="flex flex-wrap items-end gap-2"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (id.trim() === selected || !leave()) return;
-                  setSelected(id.trim());
-                }}
-              >
-                <label className="grid gap-1">
-                  {scope === 'agent' ? 'Agent ID' : 'Workflow definition name'}
-                  <input
-                    className="rounded border bg-transparent px-2 py-1"
-                    value={id}
-                    list={scope === 'agent' ? 'memory-agent-ids' : undefined}
-                    maxLength={80}
-                    onChange={(event) => setId(event.target.value)}
-                  />
-                </label>
-                {scope === 'agent' && (
-                  <datalist id="memory-agent-ids">
-                    {profiles.map((profile) => (
-                      <option key={profile} value={profile} />
-                    ))}
-                  </datalist>
-                )}
-                <Button type="submit" disabled={!id.trim()}>
-                  Open memory
-                </Button>
-              </form>
-            )}
+
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (id.trim() === selected || !leave()) return;
+                setSelected(id.trim());
+              }}
+            >
+              <label className="grid gap-1">
+                {scope === 'agent' ? 'Agent ID' : 'Workflow definition name'}
+                <input
+                  className="rounded border bg-transparent px-2 py-1"
+                  value={id}
+                  list={scope === 'agent' ? 'memory-agent-ids' : undefined}
+                  maxLength={80}
+                  onChange={(event) => setId(event.target.value)}
+                />
+              </label>
+              {scope === 'agent' && (
+                <datalist id="memory-agent-ids">
+                  {profiles.map((profile) => (
+                    <option key={profile} value={profile} />
+                  ))}
+                </datalist>
+              )}
+              <Button type="submit" disabled={!id.trim()}>
+                Open memory
+              </Button>
+            </form>
           </div>
         )}
-        {path && (scope === 'user' || superAdmin) && (
+        {path && superAdmin && (
           <MemoryEditor
             key={path}
             onDirty={setDirty}
-            personal={scope === 'user'}
             path={path}
-            label={
-              scope === 'user' ? 'My private memory' : `${scope}: ${selected}`
-            }
+            label={`${scope}: ${selected}`}
           />
         )}
         <details className="text-sm text-muted-foreground">
@@ -162,7 +166,7 @@ export function ScopedMemory({
             <p>
               Teams have their own shared notes and approval process.{' '}
               {canManageTeams && (
-                <a className="underline" href="#/agents?section=teams">
+                <a className="underline" href="/agents?section=teams">
                   Manage teams
                 </a>
               )}
@@ -171,7 +175,7 @@ export function ScopedMemory({
               Global shared memory applies to eligible built-in agents, not
               personal chats or teams.{' '}
               {canManageShared && (
-                <a className="underline" href="#/settings/controls">
+                <a className="underline" href="/settings/knowledge">
                   Shared memory controls
                 </a>
               )}
@@ -184,12 +188,10 @@ export function ScopedMemory({
 }
 
 function MemoryEditor({
-  personal,
   path,
   label,
   onDirty,
 }: {
-  personal: boolean;
   path: string;
   label: string;
   onDirty: (value: boolean) => void;
@@ -219,14 +221,8 @@ function MemoryEditor({
     return () => active.abort();
   }, [path, controller]);
 
-  async function save(next: string, paused?: boolean) {
-    if (
-      !saved ||
-      busy ||
-      conflict ||
-      (paused === undefined && next === saved.text)
-    )
-      return;
+  async function save(next: string) {
+    if (!saved || busy || conflict || next === saved.text) return;
     if (
       !next &&
       !window.confirm(
@@ -241,22 +237,14 @@ function MemoryEditor({
     setMessage('');
     try {
       const note = await requestMemory(path, signal, {
-        ...(paused === undefined ? { text: next } : { paused }),
+        text: next,
         expectedRevision: saved.revision,
       });
       if (signal.aborted) return;
       setSaved(note);
       setText(note.text);
       setReview(false);
-      setMessage(
-        paused !== undefined
-          ? note.paused
-            ? 'Note paused.'
-            : 'Note resumed.'
-          : note.text
-            ? 'Memory saved.'
-            : 'Memory cleared.',
-      );
+      setMessage(note.text ? 'Memory saved.' : 'Memory cleared.');
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof StaleMemory) {
@@ -328,11 +316,6 @@ function MemoryEditor({
                 )}
                 . This does not show whether it influenced an answer.
               </p>
-              {personal && (
-                <p className="font-medium text-foreground">
-                  {saved.paused ? 'Paused · edits stay paused' : 'Active'}
-                </p>
-              )}
             </>
           )}
           {saved.contextLimit !== undefined && (
@@ -397,20 +380,6 @@ function MemoryEditor({
             Discard draft
           </Button>
         )}
-        {personal &&
-          saved?.text &&
-          typeof saved.paused === 'boolean' &&
-          !dirty &&
-          !conflict && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void save(saved.text, !saved.paused)}
-            >
-              {saved.paused ? 'Resume note' : 'Pause note'}
-            </Button>
-          )}
         {saved?.text && !dirty && !conflict && (
           <Button
             type="button"
@@ -422,13 +391,6 @@ function MemoryEditor({
           </Button>
         )}
       </div>
-      {personal && (
-        <p className="text-xs text-muted-foreground">
-          Pause keeps the note but skips it on new turns. Forget deletes it.
-          Neither changes turns in progress, prior transcripts or separate
-          recall from chat history.
-        </p>
-      )}
       <p role="status" className="text-sm text-muted-foreground">
         {message || (!saved ? 'Loading memory…' : '')}
       </p>

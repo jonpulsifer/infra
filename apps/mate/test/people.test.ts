@@ -22,7 +22,6 @@ const jo = {
   logins: ['Jo@Example.com'],
   profile: 'operator',
   voiceId: null,
-  dailyTurns: 200,
 };
 const kid = {
   id: 'kid',
@@ -58,8 +57,8 @@ describe('the people registry', () => {
       name: 'Kid',
       profile: 'investigator',
       voiceId: 'voice-1',
-      dailyTurns: 20,
     });
+    expect(people.get('kid')).not.toHaveProperty('dailyTurns');
     expect([...people.ids]).toEqual(['jo', 'kid']);
   });
 
@@ -157,7 +156,6 @@ describe('the people registry', () => {
       logins: ['alex@example.com'],
       profile: 'operator',
       voiceId: null,
-      dailyTurns: 100,
     };
     const explicit = parseTestPeople({
       people: [{ ...jo, admin: true }, secondOp, kid],

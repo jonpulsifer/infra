@@ -53,7 +53,7 @@ With recall access, `recall_threads` lists your threads over a window of up to 3
 
 ## Wakes
 
-A [wake](../mate.md#wakes) counts against the requester's limits when it runs. Crew checks `mate_wakes` each minute. A restart between accepting a wake and starting its turn can lose it. Check the thread before rescheduling.
+Crew checks `mate_wakes` for a due [wake](../mate.md#wakes) each minute. A restart between accepting a wake and starting its turn can lose it. Check the thread before rescheduling.
 
 ## Household workspace
 
@@ -133,7 +133,7 @@ Both clusters run standalone `agentgateway` on port `3000` at `/mcp` with strict
 
 Old School connects directly to ElevenLabs with owner OAuth. The grant stays in Crew. Only private owner chats can use these tools.
 
-1. In Settings → Connections & channels on `kthx.lolwtf.ca`, connect ElevenLabs. Choose the tools and save. If you see **Confirm tools**, review the selection and confirm it once. Until then, Personal chat also limits restricted agents.
+1. In Settings → Voice & channels on `kthx.lolwtf.ca`, connect ElevenLabs. Choose the tools and save. If you see **Confirm tools**, review the selection and confirm it once. Until then, Personal chat also limits restricted agents.
 2. In Agent Builder → MCP tools, choose the subset each agent can use. Restricted agents can use only tools marked **Scoped**. Use **Add Flow helpers** in either list to keep existing picks.
 
 Removing a tool from the connection blocks it for every agent. Discovery adds no permissions. Reconnect if the grant expires.

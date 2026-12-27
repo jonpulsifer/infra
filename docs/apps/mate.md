@@ -49,8 +49,9 @@ Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a
 
 ## Settings and administration
 
-- Set budgets in Limits. Only the [installation owner](kthx/security.md#household-console) can delegate superadmin access. Unlimited turns grant no permissions.
-- Connections & channels shows provider and channel status. Use Controls for shared memory and guardrails. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
+- In People & Access, the [installation owner](kthx/security.md#household-console) selects one person to review grants, change access or check recent changes. Reload after a conflict and review the current grants before saving. Superadmins can use all agents. Removing that role restores the person’s individual grants.
+- Models & routing shows provider health, fallback controls and title generation. Policies & guardrails contains standing instructions and links to the template for new assistants. Changes to the template do not overwrite anyone’s personal copy.
+- Voice & channels shows channel status and tool connections. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
 Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount.
@@ -59,7 +60,7 @@ For [ElevenLabs](elevenlabs.md), the owner connects on `kthx.lolwtf.ca` and save
 
 ## Personal SOUL.md
 
-Edit your preferences under Settings → Chat → My personal agent. Personal chat and private calls share this copy across linked accounts. In Discord, `instructions set` followed by text replaces the preferences section. `instructions clear` removes it.
+Edit your preferences under Settings → My assistant. Use Preview to check the Markdown before saving. If instructions change elsewhere, copy any edits you want to keep before reloading. Personal chat and private calls share this copy across linked accounts. In Discord, `instructions set` followed by text replaces the preferences section. `instructions clear` removes it.
 
 Choose a chat model separately from the [call voice](mate/how-it-works.md#voice). Start a browser call from a web thread to continue its conversation.
 
@@ -67,7 +68,7 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. The Agents inspector shows whether you can chat with it. Editing an agent does not assign it to you.
 
-The installation owner manages Personal chat repositories under Settings → Connections & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
+The installation owner manages Personal chat repositories under Settings → Voice & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
 
 In Agents → Agent Builder, managers choose a persona, model, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
@@ -93,11 +94,13 @@ The Coordinator uses the Team note instead of personal, agent or shared memory. 
 
 ## Scoped memory
 
-Open Settings → Memory for your private note. Replies in shared threads can reflect it. Superadmins can edit agent and workflow notes. Anyone using an agent can receive answers informed by its note. Forget note leaves earlier replies intact.
+Open Settings → Privacy & memory to review, add, edit, pause or delete private memories. Crew uses active memories only in your own unshared personal web chat. Type `/remember` followed by a fact in personal web chat to queue your exact text for review instead of sending it to the model. Approve or dismiss each suggestion in Privacy & memory. Your original private note stays together and keeps its pause state. Pause or deletion does not change earlier replies, conversation history or a turn in progress.
+
+Superadmins can edit agent and workflow notes. Anyone using an agent can receive answers informed by its note. Forget note leaves earlier replies intact.
 
 ## Shared memory
 
-Admins edit shared lab memory under Settings → Controls. Deployment agents use it. Save durable facts, not credentials, instructions or private details. [Recall](mate/how-it-works.md#recall) reads conversations separately.
+Admins edit shared lab memory under Settings → Shared knowledge. Deployment agents use it. Save durable facts, not credentials, instructions or private details. [Recall](mate/how-it-works.md#recall) reads conversations separately.
 
 ## Subagents
 

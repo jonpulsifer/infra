@@ -116,13 +116,14 @@ export function paletteItems(
   canManageAgents = isAdmin,
   settingsOwner = isAdmin,
   chatAdmin = settingsOwner,
+  superAdmin = settingsOwner,
 ): readonly PaletteItem[] {
   const verbs: PaletteItem[] = [
     ...VERBS.filter((item) => {
       if (item.path === '/agents') return canManageAgents;
       return isAdmin || item.path !== '/apps/new';
     }),
-    ...visibleSettings(settingsOwner, chatAdmin).map(
+    ...visibleSettings(settingsOwner, chatAdmin, superAdmin).map(
       ({ id, label, keywords, group }) => ({
         id: `go:/settings/${id}`,
         group: 'Settings',
@@ -227,6 +228,15 @@ function rank(haystack: string, needle: string): number {
   return 1_000 + at;
 }
 
+function settingsRank(text: string, needle: string) {
+  const haystack = text.toLowerCase();
+  const exact = haystack.indexOf(needle);
+  if (exact !== -1) return exact;
+  return needle.split(/\s+/).every((word) => haystack.includes(word))
+    ? 500
+    : -1;
+}
+
 const SHOWN = 12;
 
 export function filterPalette(
@@ -244,10 +254,13 @@ export function filterPalette(
           (item.id.startsWith('site:') &&
             (item.hint?.toLowerCase() === needle ||
               item.searchText?.toLowerCase() === needle))),
-      score: rank(
-        `${item.label} ${item.hint ?? ''} ${item.searchText ?? ''}`,
-        needle,
-      ),
+      score:
+        item.group === 'Settings' && item.id.startsWith('go:/settings/')
+          ? settingsRank(`${item.label} ${item.searchText ?? ''}`, needle)
+          : rank(
+              `${item.label} ${item.hint ?? ''} ${item.searchText ?? ''}`,
+              needle,
+            ),
     }))
     .filter(({ score }) => score !== -1)
     .sort(
@@ -279,6 +292,7 @@ export function CommandPalette({
   canManageAgents = false,
   settingsOwner = isAdmin,
   chatAdmin = settingsOwner,
+  superAdmin = settingsOwner,
   settingsOnly = false,
   onNavigate,
   open,
@@ -289,6 +303,7 @@ export function CommandPalette({
   readonly canManageAgents?: boolean;
   readonly settingsOwner?: boolean;
   readonly chatAdmin?: boolean;
+  readonly superAdmin?: boolean;
   readonly settingsOnly?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly open: boolean;
@@ -367,6 +382,7 @@ export function CommandPalette({
     canManageAgents,
     settingsOwner,
     chatAdmin,
+    superAdmin,
   );
   const shown = filterPalette(
     settingsOnly

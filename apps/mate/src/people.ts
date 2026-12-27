@@ -44,7 +44,7 @@ const PersonSchema = z.strictObject({
     .optional(),
   admin: z.boolean().optional(),
   superAdmin: z.boolean().optional(),
-  dailyTurns: z.number().int().min(0),
+  dailyTurns: z.number().int().min(0).optional(),
 });
 
 const RegistrySchema = z.strictObject({
@@ -169,6 +169,7 @@ export function parsePeople(
   const discordIds = new Set<string>();
   for (const person of parsed.data.people) {
     delete person.slackId;
+    delete person.dailyTurns;
     const fail = (why: string): never => {
       throw new ConfigError(`MATE_PEOPLE_FILE: person ${person.id} ${why}`);
     };

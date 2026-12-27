@@ -21,13 +21,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
   expect(Object.keys(AgentDefinitionSchema.shape).sort()).toEqual(
     [
       ...Object.keys(ScopedAgentSettingsSchema.shape).filter(
-        (k) =>
-          ![
-            'readonlySubagents',
-            'sourceSite',
-            'turnMinutes',
-            'turnsPerThread',
-          ].includes(k),
+        (k) => !['readonlySubagents', 'sourceSite', 'turnMinutes'].includes(k),
       ),
       'links',
       'sprite',

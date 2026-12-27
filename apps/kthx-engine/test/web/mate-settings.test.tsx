@@ -39,9 +39,6 @@ function makeMe(overrides: Partial<Me> = {}): Me {
     },
     profiles: ['operator', 'investigator', 'default', 'builder'],
     turnsToday: 14,
-    dailyTurns: null,
-    turnsPerThread: null,
-    unlimited: true,
     fallback: false,
     ...overrides,
   };
@@ -81,10 +78,6 @@ function makeOverview(
       voiceDelegationDisabled: false,
       defaultVoicePrompt: 'Voice prompt',
       dreamMemory: '# Memory',
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 400,
-      defaultMaxTurnsPerThread: 30,
-      defaultMaxTurnsPerDay: 400,
       sandboxShape: {
         runtime: 'runc',
         cpuRequest: '250m',
@@ -110,72 +103,6 @@ function makeOverview(
       mirror: null,
       spares: 1,
       meter: null,
-    },
-    limits: {
-      principals: [
-        {
-          id: 'jonathan',
-          name: 'Jonathan',
-          logins: ['jonathan@pulsifer.ca'],
-          profile: 'operator',
-          admin: true,
-          superAdmin: true,
-          defaultSuperAdmin: true,
-          owner: true,
-          profileOverride: 'operator',
-          unlimited: true,
-          defaultDailyTurns: 200,
-          dailyTurns: null,
-          turnsPerThread: null,
-          turnsToday: 14,
-          override: {
-            superAdmin: true,
-            unlimited: false,
-            dailyTurns: null,
-            turnsPerThread: 8,
-          },
-        },
-        {
-          id: 'alex',
-          name: 'Alex',
-          logins: ['alex@example.com'],
-          profile: 'operator',
-          admin: false,
-          superAdmin: false,
-          defaultSuperAdmin: false,
-          unlimited: false,
-          defaultDailyTurns: 50,
-          dailyTurns: 50,
-          turnsPerThread: 30,
-          turnsToday: 3,
-          override: {
-            superAdmin: false,
-            unlimited: false,
-            dailyTurns: 50,
-            turnsPerThread: null,
-          },
-        },
-      ],
-      profiles: [
-        {
-          id: 'operator',
-          mode: 'interactive',
-          defaultTurnsPerThread: null,
-          defaultTurnsPerDay: null,
-          turnsPerThread: null,
-          turnsPerDay: null,
-          override: null,
-        },
-        {
-          id: 'builder',
-          mode: 'interactive',
-          defaultTurnsPerThread: 30,
-          defaultTurnsPerDay: null,
-          turnsPerThread: 30,
-          turnsPerDay: null,
-          override: null,
-        },
-      ],
     },
     channels: {
       web: { enabled: true, peopleCount: 2, voiceEnabled: true },
@@ -234,17 +161,18 @@ describe('MateSettingsPanel routed pages', () => {
     dom.restore();
   });
 
-  test('renders one page at a time, retains drafts, and saves without replacing hidden overrides', async () => {
-    let logins = 0;
+  test('separates settings by audience, keeps drafts and saves the version shown', async () => {
+    let stale = true;
     const patches: unknown[] = [];
     const requests: string[] = [];
     const savedPrompts: unknown[] = [];
     const avatars: unknown[] = [];
-    const changes: unknown[] = [];
+    const modelEdits: unknown[] = [];
     let currentOverview = makeOverview();
     const currentMe = makeMe({
       personalProfile: { id: 'personal', personalChat: true, name: 'Inky' },
       canManageAgents: true,
+      models: ['standard', 'fast'],
       rexRegistry: {
         approved: ['rex.example.com'],
         rows: [
@@ -281,37 +209,28 @@ describe('MateSettingsPanel routed pages', () => {
         return Response.json({ defaultSprite: body.sprite });
       }
       if (path === '/api/mate/chat-identity' && method === 'GET') {
-        return Response.json({ name: 'Inky', soul: 'Existing prompt' });
+        return Response.json({
+          name: 'Inky',
+          soul: 'Existing prompt',
+          revision: 'r1',
+        });
       }
       if (path === '/api/mate/chat-identity' && method === 'PUT') {
         savedPrompts.push(JSON.parse(String(init?.body)));
-        return Response.json({ name: 'Inky', soul: 'Keep replies short' });
-      }
-      if (
-        path === '/api/mate/memory' &&
-        new URL(url, 'http://kthx.test').search === '?inspect=1'
-      ) {
+        if (stale) return Response.json({ error: 'Changed' }, { status: 409 });
         return Response.json({
-          text: 'Private note',
-          revision: 'r1',
-          updatedAt: null,
-          updatedBy: null,
-          maxLength: 2_000,
+          name: 'Inky',
+          soul: 'Keep replies short',
+          revision: 'r2',
         });
+      }
+      if (path === '/api/mate/me/model' && method === 'PUT') {
+        const body = JSON.parse(String(init?.body));
+        modelEdits.push(body);
+        return Response.json({ defaultModel: body.model });
       }
       if (path === '/api/mate/admin/overview' && method === 'GET') {
         return Response.json(currentOverview);
-      }
-      if (
-        path === '/api/mate/admin/connectors/elevenlabs/login' &&
-        method === 'POST'
-      ) {
-        logins++;
-        return Response.json({ url: 'https://provider.example.com/authorize' });
-      }
-      if (path === '/api/mate/admin/connectors/custom') {
-        changes.push(JSON.parse(String(init?.body)));
-        return Response.json({ ok: true });
       }
       if (path === '/api/mate/admin/settings/guardrails') {
         return Response.json({
@@ -350,14 +269,8 @@ describe('MateSettingsPanel routed pages', () => {
         >;
         patches.push(patch);
         currentOverview = makeOverview({
-          maxTurnsPerThread:
-            'maxTurnsPerThread' in patch
-              ? (patch.maxTurnsPerThread as number | null)
-              : currentOverview.settings.maxTurnsPerThread,
-          maxTurnsPerDay:
-            'maxTurnsPerDay' in patch
-              ? (patch.maxTurnsPerDay as number | null)
-              : currentOverview.settings.maxTurnsPerDay,
+          ...currentOverview.settings,
+          ...patch,
         });
         return Response.json(currentOverview);
       }
@@ -392,13 +305,19 @@ describe('MateSettingsPanel routed pages', () => {
     await draw('/settings/account');
     expect(visibleText(container)).toContain('Owner');
     expect(visibleText(container)).toContain('Passkey');
-    expect(visibleText(container)).toContain('14 · Unlimited');
+    expect(visibleText(container)).toContain('14');
+    expect(visibleText(container)).not.toContain('Unlimited');
     expect(visibleText(container)).not.toContain('Personal instructions');
     expect(
       visibleNodes(container)
         .filter((node) => node.tagName === 'A')
         .map((node) => node.getAttribute('href')),
-    ).toEqual(['/settings/mate', '/settings/memory', '/settings/limits']);
+    ).toEqual([
+      '/settings/mate',
+      '/settings/appearance',
+      '/settings/memory',
+      '/settings/people',
+    ]);
     expect(requests).toEqual(['GET /api/mate/me']);
 
     const clickNode = (node: typeof container) => {
@@ -427,7 +346,7 @@ describe('MateSettingsPanel routed pages', () => {
       'weather_forecast',
       'kthx_crewList',
       'GitHub App',
-      'OpenAI Codex',
+      'Edit voice settings',
     ])
       expect(container.textContent).toContain(text);
     expect(container.textContent).not.toContain('Personal chat repositories');
@@ -442,7 +361,8 @@ describe('MateSettingsPanel routed pages', () => {
       )?.textContent,
     ).not.toContain('GitHub App');
     location.origin = 'https://console.example.com';
-    await draw('/settings/mate');
+    expect(visibleText(container)).not.toContain('OpenAI Codex');
+    await draw('/settings/appearance');
     const descendants = visibleNodes;
     const props = (node: typeof container) =>
       Reflect.get(
@@ -482,103 +402,73 @@ describe('MateSettingsPanel routed pages', () => {
       { sprite: null },
     ]);
     expect(visibleText(container)).not.toContain('Personal instructions');
-    const editor = visibleNodes(container).find(
-      (node) =>
-        node.tagName === 'DETAILS' &&
-        node.textContent.includes('My personal agent'),
-    )!;
-    await act(async () => {
-      props(editor).onToggle({ currentTarget: { open: true } });
-      await flush();
-    });
+    await draw('/settings/mate');
+    const select = visibleNodes(container).find((n) => n.tagName === 'SELECT')!;
+    await act(async () =>
+      props(select).onChange({ target: { value: 'fast' } }),
+    );
+    expect(modelEdits).toEqual([{ model: 'fast' }]);
+    expect(visibleText(container)).toContain('Default model saved.');
     const prompt = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'SOUL.md',
+      (node) =>
+        node.getAttribute('aria-label') === 'Personality and instructions',
     )!;
     expect(props(prompt).value).toBe('Existing prompt');
     expect(visibleText(container)).toContain(
-      'instructions don’t apply to named agents',
+      'Named agents have their own instructions',
     );
     await act(async () =>
       props(prompt).onChange({ target: { value: 'Keep replies short' } }),
     );
+    await draw('/settings/models');
+    expect(visibleText(container)).toContain('OpenAI Codex');
+    expect(visibleText(container)).not.toContain('Shared memory');
     await draw('/settings/mate');
     expect(visibleText(container)).not.toContain('Interfaces and channels');
     expect(props(prompt).value).toBe('Keep replies short');
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Save personal agent')[0]!);
-      await flush();
-    });
-    expect(savedPrompts).toEqual([
-      { name: 'Inky', soul: 'Keep replies short' },
-    ]);
+    const save = () =>
+      act(async () => {
+        clickNode(findButtonsByText(container, 'Save assistant')[0]!);
+        await flush();
+      });
+    await save();
+    expect(visibleText(container)).toContain('Changed elsewhere');
+    expect(props(prompt).value).toBe('Keep replies short');
+    stale = false;
+    const confirm = window.confirm;
+    try {
+      window.confirm = () => true;
+      await act(async () => {
+        clickNode(findButtonsByText(container, 'Reload latest')[0]!);
+        await flush();
+      });
+    } finally {
+      window.confirm = confirm;
+    }
+    expect(props(prompt).value).toBe('Existing prompt');
+    await act(async () =>
+      props(prompt).onChange({ target: { value: 'Keep replies short' } }),
+    );
+    await save();
+    expect(savedPrompts).toEqual(
+      Array(2).fill({
+        name: 'Inky',
+        soul: 'Keep replies short',
+        revision: 'r1',
+      }),
+    );
+    expect(visibleText(container)).toContain('Saved for your next turn.');
     expect(
       requests.filter((path) => path === 'GET /api/mate/chat-identity'),
-    ).toHaveLength(1);
-
-    await draw('/settings/memory');
-    const note = visibleNodes(container).find(
-      (node) => node.tagName === 'TEXTAREA',
-    )!;
-    expect(props(note).value).toBe('Private note');
-    await act(async () =>
-      props(note).onChange({ target: { value: 'Updated private note' } }),
-    );
-    await draw('/settings/account');
-    expect(visibleText(container)).not.toContain('My private memory');
-    await draw('/settings/memory');
-    expect(props(note).value).toBe('Updated private note');
-    expect(
-      requests.filter((path) => path === 'GET /api/mate/memory'),
-    ).toHaveLength(1);
-
-    await draw('/settings/limits');
-    expect(visibleText(container)).toContain('People & Access');
-    expect(visibleText(container)).toContain('Owner');
-    expect(visibleText(container)).toContain('User');
-    expect(visibleText(container)).toContain('Superadmin');
-    const role = visibleNodes(container).find(
-      (n) => n.getAttribute('aria-label') === 'Alex: superadmin',
-    )!;
-    expect(props(role).checked).toBe(false);
-    expect(visibleText(container)).not.toContain('Assigned profile');
-    expect(container.textContent).toContain('Session defaults');
-    expect(container.textContent).toContain('People & Access');
-    expect(container.textContent).toContain('Agent budgets');
-    expect(container.textContent).toContain('jonathan@pulsifer.ca');
-    expect(container.textContent).toContain('14 turns today (unlimited)');
-
-    const unlimitedButtons = findButtonsByText(container, 'Unlimited');
-    expect(unlimitedButtons.length).toBeGreaterThanOrEqual(1);
-
-    await act(async () => {
-      clickNode(unlimitedButtons[0]!);
-      await flush();
-    });
-
-    const saveSessionBtn = findButtonsByText(
-      container,
-      'Save session limits',
-    )[0];
-    expect(saveSessionBtn).toBeDefined();
-
-    await act(async () => {
-      clickNode(saveSessionBtn!);
-      await flush();
-      await flush();
-    });
-
-    expect(patches).toEqual([{ maxTurnsPerThread: null, maxTurnsPerDay: 400 }]);
-    expect(container.textContent).toContain('Session limits saved.');
-
-    const daily = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Alex daily turns',
-    )!;
-    await act(async () => props(daily).onChange({ target: { value: '19' } }));
-    await draw('/settings/controls');
+    ).toHaveLength(2);
+    expect(patches).toEqual([]);
+    await draw('/settings/knowledge');
     expect(visibleText(container)).toContain('Shared memory');
     expect(visibleText(container)).not.toContain(
       'Copy Discord voice transcripts',
     );
+    expect(visibleText(container)).not.toContain('Global agent guardrails');
+    await draw('/settings/policies');
     expect(visibleText(container)).toContain('Global agent guardrails');
     expect(visibleText(container)).toContain('1Password guidance');
     expect(visibleText(container)).not.toContain('Run now');
@@ -591,39 +481,6 @@ describe('MateSettingsPanel routed pages', () => {
     expect(visibleText(container)).toContain('Worker shape');
     expect(visibleText(container)).toContain('Example Rex');
     expect(visibleText(container)).not.toContain('Shared memory');
-    await draw('/settings/limits');
-    expect(props(daily).value).toBe('19');
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Save access and limits')[0]!);
-      await flush();
-    });
-    expect(patches[1]).toEqual({
-      principalLimits: {
-        alex: {
-          superAdmin: false,
-          unlimited: false,
-          dailyTurns: 19,
-          turnsPerThread: null,
-        },
-        jonathan: {
-          superAdmin: true,
-          unlimited: false,
-          dailyTurns: null,
-          turnsPerThread: 8,
-        },
-      },
-    });
-    const agent = visibleNodes(container).find(
-      (node) => node.getAttribute('aria-label') === 'Alex: builder',
-    )!;
-    await act(async () => props(agent).onChange({ target: { checked: true } }));
-    await act(async () => {
-      clickNode(findButtonsByText(container, 'Save access and limits')[0]!);
-      await flush();
-    });
-    expect(patches[2]).toEqual({
-      agentGrants: { alex: ['builder'], jonathan: [] },
-    });
     expect(
       requests.filter((path) => path === 'GET /api/mate/admin/overview'),
     ).toHaveLength(1);
@@ -633,6 +490,44 @@ describe('MateSettingsPanel routed pages', () => {
     });
     dom.document.body.removeChild(container);
   });
+
+  test.each([true, false])(
+    'keeps member view in People for the directly signed-in owner only (bound=%s)',
+    async (bound) => {
+      const host = dom.document.createElement('div');
+      const root = createRoot(host as unknown as Element);
+      const requests: string[] = [];
+      globalThis.fetch = (async (input) => {
+        const path = String(input);
+        requests.push(path);
+        if (path === '/api/mate/me') return Response.json(makeMe());
+        if (path === '/api/mate/admin/people')
+          return Response.json({ canEdit: bound, people: [], targets: [] });
+        if (path === '/api/mate/impersonations')
+          return Response.json({ members: [] });
+        return new Response(null, { status: 404 });
+      }) as typeof fetch;
+      try {
+        await act(async () => {
+          root.render(
+            <MateSettingsPanel
+              principal={{ ...settingsOwner, installationOwner: bound }}
+              path="/settings/people"
+              onNavigate={() => {}}
+            />,
+          );
+          await flush();
+        });
+        expect(visibleText(host).includes('Impersonate a member')).toBe(bound);
+        expect(requests.includes('/api/mate/admin/people')).toBe(true);
+        expect(requests.includes('/api/mate/admin/overview')).toBe(false);
+        expect(requests.includes('/api/mate/impersonations')).toBe(bound);
+      } finally {
+        await act(async () => root.unmount());
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
 
   describe('Personal chat repository grants', () => {
     const empty: PersonalGithubSettings = {
@@ -903,7 +798,11 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
       case '/api/mate/me':
         return Response.json(makeMe({ canManageAgents: true }));
       case '/api/mate/admin/new-user-template':
-        return Response.json({ name: 'Starter', soul: 'Hello' });
+        return Response.json({
+          name: 'Starter',
+          soul: 'Hello',
+          revision: 'r1',
+        });
       case '/api/mate/admin/agents':
         return Response.json({
           agents: [

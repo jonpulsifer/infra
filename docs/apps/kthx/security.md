@@ -46,7 +46,7 @@ The private proxy signs browsers in through Tailscale for 24 hours. The shared p
 
 ### Test member access
 
-Settings → Account → Impersonate gives the owner one non-admin view for 15 minutes. Edits and messages are real. Logs identify both people. Choose Stop impersonating to exit. Starting another view or restarting Crew also ends it.
+Settings → People & Access → Impersonate gives the owner one non-admin view for 15 minutes. Edits and messages are real. Logs identify both people. Choose Stop impersonating to exit. Starting another view or restarting Crew also ends it.
 
 ## Site trust
 

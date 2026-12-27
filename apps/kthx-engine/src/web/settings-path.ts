@@ -9,107 +9,142 @@ export function canSeeChatAdministration(
 
 export const SETTINGS_GROUPS = [
   'Personal',
-  'Chat administration',
-  'Platform administration',
+  'Crew administration',
+  'Infrastructure',
+  'kthx platform',
 ] as const;
 
 export const SETTINGS = [
   {
     id: 'account',
-    description: 'Your identity, sign-in method and chat usage.',
+    description: 'Your sign-in, access and chat activity.',
     label: 'Account',
     group: 'Personal',
-    keywords: 'profile usage theme appearance turns',
+    keywords: 'profile login usage turns',
   },
   {
     id: 'mate',
-    description: 'Choose your default avatar and personal prompt for Crew.',
-    label: 'Chat',
+    description: 'Personalize your chats without changing shared agents.',
+    label: 'My assistant',
     group: 'Personal',
-    keywords: 'instructions prompt general avatar sprite inky pirate',
+    keywords:
+      'chat general instructions personality soul prompt name default model response preferences',
+  },
+  {
+    id: 'appearance',
+    description: 'Choose your theme and chat avatar.',
+    label: 'Appearance',
+    group: 'Personal',
+    keywords: 'theme dark light system sprite avatar Inky pirate',
   },
   {
     id: 'memory',
-    description: 'Review and edit what Crew remembers.',
-    label: 'Memory',
+    description: 'Choose what Crew may recall in private chats.',
+    label: 'Privacy & memory',
     group: 'Personal',
-    keywords: 'notes',
+    keywords: 'private notes remember forget facts suggestions recall pause',
   },
   {
-    id: 'limits',
-    description: 'Manage roles, agent access and usage limits.',
+    id: 'people',
+    description:
+      'Review household roles and manage access one person at a time.',
     label: 'People & Access',
-    group: 'Chat administration',
-    keywords: 'quota users turns',
+    group: 'Crew administration',
+    keywords:
+      'agent access roles grants users permissions members impersonate superadmin history teams',
   },
   {
     id: 'spaces',
-    description: 'Manage the household’s shared chat spaces.',
+    description: 'Choose where the household can chat together.',
     label: 'Spaces',
-    group: 'Chat administration',
-    keywords: 'groups',
+    group: 'Crew administration',
+    keywords: 'groups shared channels',
+  },
+  {
+    id: 'models',
+    description:
+      'Configure model providers, fallback routing and session titles.',
+    label: 'Models & routing',
+    group: 'Crew administration',
+    keywords:
+      'controls providers codex chatgpt fallback pause titles default model',
   },
   {
     id: 'channels',
-    description: 'Manage tools, providers and messaging channels for Crew.',
-    label: 'Connections & channels',
-    group: 'Chat administration',
-    keywords: 'integrations discord mcp elevenlabs',
+    description: 'Manage Crew’s interfaces, voice and connected tools.',
+    label: 'Voice & channels',
+    group: 'Crew administration',
+    keywords:
+      'connections integrations discord mcp elevenlabs connectors github calls tools audio',
   },
   {
-    id: 'controls',
-    description: 'Manage Crew’s models, prompts and shared policy.',
-    label: 'Controls',
-    group: 'Chat administration',
-    keywords: 'models routing defaults guardrails',
+    id: 'knowledge',
+    description:
+      'Review what shared agents and workflows can use. Keep private details out.',
+    label: 'Shared knowledge',
+    group: 'Crew administration',
+    keywords: 'shared memory notes workflow team agent context',
+  },
+  {
+    id: 'policies',
+    description:
+      'Set standing instructions for agents and the template for new assistants.',
+    label: 'Policies & guardrails',
+    group: 'Crew administration',
+    keywords: 'controls policy safety prompt new user template defaults',
   },
   {
     id: 'workers',
-    description: 'Configure worker sandboxes and manage Rex hosts.',
+    description: 'Manage sandboxes, concurrency and Rex hosts.',
     label: 'Workers & Rex hosts',
-    group: 'Chat administration',
-    keywords: 'sandbox terminal',
+    group: 'Infrastructure',
+    keywords: 'sandbox terminal cpu memory timeout',
   },
   {
     id: 'repositories',
     label: 'Repositories',
-    group: 'Platform administration',
+    group: 'kthx platform',
     keywords: 'source github git repos',
   },
   {
     id: 'build',
     label: 'Build infrastructure',
-    group: 'Platform administration',
+    group: 'kthx platform',
     keywords: 'storage connectors',
   },
   {
     id: 'targets',
     label: 'Deployment targets',
-    group: 'Platform administration',
+    group: 'kthx platform',
     keywords: 'hosting cluster destinations',
   },
   {
     id: 'installation',
     label: 'Installation',
-    group: 'Platform administration',
+    group: 'kthx platform',
     keywords: 'manifest policy rank',
   },
   {
     id: 'identity',
     label: 'Agent tokens',
-    group: 'Platform administration',
-    keywords: 'identity access automation',
+    group: 'kthx platform',
+    keywords: 'identity automation api',
   },
 ] as const;
 
 export type SettingsPage = (typeof SETTINGS)[number];
 
-export function visibleSettings(owner: boolean, chatAdmin = owner) {
-  return SETTINGS.filter(
-    ({ group }) =>
-      group === 'Personal' ||
-      (group === 'Chat administration' ? chatAdmin : owner),
-  );
+export function visibleSettings(
+  owner: boolean,
+  chatAdmin = owner,
+  superAdmin = owner,
+) {
+  return SETTINGS.filter(({ group, id }) => {
+    if (group === 'Personal') return true;
+    if (group === 'kthx platform') return owner;
+    if (id === 'policies') return chatAdmin && superAdmin;
+    return chatAdmin;
+  });
 }
 
 const aliases = new Map([
@@ -121,16 +156,17 @@ const aliases = new Map([
   ['/settings/buckets', 'build/buckets'],
   ['/settings/registries', 'build/registries'],
   ['/settings/chat', 'mate'],
+  ['/settings/assistant', 'mate'],
   ['/settings/mate/general', 'mate'],
   ['/settings/mate/memory', 'memory'],
-  ['/settings/mate/limits', 'limits'],
+  ['/settings/mate/limits', 'people'],
   ['/settings/mate/spaces', 'spaces'],
   ['/settings/mate/channels', 'channels'],
-  ['/settings/mate/controls', 'controls'],
+  ['/settings/mate/controls', 'models'],
   ['/settings/mate/rex', 'workers'],
   ['/settings/mate/sandboxes', 'workers'],
-  ['/settings/people', 'limits'],
-  ['/settings/models', 'controls'],
+  ['/settings/limits', 'people'],
+  ['/settings/controls', 'models'],
   ['/settings/usage', 'account'],
   ['/settings/integrations', 'channels'],
   ['/settings/security', 'identity'],

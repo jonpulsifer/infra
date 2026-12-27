@@ -123,6 +123,21 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
     const model = fauxModel();
     model.respond(...(options.models ?? []));
     providers = [model.provider, model.budgetProvider];
+  } else {
+    const send = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (
+          url ===
+            'http://crew-aperture.tailscale.svc.cluster.local/v1/models' &&
+          init?.method === 'GET'
+        )
+          return Response.json({ data: [] });
+        return send(input, init);
+      },
+      { preconnect: send.preconnect },
+    );
   }
   const crew = new Crew({
     config: crewConfig({ ...options.config }),

@@ -12,6 +12,7 @@ import { PostgresCredentialStore } from '../src/credential-store.ts';
 import { DeliveryRecords } from '../src/delivery-store.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
+import type { PeopleDirectory } from '../src/people-access.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   PostgresSettingsStore,
@@ -23,6 +24,7 @@ import {
   migrateThreads,
   PostgresThreadStore,
 } from '../src/store.ts';
+import { ChatTargets } from '../src/team-chat.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebChannel, webRef } from '../src/web.ts';
@@ -231,6 +233,7 @@ describe('web admin API', () => {
       owner?: boolean;
       playground?: AdminControlDeps['playground'];
       fixtureAgents?: boolean;
+      chatProfiles?: AdminControlDeps['chatProfiles'];
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
       analytics?: WebCore['analytics'];
@@ -289,11 +292,8 @@ describe('web admin API', () => {
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         principalLimits: {},
         principalModels: {},
-        profileLimits: {},
         sandboxShape: DEFAULT_SHAPE,
         turnCap: null,
         sandboxCap: null,
@@ -392,6 +392,7 @@ describe('web admin API', () => {
       people,
       settings,
       rows: new MemoryThreadStore(clock),
+      chatProfiles: options.chatProfiles,
       clock,
       chatgpt: account,
       agents,
@@ -432,8 +433,6 @@ describe('web admin API', () => {
       log,
       config: {
         quietMs: 30 * 60_000,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         maxConcurrent: 3,
       },
       metrics,
@@ -1323,7 +1322,6 @@ describe('web admin API', () => {
       defaultModel: FALLBACK,
       teammates: ['helper'],
       turnMinutes: 1,
-      turnsPerThread: 1,
     };
     await create('disco', patch);
     await create('disco', { prompt: 'Next' });
@@ -1332,7 +1330,7 @@ describe('web admin API', () => {
       privateMcp: voice,
       teammates: ['helper'],
       specialists,
-      budget: { turnMinutes: 1, turnsPerThread: 1 },
+      budget: { turnMinutes: 1 },
       sandbox: { pool: 'primary' },
       tools: { mcp: [], subagents: 'readonly' },
     });
@@ -1386,6 +1384,7 @@ describe('web admin API', () => {
         specialists: { bad: { baseRole: 'implementer', description: 'Write' } },
       },
       { turnMinutes: 99999 },
+      { turnsPerThread: 1 },
       { sandboxPool: 'admin' },
       { siteAccess: {} },
       { tools: ['site_read_files'] },
@@ -1928,13 +1927,9 @@ describe('web admin API', () => {
       'source',
     ]);
     const overview = await (await call('/api/admin/overview')).json();
-    expect(overview.limits.profiles).toContainEqual(
-      expect.objectContaining({ id: 'operator', personalChat: true }),
-    );
-    expect(
-      overview.limits.profiles.find(({ id }: { id: string }) => id === 'source')
-        ?.personalChat,
-    ).toBeUndefined();
+    expect(overview).not.toHaveProperty('limits');
+    const { targets } = await (await call('/api/admin/people')).json();
+    expect(targets).toEqual([expect.objectContaining({ key: 'source' })]);
 
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator?.definition).toEqual(
@@ -2381,6 +2376,36 @@ describe('web admin API', () => {
     expect(await settingsStore.readAll()).toMatchObject(policy);
   });
 
+  test('/me keeps owner and usage information without quota fields', async () => {
+    const { call } = await mount({ owner: true });
+    const response = await call('/api/me');
+    expect(response.status).toBe(200);
+    const me = await response.json();
+    expect(me).toMatchObject({
+      person: { admin: true, owner: true, superAdmin: true },
+      turnsToday: 0,
+    });
+    for (const key of ['dailyTurns', 'turnsPerThread', 'unlimited'])
+      expect(me).not.toHaveProperty(key);
+  });
+
+  test('rejects retired turn and spend controls without writing other fields', async () => {
+    const { call, settingsStore } = await mount();
+    for (const retired of [
+      { maxTurnsPerThread: 1 },
+      { maxTurnsPerDay: null },
+      { profileLimits: { operator: { turnsPerThread: 1 } } },
+      { apertureBudget: { dailyUsd: 1, alertPercent: 75 } },
+    ]) {
+      const res = await call('/api/admin/settings', {
+        method: 'PATCH',
+        body: { ...retired, voiceTranscripts: true },
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await settingsStore.readAll()).voiceTranscripts).toBeUndefined();
+  });
+
   test('persists runtime settings to Postgres and updates live handlers', async () => {
     const { call, settingsStore, getVoiceTranscripts } = await mount();
     const res = await call('/api/admin/settings', {
@@ -2392,7 +2417,6 @@ describe('web admin API', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       settings: VoicePolicy & {
-        apertureBudget: import('../src/settings.ts').CrewSettings['apertureBudget'];
         voiceTranscripts: boolean;
         discordVoiceName: string;
         voiceTuning: import('../src/voice-tuning.ts').VoiceTuning;
@@ -2400,10 +2424,6 @@ describe('web admin API', () => {
         defaultVoicePrompt: string;
         spaces: string[];
         dreamMemory: string;
-        maxTurnsPerThread: number | null;
-        maxTurnsPerDay: number | null;
-        defaultMaxTurnsPerThread: number;
-        defaultMaxTurnsPerDay: number;
         sandboxShape: unknown;
         defaultSandboxShape: unknown;
         sandboxPool: string | null;
@@ -2412,7 +2432,6 @@ describe('web admin API', () => {
       };
     };
     expect(body.settings).toEqual({
-      apertureBudget: null,
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
       discordVoiceName: '',
@@ -2431,10 +2450,6 @@ describe('web admin API', () => {
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 120,
-      defaultMaxTurnsPerThread: 30,
-      defaultMaxTurnsPerDay: 120,
       sandboxShape: DEFAULT_SHAPE,
       defaultSandboxShape: DEFAULT_SHAPE,
       sandboxPool: null,
@@ -2591,71 +2606,210 @@ describe('web admin API', () => {
     ).toBe(400);
   });
 
-  test('only the owner can grant agents, without changing personal tool identity', async () => {
-    const { call, settingsStore } = await mount({
-      owner: true,
-      fixtureAgents: true,
-    });
-    const save = (agentGrants: Record<string, string[]>, login = ADMIN) =>
-      call('/api/admin/settings', {
-        method: 'PATCH',
-        login,
-        body: { agentGrants },
-      });
-    expect((await save({ kid: ['source'] }, KID)).status).toBe(403);
-    expect((await save({ kid: ['operator'] })).status).toBe(400);
-    expect((await save({ kid: ['missing'] })).status).toBe(400);
-    expect((await save({ ghost: ['source'] })).status).toBe(400);
-    expect(
-      (
-        await call('/api/admin/settings', {
-          method: 'PATCH',
-          body: { personProfiles: { kid: 'operator' } },
-        })
-      ).status,
-    ).toBe(400);
-    const response = await save({ kid: ['source'] });
-    expect(response.status).toBe(200);
-    const { limits } = await response.json();
-    expect(
-      limits.principals.find((p: { id: string }) => p.id === 'kid'),
-    ).toMatchObject({ profile: 'investigator', agentGrants: ['source'] });
-    expect((await settingsStore.readAll()).agentGrants).toEqual({
-      kid: ['source'],
-    });
-    expect((await save({})).status).toBe(200);
-    expect(await settingsStore.initializeGrants({ kid: ['source'] })).toEqual(
-      {},
-    );
-  });
-  test('editing chat access preserves legacy jobs but cannot introduce new ones', async () => {
+  const peoplePath = '/api/admin/people';
+  const ownerLogin = 'owner@example.test';
+  const grant = {
+    expectedRevision: 0,
+    superAdmin: false,
+    agentGrants: ['source'],
+  };
+
+  test('only the signed-in owner can change individual access, never via shared settings', async () => {
     const { call, settings, settingsStore } = await mount({
       owner: true,
       fixtureAgents: true,
     });
-    await settings.initializeGrants({ jo: ['automation:legacy-job'] });
-    const save = (ids: string[]) =>
-      call('/api/admin/settings', {
-        method: 'PATCH',
-        body: { agentGrants: { jo: ids } },
-      });
-    expect((await save(['automation:new-job'])).status).toBe(400);
-    expect((await save(['source'])).status).toBe(200);
-    expect((await settingsStore.readAll()).agentGrants).toEqual({
-      jo: ['source', 'automation:legacy-job'],
-    });
-  });
-  test('management does not grant ownership of agent access', async () => {
-    const { call } = await mount();
+    await settings.set('principalLimits', { alex: { superAdmin: true } });
+    const save = (id: string, login: string, body: unknown = grant) =>
+      call(`${peoplePath}/${id}`, { method: 'PUT', login, body });
+    expect((await call(peoplePath, { login: KID })).status).toBe(403);
+    for (const login of [ADMIN, OTHER_OP]) {
+      const view = await call(peoplePath, { login });
+      expect(view.headers.get('cache-control')).toBe('no-store');
+      expect((await view.json()).canEdit).toBe(false);
+      expect((await save('kid', login)).status).toBe(403);
+    }
+    for (const body of [
+      { agentGrants: { kid: [] } },
+      { principalLimits: { alex: { superAdmin: false } } },
+      { personProfiles: { kid: 'operator' } },
+      { accessHistory: {} },
+    ]) {
+      expect(
+        (
+          await call('/api/admin/settings', {
+            method: 'PATCH',
+            login: ownerLogin,
+            body,
+          })
+        ).status,
+      ).toBe(400);
+    }
+    expect((await save('jo', ownerLogin)).status).toBe(403);
+    expect((await save('ghost', ownerLogin)).status).toBe(404);
     expect(
       (
-        await call('/api/admin/settings', {
-          method: 'PATCH',
-          body: { agentGrants: { kid: [] } },
+        await call(`${peoplePath}/kid`, {
+          method: 'PUT',
+          body: grant,
+          proxyLogin: ownerLogin,
+          memberView: true,
         })
       ).status,
     ).toBe(403);
+    expect(
+      (
+        await call(`${peoplePath}/kid`, {
+          method: 'PUT',
+          body: grant,
+          login: ownerLogin,
+          origin: null,
+        })
+      ).status,
+    ).toBe(403);
+    for (const body of [
+      { agentGrants: [], superAdmin: true },
+      { ...grant, expectedRevision: -1 },
+      { ...grant, superAdmin: 'true' },
+      { ...grant, actor: 'alex' },
+      { ...grant, profile: 'operator' },
+      ...[
+        ['source', 'source'],
+        ['operator'],
+        ['missing'],
+        ['automation:new-job'],
+      ].map((agentGrants) => ({ ...grant, agentGrants })),
+    ])
+      expect((await save('kid', ownerLogin, body)).status).toBe(400);
+    expect((await settingsStore.readAll()).accessHistory).toBeUndefined();
+    expect((await settingsStore.readAll()).principalLimits).toEqual({
+      alex: { superAdmin: true },
+    });
   });
+
+  test('a revision changes grants and role together, preserving identities, other people and legacy jobs', async () => {
+    const { call, settings, settingsStore } = await mount({
+      owner: true,
+      fixtureAgents: true,
+    });
+    await settings.initializeGrants({
+      kid: ['automation:legacy-job'],
+      alex: ['source'],
+    });
+    await settings.set('principalLimits', { alex: { superAdmin: false } });
+    let updates = 0;
+    settings.onChange(() => {
+      updates++;
+    });
+    const save = (body: unknown) =>
+      call(`${peoplePath}/kid`, {
+        method: 'PUT',
+        proxyLogin: ownerLogin,
+        body,
+      });
+    const promoted = { ...grant, superAdmin: true };
+    const response = await save(promoted);
+    expect(response.status).toBe(200);
+    const directory = (await response.json()) as PeopleDirectory;
+    expect(directory.canEdit).toBe(true);
+    const kid = directory.people.find((p) => p.id === 'kid')!;
+    expect(kid).toMatchObject({
+      profile: 'investigator',
+      agentGrants: ['source'],
+      revision: 1,
+      superAdmin: true,
+      superAdminSource: 'override',
+      admin: true,
+      canManageAgents: true,
+      turnsToday: 0,
+    });
+    expect(kid.history).toEqual([
+      {
+        actor: 'jo',
+        at: NOON_UTC,
+        revision: 1,
+        before: { superAdmin: false, agentGrants: [] },
+        after: { superAdmin: true, agentGrants: ['source'] },
+      },
+    ]);
+    expect(JSON.stringify(kid.history)).not.toContain('example');
+    expect((await save(grant)).status).toBe(409);
+    expect(updates).toBe(1);
+    expect((await settingsStore.readAll()).agentGrants).toEqual({
+      kid: ['source', 'automation:legacy-job'],
+      alex: ['source'],
+    });
+    expect((await call(peoplePath, { login: KID })).status).toBe(200);
+    expect(
+      (await save({ ...grant, expectedRevision: 1, agentGrants: [] })).status,
+    ).toBe(200);
+    expect((await call(peoplePath, { login: KID })).status).toBe(403);
+    expect(updates).toBe(2);
+    const reloaded = await settings.load();
+    expect(reloaded.principalLimits).toEqual({ alex: { superAdmin: false } });
+    expect(reloaded.agentGrants).toEqual({
+      kid: ['automation:legacy-job'],
+      alex: ['source'],
+    });
+    expect(reloaded.accessHistory.kid?.map((h) => h.revision)).toEqual([2, 1]);
+  });
+
+  test('team grants use the exact live team and coordinator, not the agent or a former coordinator', async () => {
+    const chat = new ChatTargets();
+    const publish = (coordinator: string) =>
+      chat.sync(PROFILES, [
+        {
+          id: 'ops',
+          name: 'Ops',
+          coordinator,
+          members: [],
+          description: '',
+          delegationFlow: '',
+        },
+      ]);
+    publish('investigator');
+    const { call, settings } = await mount({
+      owner: true,
+      chatProfiles: chat.profiles,
+    });
+    const save = (key: string, expectedRevision = 0) =>
+      call(`${peoplePath}/kid`, {
+        login: ownerLogin,
+        method: 'PUT',
+        body: { ...grant, expectedRevision, agentGrants: [key] },
+      });
+    expect((await save('team_ops')).status).toBe(400);
+    expect((await save('team_ops@investigator')).status).toBe(200);
+    expect(settings.get().agentGrants?.kid).toEqual(['team_ops@investigator']);
+    publish('builder');
+    expect((await save('team_ops@investigator', 1)).status).toBe(400);
+    const directory = (await (
+      await call(peoplePath)
+    ).json()) as PeopleDirectory;
+    expect(directory.people.find((p) => p.id === 'kid')?.agentGrants).toEqual(
+      [],
+    );
+    expect((await save('team_ops@builder', 1)).status).toBe(200);
+    expect(settings.get().agentGrants?.kid).toEqual(['team_ops@builder']);
+  });
+
+  test('registry management alone does not grant chat targets or owner edits', async () => {
+    const { call } = await mount({ fixtureAgents: true });
+    const directory = (await (
+      await call(peoplePath)
+    ).json()) as PeopleDirectory;
+    expect(directory.canEdit).toBe(false);
+    expect(directory.people.find((p) => p.id === 'jo')).toMatchObject({
+      admin: true,
+      superAdmin: false,
+      canManageAgents: true,
+      agentGrants: [],
+    });
+    expect(
+      (await call(`${peoplePath}/kid`, { method: 'PUT', body: grant })).status,
+    ).toBe(403);
+  });
+
   test('only admins can save shared memory and the store holds the new text', async () => {
     const { call, settingsStore } = await mount();
     const patch = {
@@ -2745,33 +2899,15 @@ describe('web admin API', () => {
       body: {
         maxTurnsPerThread: null,
         maxTurnsPerDay: 500,
-        principalLimits: {
-          alex: { unlimited: true },
-        },
         profileLimits: {
           notes: { turnsPerThread: 40 },
         },
       },
     });
-    expect(savedLimits.status).toBe(200);
-    const savedLimitsBody = (await savedLimits.json()) as {
-      settings: {
-        maxTurnsPerThread: number | null;
-        maxTurnsPerDay: number | null;
-      };
-      limits: { principals: { id: string; unlimited: boolean }[] };
-    };
-    expect(savedLimitsBody.settings.maxTurnsPerThread).toBeNull();
-    expect(savedLimitsBody.settings.maxTurnsPerDay).toBe(500);
-    expect(
-      savedLimitsBody.limits.principals.find((p) => p.id === 'alex')?.unlimited,
-    ).toBe(true);
-    expect(await settingsStore.readAll()).toMatchObject({
-      maxTurnsPerThread: null,
-      maxTurnsPerDay: 500,
-      principalLimits: { alex: { unlimited: true } },
-      profileLimits: { notes: { turnsPerThread: 40 } },
-    });
+    expect(savedLimits.status).toBe(400);
+    const persisted = await settingsStore.readAll();
+    for (const key of ['profileLimits', 'maxTurnsPerDay', 'maxTurnsPerThread'])
+      expect(persisted).not.toHaveProperty(key);
   });
 
   test('an admin can save and run a schedule, while other callers cannot edit it', async () => {
