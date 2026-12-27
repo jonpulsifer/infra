@@ -20,11 +20,8 @@ out/
 *.tgz
 !apps/kthx-engine/src/adapters/build/
 
-.claude/*
-!.claude/settings.json
-!.claude/hooks/
-!.claude/skills
-.claude/settings.local.json
+.claude/
+.opencode/
 .agents/*
 !.agents/skills/
 !.agents/skills/**

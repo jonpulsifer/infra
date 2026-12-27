@@ -4,7 +4,7 @@ umask 077
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-UNIFI="${UNIFI_SH:-$HERE/../unifi-network/unifi.sh}"
+UNIFI="${UNIFI_SH:-$HERE/unifi.sh}"
 HOST="${UNIFI_HOST:-https://unifi.fml.pulsifer.ca}"
 SITE="${UNIFI_SITE:-default}"
 DISH="${STARLINK_DISH:-192.168.100.1:9200}"
@@ -140,43 +140,25 @@ cmd_client() {
 }
 
 cmd_data() {
-  local rec mac name out="${2:?usage: data <client> <dir>}"
+  local rec mac out="${2:?usage: data <client> <dir>}"
   rec=$(find_client "${1:?usage: data <client> <dir>}")
   mac=$(jq -r .mac <<<"$rec")
-  name=$(jq -r '.hostname // .name // .mac' <<<"$rec")
   mkdir -p "$out"
-  local client wifi wan dish days monitor health events
-  client=$(jq -c '{name: (.hostname // .name // .mac), mac, ip: (.ip // .last_ip), ap: (.last_uplink_name // .ap_name), radio, channel, signal, satisfaction}' <<<"$rec")
+  local wifi wan dish days health
   wifi=$(report 5minutes.user '["time","signal","satisfaction","tx_retries","wifi_tx_attempts","rx_bytes","tx_bytes"]' "[\"$mac\"]" \
-    | jq -c --argjson off "$TZ_OFF" '[.data[] | {t: ((.time/1000 + $off)|strftime("%H:%M")), sig: ((.signal // 0)*10|round/10), sat: ((.satisfaction // 0)|round),
-        retry: (if (.wifi_tx_attempts // 0) > 0 then ((.tx_retries // 0)*100/(.wifi_tx_attempts)*10|round/10) else 0 end),
+    | jq -c --argjson off "$TZ_OFF" '[.data[] | {t: ((.time/1000 + $off)|strftime("%H:%M")), sig: .signal, sat: .satisfaction,
+        retry: (if (.wifi_tx_attempts // 0) > 0 then ((.tx_retries // 0)*100/(.wifi_tx_attempts)*10|round/10) else null end),
         up: (((.rx_bytes // 0)*8/300/1e6)*100|round/100), down: (((.tx_bytes // 0)*8/300/1e6)*100|round/100)}]')
   wan=$(report 5minutes.gw '["time","wan-rx_bytes","wan-tx_bytes"]' \
     | jq -c --argjson off "$TZ_OFF" '[.data[] | {t: ((.time/1000 + $off)|strftime("%H:%M")), up: (((."wan-tx_bytes" // 0)*8/300/1e6)*100|round/100), down: (((."wan-rx_bytes" // 0)*8/300/1e6)*100|round/100)}]')
   dish=$(dish_events_tsv | awk -F'\t' -v a="$DAY_START" -v b="$DAY_END" '$1>=a && $1<b' | jq -R -s -c --argjson off "$TZ_OFF" 'split("\n") | map(select(length>0) | split("\t") | {t: ((.[0]|tonumber) + $off | strftime("%H:%M")), dur: (.[1]|tonumber), reason: .[2], sev: .[3]})')
   days=$(dish_events_tsv | jq -R -s -c --argjson off "$TZ_OFF" 'split("\n") | map(select(length>0) | split("\t") | {d: ((.[0]|tonumber) + $off | strftime("%Y-%m-%d")), dur: (.[1]|tonumber), loss: (.[2]|test("PACKET_LOSS"))})
     | group_by(.d) | map({d: .[0].d, n: length, s: (map(.dur)|add*10|round/10), loss: (map(select(.loss))|length)}) | .[-7:]')
-  monitor=$(wan_monitor_tsv | jq -R -s -c --argjson off "$TZ_OFF" 'split("\n") | map(select(length>0) | split("\t") | {t: ((.[0]|tonumber) + $off | strftime("%H:%M")), msg: .[1]})')
-  health=$(get "/s/$SITE/stat/health" | jq -c '.data[] | select(.subsystem=="wan") | {isp: (.isp_name // null), availability: (.uptime_stats.WAN.availability // null), latency: (.uptime_stats.WAN.latency_average // null)}')
-  events=$(syslog | jq -c --arg mac "$mac" --argjson off "$TZ_OFF" '[.data[] | select(.parameters.CLIENT.id == $mac)
-    | {t: ((.timestamp/1000 + $off)|strftime("%H:%M")), key: (.key|sub("CLIENT_";"")|sub("_2$";"")),
-       ap: (.parameters.DEVICE.name // ((.parameters.DEVICE_FROM.name // "") + " > " + (.parameters.DEVICE_TO.name // ""))),
-       signal: (.parameters.SIGNAL_STRENGTH.name // null), duration: (.parameters.DURATION.name // null)}] | reverse')
-  {
-    echo "window.NETDATA = {"
-    echo "  generated: \"$(TZ="$LAB_TZ" date -d "@$NOW" '+%Y-%m-%d %H:%M %Z')\","
-    echo "  day: \"$DAY\", tz: \"$LAB_TZ\","
-    echo "  client: $client,"
-    echo "  wifi: $wifi,"
-    echo "  wan: $wan,"
-    echo "  dishEvents: $dish,"
-    echo "  dishDays: $days,"
-    echo "  wanMonitor: $monitor,"
-    echo "  health: $health,"
-    echo "  clientEvents: $events"
-    echo "};"
-  } >"$out/data.js"
-  echo "wrote $out/data.js: $(jq -r 'length' <<<"$wifi") wifi bins, $(jq -r 'length' <<<"$dish") dish events, $(jq -r 'length' <<<"$monitor") monitor lines"
+  health=$(get "/s/$SITE/stat/health" | jq -c 'first(.data[] | select(.subsystem=="wan") | {availability: .uptime_stats.WAN.availability}) // {}')
+  jq -nr --arg generated "$(TZ="$LAB_TZ" date -d "@$NOW" '+%Y-%m-%d %H:%M %Z')" --arg day "$DAY" --arg tz "$LAB_TZ" \
+    --argjson wifi "$wifi" --argjson wan "$wan" --argjson dishEvents "$dish" --argjson dishDays "$days" --argjson health "$health" \
+    '"window.NETDATA = " + ({$generated,$day,$tz,$wifi,$wan,$dishEvents,$dishDays,$health} | tojson) + ";"' >"$out/data.js"
+  echo "wrote $out/data.js: $(jq -r 'length' <<<"$wifi") wifi bins, $(jq -r 'length' <<<"$dish") dish events"
 }
 
 cmd_site() {
@@ -184,7 +166,6 @@ cmd_site() {
   mkdir -p "$out"
   cp "$HERE/site/index.html" "$out/index.html"
   cmd_data "$1" "$out"
-  echo "deploy with: kthx deploy $out"
 }
 
 cmd_summary() {
@@ -201,8 +182,8 @@ net-health.sh — was the internet bad at folly today? (read-only)
   dish [days]        the Starlink dish's status and event log
   wan                gateway WAN health, monitor lines and hourly traffic
   client <term>      a client's hourly signal, satisfaction, retries, traffic and events
-  data <term> <dir>  write <dir>/data.js for the net.kthx.dev page
-  site <term> <dir>  copy the page and write its data; then `kthx deploy <dir>`
+  data <term> <dir>  write <dir>/data.js for the local report
+  site <term> <dir>  write a local report with charts
   help               this text
 
 Times are in LAB_TZ (America/Halifax). NET_DAY=yesterday or NET_DAY=2026-10-12

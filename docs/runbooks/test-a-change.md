@@ -19,7 +19,7 @@ Use this runbook before you open a pull request. It gives the local command for 
 | You changed | Command | CI job / workflow |
 | --- | --- | --- |
 | `docs/`, a `.md` file, or `.agents/` | `mise run check:docs` | `ci.yml` (`docs`), `wiki.yml` on `main` |
-| `.agents/skills/` | `mise run check:skills` | `ci.yml` (`skills`) |
+| `.agents/skills/` | `mise run check:skills` (catalog and offline fixtures) | `ci.yml` (`skills`) |
 | `nix/`, `flake.nix`, `flake.lock`, or a topology JSON file | `mise run nix:check` | `ci.yml` (`check`), `nix-build.yml` on `main` |
 | `clusters/` or `packages/charts/` | `mise run check:k8s` | `ci.yml` (`k8s`) |
 | One directory under `clusters/<site>/` with a `kustomization.yaml` | `kubectl kustomize clusters/<site>/<dir>` | None |

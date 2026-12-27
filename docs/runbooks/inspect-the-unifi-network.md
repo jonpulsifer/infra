@@ -120,7 +120,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 | --- | --- | --- |
 | `summary` prints `## controller` and stops. | The console name does not resolve. | Do step 2 of [Read the folly console](#read-the-folly-console). |
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
-| The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Repeat the metadata check and ask the owner to verify scope and item configuration. |
+| The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Read the diagnostic and ask the owner to check the vault, item and field. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |
 | `sysinfo` or `summary` shows `Controller : null`. | The login session belongs to another console. | Do step 1 of [Read the Old School console](#read-the-old-school-console). |
 | `integ` prints `error: UNIFI_API_KEY not set`. | `integ` reads the Integration API, which needs an API key. | Set `UNIFI_API_KEY`. |

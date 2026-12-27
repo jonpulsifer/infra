@@ -17,7 +17,7 @@ curl() {
 export -f op timeout curl
 expect() {
   local result code=0
-  result=$(bash check.sh 2>&1) || code=$?
+  result=$(bash check-vault.sh 2>&1) || code=$?
   [[ $code == "$1" && $result == *"$2"* && $result != *canary* ]] || exit 1
 }
 expect 1 'No automation'
