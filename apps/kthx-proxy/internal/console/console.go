@@ -27,6 +27,7 @@ type PeopleLookup interface {
 }
 
 type Config struct {
+	CrewSites           bool
 	CrewHost            string
 	Crew                *CrewAuth
 	TailnetHost         string
@@ -209,7 +210,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, req)
 			return
 		}
-		resolved = h.cfg.Crew.authenticate(w, req)
+		resolved = h.cfg.Crew.authenticate(w, req, h.cfg.CrewSites && h.kthxProxy != nil && h.cfg.KthxToken != nil)
 		if resolved == nil {
 			return
 		}
@@ -369,7 +370,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.mateProxy.ServeHTTP(w, req)
 		return
 
-	case requestPath == "/api/kthx-sites" || strings.HasPrefix(requestPath, "/api/kthx-sites/") || requestPath == "/api/kthx-grants":
+	case isSitesAPI(requestPath):
+		// Sites use HTTP only. Do not let Connection nominate trusted headers
+		// for removal by ReverseProxy.
+		if crew {
+			req.Header.Del("Connection")
+			req.Header.Del("Upgrade")
+		}
 		if h.kthxProxy == nil {
 			writeJSONError(w, http.StatusServiceUnavailable, "kthx upstream not configured")
 			return
@@ -401,6 +408,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		req.URL.RawPath = ""
 		req.Header.Set("X-Kthx-Proxy-Auth", "Bearer "+tok)
+		if crew {
+			req.Header.Set("X-Kthx-Crew-Session", "1")
+		}
 		req.Header.Set("X-Kthx-Owner-Login", resolved.login)
 		req.Header.Set("X-Kthx-Person-Id", resolved.person.ID)
 		req.Header.Set("X-Kthx-Person-Name", resolved.person.Name)
@@ -462,6 +472,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func isRexWSRequest(requestPath string) bool {
 	_, ok := parseRexTargetID(requestPath)
 	return ok
+}
+
+func isSitesAPI(p string) bool {
+	return p == "/api/kthx-grants" || p == "/api/kthx-sites" || strings.HasPrefix(p, "/api/kthx-sites/")
 }
 
 func isKthxPassthroughPath(requestPath string) bool {

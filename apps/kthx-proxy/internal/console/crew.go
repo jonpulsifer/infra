@@ -214,7 +214,7 @@ func (c *CrewAuth) complete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, crewReturnPath(flow.ReturnPath), http.StatusSeeOther)
 }
 
-func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller {
+func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request, sitesEnabled bool) *caller {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	if !crewOriginAllowed(r) {
@@ -262,7 +262,7 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request) *caller 
 		p == "/rex" || strings.HasPrefix(p, "/rex/") || strings.HasPrefix(p, "/api/mate/rex-local/") ||
 		(strings.HasPrefix(p, "/internal/auth/") && p != "/internal/auth/session") ||
 		isKthxPassthroughPath(p) || p == "/cli" || strings.HasPrefix(p, "/cli/") ||
-		p == "/api/kthx-grants" || p == "/api/kthx-sites" || strings.HasPrefix(p, "/api/kthx-sites/") {
+		(!sitesEnabled && isSitesAPI(p)) {
 		http.NotFound(w, r)
 		return nil
 	}

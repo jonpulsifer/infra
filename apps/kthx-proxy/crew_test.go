@@ -163,6 +163,19 @@ func TestNativeCrewApp(t *testing.T) {
 	if err != nil || app == nil {
 		t.Fatalf("enabled mode: handler=%v error=%v", app, err)
 	}
+	for _, pair := range [][2]string{{upstream.URL, ""}, {"", filepath.Join(dir, "MATE_TOKEN_FILE")}, {upstream.URL + "/bad", filepath.Join(dir, "MATE_TOKEN_FILE")}, {upstream.URL, filepath.Join(dir, "missing")}} {
+		t.Setenv("KTHX_UPSTREAM", pair[0])
+		t.Setenv("KTHX_TOKEN_FILE", pair[1])
+		if _, err := nativeCrewApp(ctx, slog.Default()); err == nil {
+			t.Fatal("invalid sites configuration accepted")
+		}
+	}
+	t.Setenv("KTHX_UPSTREAM", upstream.URL)
+	t.Setenv("KTHX_TOKEN_FILE", filepath.Join(dir, "MATE_TOKEN_FILE"))
+	app, err = nativeCrewApp(ctx, slog.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv := crewServer(":0", app)
 	if srv.WriteTimeout != 0 || srv.ReadHeaderTimeout <= 0 || srv.IdleTimeout <= 0 {
 		t.Fatal("unexpected timeout configuration")
@@ -174,6 +187,7 @@ func TestNativeCrewApp(t *testing.T) {
 		{"/", crewTLSHost, http.StatusSeeOther},
 		{"/", "ignored.example", http.StatusMisdirectedRequest},
 		{"/api/mate/threads", crewTLSHost, http.StatusUnauthorized},
+		{"/api/kthx-sites", crewTLSHost, http.StatusUnauthorized},
 		{"/internal/auth/tailscale/callback", crewTLSHost, http.StatusForbidden},
 		{"/readyz", crewTLSHost, http.StatusServiceUnavailable},
 		{"/healthz", crewTLSHost, http.StatusOK},
