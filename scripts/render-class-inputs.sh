@@ -4,19 +4,28 @@ shopt -s inherit_errexit
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly root
-# shellcheck source=scripts/lib/netbox.sh
-source "$root/scripts/lib/netbox.sh"
 readonly fleet_dir="$root/clusters/folly/fleet"
 readonly nodes_file="$root/clusters/folly/inventory/nodes.yaml"
 
-nb_init
-devices="$(nb_list "dcim/devices/?site=folly&role=kubernetes-node")"
+offline=false
+if [[ "${1:-}" == "--offline" ]]; then
+  offline=true
+fi
+
 declared="$(yq -o json '.nodes | keys' "$nodes_file")"
-statuses="$(jq -c 'map({key: .name, value: .status.value}) | from_entries' <<<"$devices")"
-missing="$(jq -rn --argjson s "$statuses" --argjson d "$declared" '$d - ($s | keys) | join(", ")')"
-if [[ -n "$missing" ]]; then
-  echo "no NetBox device for $missing in ${nodes_file#"$root"/}; apply terraform/netbox/folly first" >&2
-  exit 1
+if [[ "$offline" == true ]]; then
+  statuses="$(jq -c 'map({key: ., value: "active"}) | from_entries' <<<"$declared")"
+else
+  # shellcheck source=scripts/lib/netbox.sh
+  source "$root/scripts/lib/netbox.sh"
+  nb_init
+  devices="$(nb_list "dcim/devices/?site=folly&role=kubernetes-node")"
+  statuses="$(jq -c 'map({key: .name, value: .status.value}) | from_entries' <<<"$devices")"
+  missing="$(jq -rn --argjson s "$statuses" --argjson d "$declared" '$d - ($s | keys) | join(", ")')"
+  if [[ -n "$missing" ]]; then
+    echo "no NetBox device for $missing in ${nodes_file#"$root"/}; apply terraform/netbox/folly first" >&2
+    exit 1
+  fi
 fi
 
 work="$(mktemp -d)"

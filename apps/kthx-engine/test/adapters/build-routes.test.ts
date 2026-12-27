@@ -187,25 +187,29 @@ async function workflowDecryptScript(): Promise<string> {
     ),
   ).text();
   const workflow = Bun.YAML.parse(text) as {
-    jobs: { build: { steps: { name?: string; run?: string }[] } };
+    jobs: { build: { steps: { id?: string; name?: string; run?: string }[] } };
   };
   const step = workflow.jobs.build.steps.find(
-    (candidate) => candidate.name === 'Log in with sealed credentials',
+    (candidate) => candidate.id === 'sealkey',
   );
-  const heredocStart = step?.run?.indexOf("<<'SPINDRIFT_SEAL_SCRIPT'\n");
+  const startMarker = "<<'KTHX_UNSEAL_HELPER'\n";
+  const endMarker = '\nKTHX_UNSEAL_HELPER';
+  const heredocStart = step?.run?.indexOf(startMarker);
   const scriptStart =
     heredocStart === undefined || heredocStart === -1
       ? -1
-      : heredocStart + "<<'SPINDRIFT_SEAL_SCRIPT'\n".length;
-  const marker = "const auth = JSON.parse(plaintext.toString('utf8'));";
+      : heredocStart + startMarker.length;
   const cut =
-    scriptStart === -1 ? -1 : (step?.run?.indexOf(marker, scriptStart) ?? -1);
+    scriptStart === -1
+      ? -1
+      : (step?.run?.indexOf(endMarker, scriptStart) ?? -1);
   if (step?.run === undefined || scriptStart === -1 || cut === -1) {
     throw new Error(
-      'could not find the sealed-credential decrypt algorithm in kthx-engine-build.yml',
+      'could not find the sealed-credential decrypt helper in kthx-engine-build.yml',
     );
   }
-  return `${step.run.slice(scriptStart, cut + marker.length)}\nconsole.log(JSON.stringify(auth));\n`;
+  const helper = step.run.slice(scriptStart, cut);
+  return `const module = { exports: null };\n${helper}\nconsole.log(JSON.stringify(module.exports(process.env.SEALED, process.env.SEAL_KEY_FILE)));\n`;
 }
 
 describe('the hosted build route', () => {

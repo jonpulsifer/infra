@@ -21,6 +21,8 @@ permissions:
 jobs:
   build:
     uses: ./.github/workflows/kthx-engine-build.yml
-    secrets: inherit
+    secrets:
+      KTHX_ENGINE_BUILD_SEAL_KEY: ${{ secrets.KTHX_ENGINE_BUILD_SEAL_KEY }}
+      SPINDRIFT_BUILD_SEAL_KEY: ${{ secrets.SPINDRIFT_BUILD_SEAL_KEY }}
     with:
       spec: ${{ inputs.spec }}

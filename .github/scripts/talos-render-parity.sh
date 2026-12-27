@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-root=${1:-clusters/folly/talos}
-site=$(basename "$(dirname "$root")")
-work=$(mktemp -d)
-override="$root/zz_render_parity_override.tf"
-trap 'rm -rf "$work"; rm -f "$override"' EXIT
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+root_rel="${1:-clusters/folly/talos}"
+site="$(basename "$(dirname "$root_rel")")"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
 
-cp_class=$(jq -r '[to_entries[] | select(.value.machine_type == "controlplane") | .key] | first // empty' "clusters/$site/fleet/class-inputs.json")
+class_inputs="$repo_root/clusters/$site/fleet/class-inputs.json"
+cp_class=$(jq -r '[to_entries[] | select(.value.machine_type == "controlplane") | .key] | first // empty' "$class_inputs")
 if [[ -z "$cp_class" ]]; then
   echo "clusters/$site/fleet/class-inputs.json has no control-plane class" >&2
   exit 1
 fi
+
+tf="$work/$root_rel"
+mkdir -p "$tf" "$work/plugin-cache"
+cp "$repo_root/$root_rel"/*.tf "$repo_root/$root_rel/.terraform.lock.hcl" "$tf/"
+ln -s "$repo_root/terraform" "$work/terraform"
+ln -s "$repo_root/clusters/$site/config" "$work/clusters/$site/config"
+ln -s "$repo_root/clusters/$site/inventory" "$work/clusters/$site/inventory"
+ln -s "$repo_root/clusters/$site/fleet" "$work/clusters/$site/fleet"
+ln -s "$repo_root/clusters/base" "$work/clusters/base"
+
+override="$tf/zz_render_parity_override.tf"
 joining() {
   cat >"$override" <<EOF
 terraform {
@@ -26,11 +38,12 @@ locals {
 EOF
 }
 joining planned
+export TF_PLUGIN_CACHE_DIR="$work/plugin-cache"
 export TF_DATA_DIR="$work/root-data" TF_IN_AUTOMATION=1
-tofu -chdir="$root" init -input=false -lockfile=readonly >/dev/null
+tofu -chdir="$tf" init -input=false -lockfile=readonly >/dev/null
 
 console() {
-  printf '%s\n' "$1" | tofu -chdir="$root" console
+  printf '%s\n' "$1" | tofu -chdir="$tf" console
 }
 
 decode() {
@@ -42,14 +55,13 @@ if [[ $(console 'contains(keys(local.nodes), "joining-cp")') != false ]]; then
   exit 1
 fi
 
-class_inputs="clusters/$site/fleet/class-inputs.json"
 console 'base64encode(jsonencode(local.class_inputs))' | decode | jq -S . >"$work/class-inputs.json"
 if ! cmp -s "$work/class-inputs.json" "$class_inputs"; then
-  echo "STALE $class_inputs: run mise run render-class-inputs and commit" >&2
+  echo "STALE clusters/$site/fleet/class-inputs.json: run mise run render-class-inputs and commit" >&2
   diff -u "$class_inputs" "$work/class-inputs.json" | head -n 40 >&2 || true
   exit 1
 fi
-echo "ok $class_inputs is current"
+echo "ok clusters/$site/fleet/class-inputs.json is current"
 
 joining active
 if [[ $(console 'local.nodes["joining-cp"].role == "controlplane" && local.machines["joining-cp"].address != module.topology.data.API_SERVER_IP') != true ]]; then
@@ -71,7 +83,7 @@ for node in $nodes; do
   mv "$work/next.json" "$inputs"
 done
 if [[ $(jq 'length' "$inputs") -eq 0 ]]; then
-  echo "no node of $root has known inputs" >&2
+  echo "no node of $root_rel has known inputs" >&2
   exit 1
 fi
 if ! jq -e 'has("joining-cp")' "$inputs" >/dev/null; then
@@ -82,7 +94,7 @@ fi
 console 'base64encode(jsonencode({ for n, m in local.machines : n => { class = m.class, disk = m.disk, tpm = m.tpm, address = m.address } }))' \
   | decode | jq --slurpfile all "$inputs" 'with_entries(select(.key as $k | $all[0] | has($k)))' >"$work/nodes.json"
 if [[ $(jq '[.[] | select(.class == null)] | length' "$work/nodes.json") -ne 0 ]]; then
-  echo "a node of $root has no class in clusters/$site/inventory/nodes.yaml" >&2
+  echo "a node of $root_rel has no class in clusters/$site/inventory/nodes.yaml" >&2
   exit 1
 fi
 
@@ -90,7 +102,7 @@ talosctl gen secrets -o "$work/secrets.yaml" >/dev/null
 
 render="$work/render"
 mkdir -p "$render"
-cp "$root/.terraform.lock.hcl" "$render/"
+cp "$repo_root/$root_rel/.terraform.lock.hcl" "$render/"
 cat >"$render/main.tf" <<'EOF'
 terraform {
   required_providers {
@@ -207,6 +219,6 @@ done
 
 FLEET_PARITY_INPUTS="$inputs" FLEET_PARITY_NODES="$work/nodes.json" \
   FLEET_CLASS_INPUTS="$work/class-inputs-joining.json" FLEET_PARITY_BUNDLE="$work/secrets.yaml" \
-  go test -C apps/fleetd -count=1 -run 'TestRenderParity|TestTalosctlRender' -v ./fleet/ || failed=1
+  go test -C "$repo_root/apps/fleetd" -count=1 -run 'TestRenderParity|TestTalosctlRender' -v ./fleet/ || failed=1
 
 exit "$failed"
