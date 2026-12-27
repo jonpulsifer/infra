@@ -304,19 +304,52 @@ test('profile selection uses exact runtime tools and configured grants for shipp
     kube: 'reader',
   } as const;
   const profile = {
-    skills: ['fleet-reliability', 'onboard-repo', 'weather'],
+    skills: [
+      'fleet-reliability',
+      'onboard-repo',
+      'publish-on-kthx',
+      'unifi-network',
+      'switchboard',
+    ],
     grants,
   };
   const names = (tools: string[]) =>
     selectSkillsForProfile(skills, profile, tools).map(({ name }) => name);
-  expect(names(['bash', 'weather_*', 'grant:github'])).toEqual([
+  const sites = ['site_create', 'site_write_files'];
+  expect(
+    names([
+      'bash',
+      'site_*',
+      'grant:github',
+      'grant:vault',
+      'grant:switchboard',
+    ]),
+  ).toEqual(['fleet-reliability']);
+  expect(names(['bash', ...sites])).toEqual([
     'fleet-reliability',
+    'publish-on-kthx',
   ]);
-  expect(names(['bash', 'weather_forecast'])).toEqual([
-    'fleet-reliability',
-    'weather',
+  expect(names(sites)).toEqual(['publish-on-kthx']);
+  expect(names(['site_create'])).toEqual([]);
+  const selected = selectSkillsForProfile(
+    skills,
+    {
+      ...profile,
+      grants: { ...grants, kube: null, vault: true, switchboard: true },
+    },
+    ['bash'],
+  );
+  expect(selected.map(({ name }) => name)).toEqual([
+    'switchboard',
+    'unifi-network',
   ]);
-  expect(names(['weather_forecast'])).toEqual(['weather']);
+  expect(selected[0]?.resources).toEqual(['request.sh']);
+  expect(selected[1]?.resources).toEqual([
+    'check-vault.sh',
+    'net-health.sh',
+    'site/index.html',
+    'unifi.sh',
+  ]);
   expect(
     selectSkillsForProfile(
       skills,

@@ -1,6 +1,5 @@
 # See https://toolkit.fluxcd.io/components/source/gitrepositories/#excluding-files
 .agents/
-.claude/
 .github/
 .gitignore
 .sops.yaml

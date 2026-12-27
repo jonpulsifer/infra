@@ -44,6 +44,8 @@ SOPS encrypts the secrets in the `*.sops.yaml` files under `clusters/` and `nix/
    sops <file>
    ```
 
+For a scripted edit, pipe the JSON value into `sops set --value-stdin <file> <path>`. Use only the [task identity](../platform/secrets.md#task-credentials). In `clusters/`, only `data` and `stringData` values are encrypted. Make sure the edited value starts with `ENC[` before staging.
+
 ## Add a SOPS file
 
 > [!WARNING]
