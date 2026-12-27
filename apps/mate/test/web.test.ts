@@ -551,6 +551,7 @@ describe('the trust rule', () => {
     const first = await start();
     for (const path of [
       '/api/instructions',
+      '/api/memories',
       '/api/chat-identity',
       '/api/admin/new-user-template',
     ]) {

@@ -71,6 +71,7 @@ import { AccessChangeSchema } from './people-access.ts';
 import { PersonalGithubChange } from './personal-github.ts';
 import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
+import { privateMemoryRoute } from './private-memory.ts';
 import {
   type Configured,
   effectiveGrants,
@@ -858,6 +859,14 @@ export class WebApi {
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
       }
+      if (pathname === '/api/memories')
+        return await privateMemoryRoute(
+          request,
+          who.id,
+          this.deps.scopedMemory,
+          viewId !== null,
+          this.stopped,
+        );
       if (pathname === SCOPED_MEMORY_PATH) {
         return await scopedMemoryRoute(request, {
           personId: who.id,
@@ -3078,6 +3087,13 @@ export class WebApi {
       (row.visibility ?? 'private') === 'private' &&
       !row.automationId;
     await this.deps.threads.onMessage({
+      ...(request &&
+      !request.headers.has('x-mate-member-view') &&
+      row.person === person.id &&
+      !row.automationId &&
+      !row.automationOrigin
+        ? { directPersonal: true as const }
+        : {}),
       ...(crewOwner ? { crewOwner: true as const } : {}),
       authorize: this.authorizeReply(person, row),
       ...(rex ? { rex } : {}),

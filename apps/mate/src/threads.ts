@@ -120,11 +120,13 @@ export type ThreadState =
 
 export interface ThreadInput extends Inbound {
   readonly crewOwner?: true;
+  readonly directPersonal?: true;
   readonly authorize?: (row: ThreadRow) => Promise<boolean>;
 }
 
 interface Prompt {
   readonly crewOwner?: true;
+  readonly directPersonal?: true;
   readonly authorize?: ThreadInput['authorize'];
   durable?: boolean;
   recovered?: QueuedPrompt;
@@ -622,6 +624,7 @@ export class Threads {
     const prompt: Prompt = {
       human: true,
       authorize: message.authorize,
+      ...(message.directPersonal ? { directPersonal: true } : {}),
       ...(message.crewOwner ? { crewOwner: true } : {}),
       text: tag ? tag.text : stripped,
       raw: message.content,
@@ -661,8 +664,9 @@ export class Threads {
     }
     const known = typeof recalled === 'string' ? undefined : recalled;
     if (
-      known ||
-      (message.mentionsMe && channel.allowedChannelIds.has(message.chat))
+      (channel.name !== 'web' || message.directPersonal) &&
+      (known ||
+        (message.mentionsMe && channel.allowedChannelIds.has(message.chat)))
     ) {
       const line = await this.deps.instructions?.command(
         channel.name,
@@ -1169,6 +1173,7 @@ export class Threads {
           !next.text.trim() ||
           next.authorId !== active.authorId ||
           next.crewOwner !== active.crewOwner ||
+          next.directPersonal !== active.directPersonal ||
           (next.model && next.model !== active.model) ||
           (next.effort && next.effort !== active.effort) ||
           (next.asked && next.asked !== thread.profile.id) ||
@@ -1782,6 +1787,7 @@ export class Threads {
         ...(prompt.human && profile.mode === 'interactive' && person?.name
           ? { requester: person.name }
           : {}),
+        ...(prompt.directPersonal ? { directPersonal: true } : {}),
         ...(prompt.crewOwner ? { crewOwner: true } : {}),
         ...(prompt.rex ? { rex: prompt.rex } : {}),
         asker: prompt.authorId,

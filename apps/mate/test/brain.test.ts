@@ -1680,6 +1680,78 @@ describe('profiles', () => {
     );
   });
 
+  function promptSource() {
+    return loadPromptSource({
+      root: fileURLToPath(new URL('../../../', import.meta.url)),
+      workspace: root,
+      checkoutRef: 'main',
+      configured: {
+        github: false,
+        vault: false,
+        kube: { admin: false, reader: false },
+      },
+      log: silentLog,
+    });
+  }
+  test('only direct personal web turns can read private memory and live sharing revokes it', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const operator = profiles.get('operator')!;
+    const profile = {
+      ...operator.profile,
+      id: 'personal',
+      personalChat: true as const,
+    };
+    profiles.set('personal', {
+      ...operator,
+      profile,
+      prompts: (await promptSource()).forProfile(profile),
+    });
+    const members = new MemoryMemberStore();
+    const reads: string[] = [];
+    const built = build(model, {
+      profiles,
+      members,
+      activePerson: (_, id) => id,
+      resolvePerson: () => ({ id: 'u1', name: 'Jo', profile: 'personal' }),
+      scopedMemory: {
+        read: async (key) => {
+          reads.push(`${key.scope}:${key.id}`);
+          return 'Rosemary garden';
+        },
+      },
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'personal', 'u1');
+    const { session, row } = await opened(built, ref, 'personal');
+    const seenTurns = seen(model);
+    const run = (direct: boolean) =>
+      built.brain.prompt(session, 'Hello', new Recorder(), {
+        ...ASKER,
+        ...(direct ? { directPersonal: true as const } : {}),
+      });
+    await run(false);
+    expect(reads).toHaveLength(0);
+    await run(true);
+    expect(reads).toEqual(['user:u1']);
+    await members.upsert({
+      threadKey: row.key,
+      personId: 'guest',
+      role: 'viewer',
+      addedBy: 'u1',
+    });
+    await run(true);
+    expect(reads).toHaveLength(1);
+    await members.remove(row.key, 'guest');
+    await built.store.patch(row.key, { visibility: 'household' });
+    await run(true);
+    expect(reads).toHaveLength(1);
+    expect(
+      seenTurns.map((turn) => !!turn.systemPrompt?.includes('Rosemary garden')),
+    ).toEqual([false, true, false, false]);
+    await built.brain.forget(ref);
+  });
+
   test('Crew provisioning requires a direct owner turn and rechecks membership and the operator tool grant', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
@@ -2272,17 +2344,7 @@ describe('profiles', () => {
   test('requester follows the active human turn, not the stored thread owner', async () => {
     const model = faux();
     const asked = seen(model);
-    const source = await loadPromptSource({
-      root: fileURLToPath(new URL('../../../', import.meta.url)),
-      workspace: root,
-      checkoutRef: 'main',
-      configured: {
-        github: false,
-        vault: false,
-        kube: { admin: false, reader: false },
-      },
-      log: silentLog,
-    });
+    const source = await promptSource();
     const built = build(model, {
       profiles: new Map([
         brainProfile(model.setup, OPERATOR, 60_000, {
