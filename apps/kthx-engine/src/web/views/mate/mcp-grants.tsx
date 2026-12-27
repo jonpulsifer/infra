@@ -194,7 +194,7 @@ function Group({
       )}
       {sources.some((s) => s.connected !== undefined) && (
         <p className="text-xs text-muted-foreground">
-          The owner must enable these tools in Connections &amp; channels first.
+          The owner must enable these tools in Voice &amp; channels first.
         </p>
       )}
       {sources.map(

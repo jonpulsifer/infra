@@ -1,11 +1,5 @@
 import { resolveSprite } from '@repo/agent-sprites/recipe';
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { Principal } from '../../../commands/types.ts';
 import { Octopus } from '../../components/identity.tsx';
@@ -24,7 +18,8 @@ import {
 import { ErrorState } from '../../ui/error-state.tsx';
 import { Logo } from '../../ui/logo.tsx';
 import { parseGfm } from '../../ui/parse-gfm.ts';
-import { ApertureBudget } from './aperture-budget.tsx';
+import { MemberPicker } from '../auth/impersonation.tsx';
+import { useSettingsDraft } from '../settings/drafts.tsx';
 import { Connectors } from './connectors.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
 import {
@@ -35,7 +30,11 @@ import {
 } from './lib/admin.ts';
 import { ApiError, api } from './lib/api.ts';
 import { formatBytes } from './lib/format-bytes.ts';
-import { publishMateMe, useSessionSnapshot } from './lib/sessions-store.ts';
+import {
+  patchPersonalAgent,
+  publishMateMe,
+  useSessionSnapshot,
+} from './lib/sessions-store.ts';
 import { defaultSpaces } from './lib/spaces.ts';
 import type {
   AdminOverview,
@@ -44,14 +43,11 @@ import type {
   GuardrailsChange,
   GuardrailsState,
   Me,
-  PrincipalLimitEntry,
-  PrincipalLimitOverride,
-  ProfileLimitEntry,
-  ProfileLimitOverride,
   Quantiles,
   SandboxShape,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
+import { PeopleAccess } from './people-access.tsx';
 import { PersonalGithub } from './personal-github.tsx';
 import { ProviderHealth } from './provider-health.tsx';
 import { RexHostsTab } from './rex-hosts.tsx';
@@ -151,8 +147,21 @@ export function MateSettingsPanel({
       : isSettingsOwner(principal);
   const adminAllowed = me?.person.admin === true;
   const policyAllowed = adminAllowed && me?.person.superAdmin === true;
-  const privileged = metadata?.group === 'Chat administration';
-  const needsOverview = adminAllowed && privileged;
+  const accessAllowed =
+    adminAllowed && me?.person.owner === true && !memberView;
+  const privileged =
+    metadata?.group === 'Crew administration' ||
+    metadata?.group === 'Infrastructure';
+  const needsOverview =
+    adminAllowed && privileged && page !== 'people' && page !== 'policies';
+  const [assistantDirty, setAssistantDirty] = useState(false);
+  const [memoryDirty, setMemoryDirty] = useState(false);
+  const [sharedDirty, setSharedDirty] = useState(false);
+  const [peopleDirty, setPeopleDirty] = useState(false);
+  useSettingsDraft('mate', assistantDirty);
+  useSettingsDraft('memory', memoryDirty);
+  useSettingsDraft('knowledge', sharedDirty);
+  useSettingsDraft('people', peopleDirty);
 
   const loadOverview = useCallback(async () => {
     if (!adminAllowed) return;
@@ -175,7 +184,7 @@ export function MateSettingsPanel({
 
   const pollLogin =
     needsOverview &&
-    page === 'channels' &&
+    page === 'models' &&
     !!overview?.providers.codex.pendingLogin;
   useEffect(() => {
     if (!pollLogin) return;
@@ -210,7 +219,7 @@ export function MateSettingsPanel({
     [loadMe],
   );
 
-  if (!metadata || metadata.group === 'Platform administration') {
+  if (!metadata || metadata.group === 'kthx platform') {
     return (
       <ErrorState
         title="Settings page not found"
@@ -219,7 +228,12 @@ export function MateSettingsPanel({
     );
   }
   const { label: title, description } = metadata;
-  const denied = privileged && me !== null && !adminAllowed;
+  const denied =
+    privileged &&
+    me !== null &&
+    (!adminAllowed ||
+      (page === 'people' && !accessAllowed) ||
+      (page === 'policies' && !policyAllowed));
 
   return (
     <section className="space-y-6">
@@ -245,7 +259,7 @@ export function MateSettingsPanel({
           me={me}
           principal={principal}
           owner={owner}
-          canManageLimits={adminAllowed}
+          canManagePeople={accessAllowed}
           onNavigate={onNavigate}
         />
       )}
@@ -273,39 +287,56 @@ export function MateSettingsPanel({
       ) : (
         <div key={me.person.id} className="space-y-4">
           <VisitedPage active={page === 'mate'}>
+            {memberView ? (
+              <p>Personal settings are private in member view.</p>
+            ) : (
+              <div className="space-y-4">
+                {me.personalProfile ? (
+                  <IdentityEditor
+                    onDirtyChange={setAssistantDirty}
+                    onSaved={(name) => {
+                      if (me.personalProfile)
+                        patchPersonalAgent(me, {
+                          personalProfile: { ...me.personalProfile, name },
+                        });
+                    }}
+                  />
+                ) : (
+                  <p>
+                    Your account uses a shared agent. Its instructions are
+                    managed in Agents.
+                  </p>
+                )}
+                {!!me.models?.length && <PersonalModel me={me} />}
+                <SettingsLink path="/settings/memory" onNavigate={onNavigate}>
+                  Privacy & memory
+                </SettingsLink>
+              </div>
+            )}
+          </VisitedPage>
+          <VisitedPage active={page === 'appearance'}>
             {!memberView && (
               <PersonalAvatar
                 me={me}
-                onSaved={(next) => {
-                  setMe(next);
-                  publishMateMe(next);
-                }}
-              />
-            )}
-            {!memberView && me.personalProfile && (
-              <IdentityEditor
-                onSaved={(name) => {
-                  if (!me.personalProfile) return;
-                  const next = {
-                    ...me,
-                    personalProfile: { ...me.personalProfile, name },
-                  };
-                  setMe(next);
-                  publishMateMe(next);
-                }}
+                onSaved={(next) =>
+                  patchPersonalAgent(me, { defaultSprite: next.defaultSprite })
+                }
               />
             )}
           </VisitedPage>
           <VisitedPage active={page === 'memory'}>
-            <ScopedMemory
-              key={String(policyAllowed)}
-              profiles={me.profiles.filter((id) => !me.teamTargets?.[id])}
-              canManageTeams={me.canManageAgents === true}
-              canManageShared={adminAllowed}
-              superAdmin={policyAllowed}
-            />
+            {memberView ? (
+              <p>Private memory is unavailable in member view.</p>
+            ) : (
+              <ScopedMemory superAdmin={false} onDirtyChange={setMemoryDirty} />
+            )}
           </VisitedPage>
-
+          {accessAllowed && (
+            <VisitedPage active={page === 'people'}>
+              <PeopleAccess onSaved={loadMe} onDirtyChange={setPeopleDirty} />
+              {owner && principal?.installationOwner && <MemberPicker />}
+            </VisitedPage>
+          )}
           {adminAllowed && (
             <>
               {needsOverview && adminError && (
@@ -328,37 +359,83 @@ export function MateSettingsPanel({
                       message="Authorization failed or expired. Try connecting again."
                     />
                   )}
-                  <Connectors />
+                  <SettingsLink
+                    path="/agents?agent=:voice"
+                    onNavigate={onNavigate}
+                  >
+                    Edit voice settings
+                  </SettingsLink>
                   {overview && (
-                    <>
-                      <ConnectionsTab
-                        canManageAgents={me.canManageAgents === true}
-                        canManagePersonalGithub={
-                          me.canManagePersonalGithub === true
-                        }
-                        overview={overview}
-                        onCodexChange={updateCodex}
-                        onRefresh={loadOverview}
-                      />
-                      <ChannelsTab
-                        overview={overview}
-                        onRefresh={loadOverview}
-                      />
-                    </>
+                    <ChannelsTab overview={overview} onRefresh={loadOverview} />
                   )}
+                  <Connectors />
+                  {overview &&
+                    me.canManageAgents &&
+                    overview.system.githubConfigured && (
+                      <a
+                        href="/agents"
+                        className="flex items-center gap-3 rounded-lg border bg-card p-4 hover:bg-muted"
+                      >
+                        <Logo name="github" />
+                        <div>
+                          <div className="text-sm font-medium">GitHub App</div>
+                          <p className="text-xs text-muted-foreground">
+                            Choose repositories and permissions per agent
+                          </p>
+                        </div>
+                      </a>
+                    )}
+                  {me.canManagePersonalGithub && <PersonalGithub />}
                 </div>
               </VisitedPage>
-              <VisitedPage active={page === 'controls'}>
-                <div className="space-y-4">
-                  {overview && (
+              <VisitedPage active={page === 'models'}>
+                {overview && (
+                  <div className="space-y-4">
+                    <ConnectionsTab
+                      overview={overview}
+                      onCodexChange={updateCodex}
+                      onRefresh={loadOverview}
+                    />
                     <ControlsTab
                       overview={overview}
                       onOverviewChange={setOverview}
                     />
+                  </div>
+                )}
+              </VisitedPage>
+              <VisitedPage active={page === 'knowledge'}>
+                <div className="space-y-4">
+                  {overview && (
+                    <ControlsTab
+                      shared
+                      overview={overview}
+                      onOverviewChange={setOverview}
+                    />
                   )}
-                  {policyAllowed && <GuardrailsEditor />}
+                  <ScopedMemory
+                    key={String(policyAllowed)}
+                    sharedOnly
+                    onDirtyChange={setSharedDirty}
+                    profiles={me.profiles.filter((id) => !me.teamTargets?.[id])}
+                    canManageTeams={me.canManageAgents === true}
+                    canManageShared
+                    superAdmin={policyAllowed}
+                  />
                 </div>
               </VisitedPage>
+              {policyAllowed && (
+                <VisitedPage active={page === 'policies'}>
+                  <div className="space-y-4">
+                    <SettingsLink
+                      path="/agents?agent=:default"
+                      onNavigate={onNavigate}
+                    >
+                      New assistant template
+                    </SettingsLink>
+                    <GuardrailsEditor />
+                  </div>
+                </VisitedPage>
+              )}
               <VisitedPage active={page === 'workers'}>
                 <div className="space-y-6">
                   {overview && (
@@ -399,16 +476,6 @@ export function MateSettingsPanel({
                       }}
                     />
                   </VisitedPage>
-                  <VisitedPage active={page === 'limits'}>
-                    <LimitsTab
-                      owner={me.person.owner === true}
-                      overview={overview}
-                      onOverviewChange={(next) => {
-                        setOverview(next);
-                        void loadMe();
-                      }}
-                    />
-                  </VisitedPage>
                 </>
               )}
             </>
@@ -416,6 +483,49 @@ export function MateSettingsPanel({
         </div>
       )}
     </section>
+  );
+}
+
+function PersonalModel({ me }: { me: Me }) {
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState('');
+  const fallback =
+    me.profileModels?.[me.personalProfile?.id ?? me.person.profile] ??
+    me.models?.[0];
+  const effective = me.defaultModel ?? fallback;
+  return (
+    <Card>
+      <CardContent className="space-y-2">
+        <ModelSelect
+          label="Default chat model"
+          autoLabel="Use agent default"
+          disabled={saving}
+          model={{
+            selected: me.defaultModel ?? null,
+            choices: me.models ?? [],
+            effective: effective ? [effective] : [],
+          }}
+          onChange={async (model) => {
+            setSaving(true);
+            setStatus('Saving…');
+            try {
+              patchPersonalAgent(me, await api.setDefaultModel(model));
+              setStatus('Default model saved.');
+            } catch {
+              setStatus('The default model was not saved. Try again.');
+            } finally {
+              setSaving(false);
+            }
+          }}
+        />
+        <p className="text-xs text-muted-foreground">
+          Applies to new chats. You can override it for one conversation.
+        </p>
+        <p role="status" className="text-sm">
+          {status}
+        </p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -473,13 +583,13 @@ function AccountDetails({
   me,
   principal,
   owner,
-  canManageLimits,
+  canManagePeople,
   onNavigate,
 }: {
   readonly me: Me | null;
   readonly principal: Principal | undefined;
   readonly owner: boolean;
-  readonly canManageLimits: boolean;
+  readonly canManagePeople: boolean;
   readonly onNavigate: (path: string) => void;
 }) {
   const signIn = principal?.personId
@@ -539,25 +649,7 @@ function AccountDetails({
                   <dt className="font-mono text-xs uppercase text-muted-foreground">
                     Turns today (UTC)
                   </dt>
-                  <dd className="mt-0.5 font-mono text-sm">
-                    {me.unlimited || me.dailyTurns === null
-                      ? `${me.turnsToday} · Unlimited`
-                      : me.dailyTurns !== undefined
-                        ? `${me.turnsToday} / ${me.dailyTurns}`
-                        : `${me.turnsToday}`}
-                  </dd>
-                </div>
-              )}
-              {me.turnsPerThread !== undefined && (
-                <div>
-                  <dt className="font-mono text-xs uppercase text-muted-foreground">
-                    Turns per thread
-                  </dt>
-                  <dd className="mt-0.5 font-mono text-sm">
-                    {me.unlimited || me.turnsPerThread === null
-                      ? 'Unlimited'
-                      : me.turnsPerThread}
-                  </dd>
+                  <dd className="mt-0.5 font-mono text-sm">{me.turnsToday}</dd>
                 </div>
               )}
               <div>
@@ -576,13 +668,16 @@ function AccountDetails({
           className="flex flex-wrap gap-2 max-sm:flex-col max-sm:gap-0 max-sm:divide-y max-sm:overflow-hidden max-sm:rounded-lg max-sm:border"
         >
           <SettingsLink path="/settings/mate" onNavigate={onNavigate}>
-            Personal Chat
+            My assistant
+          </SettingsLink>
+          <SettingsLink path="/settings/appearance" onNavigate={onNavigate}>
+            Appearance
           </SettingsLink>
           <SettingsLink path="/settings/memory" onNavigate={onNavigate}>
-            Memory
+            Privacy & memory
           </SettingsLink>
-          {canManageLimits && (
-            <SettingsLink path="/settings/limits" onNavigate={onNavigate}>
+          {canManagePeople && (
+            <SettingsLink path="/settings/people" onNavigate={onNavigate}>
               People & Access
             </SettingsLink>
           )}
@@ -629,918 +724,12 @@ function SettingsLink({
   );
 }
 
-type PrincipalDraft = {
-  unlimited: boolean;
-  dailyTurns: string;
-  turnsPerThread: string | null;
-  agents: string[];
-  superAdmin: boolean;
-};
-
-type ProfileDraft = {
-  turnsPerThread: string;
-  turnsPerDay: string;
-};
-
-const LIMIT_MAX = 100_000;
-
-function parseLimitField(
-  raw: string,
-  min: number,
-  label: string,
-): { ok: true; value: number | null } | { ok: false; error: string } {
-  const trimmed = raw.trim();
-  if (trimmed === '') return { ok: true, value: null };
-  if (!/^\d+$/.test(trimmed)) {
-    return { ok: false, error: `${label} must be a whole number or blank.` };
-  }
-  const value = Number(trimmed);
-  if (!Number.isSafeInteger(value) || value < min || value > LIMIT_MAX) {
-    return {
-      ok: false,
-      error: `${label} must be between ${min} and ${LIMIT_MAX.toLocaleString()}.`,
-    };
-  }
-  return { ok: true, value };
-}
-
-function initialPrincipalDraft(entry: PrincipalLimitEntry): PrincipalDraft {
-  return {
-    unlimited: entry.superAdmin || entry.unlimited,
-    dailyTurns:
-      entry.override?.dailyTurns === null
-        ? ''
-        : String(entry.override?.dailyTurns ?? entry.defaultDailyTurns),
-    turnsPerThread:
-      entry.override?.turnsPerThread === null
-        ? null
-        : String(entry.override?.turnsPerThread ?? ''),
-    agents: entry.agentGrants ?? [],
-    superAdmin: entry.superAdmin,
-  };
-}
-
-function defaultPrincipalDraft(
-  entry: PrincipalLimitEntry,
-  owner: boolean,
-): PrincipalDraft {
-  const saved = initialPrincipalDraft(entry);
-  return {
-    ...(entry.superAdmin
-      ? saved
-      : {
-          unlimited: false,
-          dailyTurns: String(entry.defaultDailyTurns),
-          turnsPerThread: '',
-        }),
-    agents: owner ? [] : saved.agents,
-    superAdmin: saved.superAdmin,
-  };
-}
-
-function principalLimitsChanged(
-  draft: PrincipalDraft,
-  saved: PrincipalDraft,
-): boolean {
-  return (
-    draft.unlimited !== saved.unlimited ||
-    draft.dailyTurns.trim() !== saved.dailyTurns ||
-    (draft.turnsPerThread?.trim() ?? null) !== saved.turnsPerThread
-  );
-}
-
-function buildPrincipalMap(
-  entries: readonly PrincipalLimitEntry[],
-  drafts: Record<string, PrincipalDraft>,
-):
-  | { ok: true; value: Record<string, PrincipalLimitOverride> }
-  | { ok: false; error: string } {
-  const result: Record<string, PrincipalLimitOverride> = {};
-  for (const entry of entries) {
-    const saved = initialPrincipalDraft(entry);
-    const draft = drafts[entry.id] ?? saved;
-    const override: PrincipalLimitOverride = { ...entry.override };
-    if (draft.superAdmin !== entry.superAdmin)
-      override.superAdmin = draft.superAdmin;
-    if (!entry.superAdmin) {
-      if (draft.unlimited !== saved.unlimited) {
-        if (draft.unlimited) override.unlimited = true;
-        else delete override.unlimited;
-      }
-      if (draft.dailyTurns.trim() !== saved.dailyTurns) {
-        const daily = parseLimitField(
-          draft.dailyTurns,
-          0,
-          `${entry.name} daily turns`,
-        );
-        if (!daily.ok) return daily;
-        if (daily.value === null || daily.value === entry.defaultDailyTurns)
-          delete override.dailyTurns;
-        else override.dailyTurns = daily.value;
-      }
-      if (
-        draft.turnsPerThread !== null &&
-        draft.turnsPerThread.trim() !== saved.turnsPerThread
-      ) {
-        const thread = parseLimitField(
-          draft.turnsPerThread,
-          1,
-          `${entry.name} turns per thread`,
-        );
-        if (!thread.ok) return thread;
-        if (thread.value === null) delete override.turnsPerThread;
-        else override.turnsPerThread = thread.value;
-      }
-    }
-    if (Object.keys(override).length > 0) {
-      result[entry.id] = override;
-    }
-  }
-  return { ok: true, value: result };
-}
-
-function initialProfileDraft(entry: ProfileLimitEntry): ProfileDraft {
-  return {
-    turnsPerThread:
-      entry.turnsPerThread === null ? '' : String(entry.turnsPerThread),
-    turnsPerDay: entry.turnsPerDay === null ? '' : String(entry.turnsPerDay),
-  };
-}
-
-function defaultProfileDraft(entry: ProfileLimitEntry): ProfileDraft {
-  return {
-    turnsPerThread:
-      entry.defaultTurnsPerThread === null
-        ? ''
-        : String(entry.defaultTurnsPerThread),
-    turnsPerDay:
-      entry.defaultTurnsPerDay === null ? '' : String(entry.defaultTurnsPerDay),
-  };
-}
-
-function buildProfileMap(
-  entries: readonly ProfileLimitEntry[],
-  drafts: Record<string, ProfileDraft>,
-):
-  | { ok: true; value: Record<string, ProfileLimitOverride> }
-  | { ok: false; error: string } {
-  const result: Record<string, ProfileLimitOverride> = {};
-  for (const entry of entries) {
-    const saved = initialProfileDraft(entry);
-    const draft = drafts[entry.id] ?? saved;
-    const override: ProfileLimitOverride = { ...entry.override };
-    if (draft.turnsPerThread.trim() !== saved.turnsPerThread) {
-      const thread = parseLimitField(
-        draft.turnsPerThread,
-        1,
-        `${entry.id} turns per thread`,
-      );
-      if (!thread.ok) return thread;
-      if (thread.value === entry.defaultTurnsPerThread)
-        delete override.turnsPerThread;
-      else override.turnsPerThread = thread.value;
-    }
-    if (draft.turnsPerDay.trim() !== saved.turnsPerDay) {
-      const day = parseLimitField(
-        draft.turnsPerDay,
-        0,
-        `${entry.id} turns per day`,
-      );
-      if (!day.ok) return day;
-      if (day.value === entry.defaultTurnsPerDay) delete override.turnsPerDay;
-      else override.turnsPerDay = day.value;
-    }
-    if (Object.keys(override).length > 0) {
-      result[entry.id] = override;
-    }
-  }
-  return { ok: true, value: result };
-}
-
-function isProfileCustomized(
-  entry: ProfileLimitEntry,
-  draft: ProfileDraft,
-): boolean {
-  const base = defaultProfileDraft(entry);
-  return (
-    draft.turnsPerThread.trim() !== base.turnsPerThread ||
-    draft.turnsPerDay.trim() !== base.turnsPerDay
-  );
-}
-
-function LimitsTab({
-  owner,
-  overview,
-  onOverviewChange,
-}: {
-  owner: boolean;
-  readonly overview: AdminOverview;
-  onOverviewChange(next: AdminOverview): void;
-}) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-
-  const savedThreadCap =
-    overview.settings.maxTurnsPerThread === null ||
-    overview.settings.maxTurnsPerThread === undefined
-      ? ''
-      : String(overview.settings.maxTurnsPerThread);
-  const savedDayCap =
-    overview.settings.maxTurnsPerDay === null ||
-    overview.settings.maxTurnsPerDay === undefined
-      ? ''
-      : String(overview.settings.maxTurnsPerDay);
-
-  const [sessionThreadDraft, setSessionThreadDraft] = useState<string | null>(
-    null,
-  );
-  const [sessionDayDraft, setSessionDayDraft] = useState<string | null>(null);
-  const [principalDrafts, setPrincipalDrafts] = useState<Record<
-    string,
-    Partial<PrincipalDraft>
-  > | null>(null);
-  const [profileDrafts, setProfileDrafts] = useState<Record<
-    string,
-    Partial<ProfileDraft>
-  > | null>(null);
-
-  const sessionThreadValue = sessionThreadDraft ?? savedThreadCap;
-  const sessionDayValue = sessionDayDraft ?? savedDayCap;
-  const principals = overview.limits?.principals ?? [];
-  const profiles = overview.limits?.profiles ?? [];
-  const profileName = (entry: ProfileLimitEntry) =>
-    entry.personalChat ? 'Personal chat' : (entry.displayName ?? entry.id);
-
-  const targets = [
-    ...profiles
-      .filter((p) => p.mode === 'interactive' && !p.personalChat)
-      .map((p) => ({ id: p.id, displayName: profileName(p) })),
-    ...(overview.limits?.teams ?? []),
-  ];
-  const activePrincipals = useMemo(
-    () =>
-      Object.fromEntries(
-        principals.map((entry) => {
-          const saved = initialPrincipalDraft(entry);
-          const draft = principalDrafts?.[entry.id];
-          return [entry.id, { ...saved, ...draft }];
-        }),
-      ),
-    [principals, principalDrafts],
-  );
-
-  const activeProfiles = useMemo(
-    () =>
-      Object.fromEntries(
-        profiles.map((entry) => [
-          entry.id,
-          {
-            ...initialProfileDraft(entry),
-            ...profileDrafts?.[entry.id],
-          },
-        ]),
-      ),
-    [profiles, profileDrafts],
-  );
-
-  const sessionDirty =
-    sessionThreadValue.trim() !== savedThreadCap ||
-    sessionDayValue.trim() !== savedDayCap;
-
-  const principalCapsDirty = principals.some((entry) => {
-    const draft = activePrincipals[entry.id];
-    return (
-      draft !== undefined &&
-      (draft.superAdmin !== entry.superAdmin ||
-        (!entry.superAdmin &&
-          principalLimitsChanged(draft, initialPrincipalDraft(entry))))
-    );
-  });
-  const assignmentsChanged =
-    owner &&
-    principals.some(
-      (entry) =>
-        JSON.stringify(activePrincipals[entry.id]?.agents) !==
-        JSON.stringify(entry.agentGrants ?? []),
-    );
-  const principalsDirty = principalCapsDirty || assignmentsChanged;
-
-  const profilesDirty = profiles.some((entry) => {
-    const draft = activeProfiles[entry.id];
-    const saved = initialProfileDraft(entry);
-    return (
-      draft !== undefined &&
-      (draft.turnsPerThread.trim() !== saved.turnsPerThread ||
-        draft.turnsPerDay.trim() !== saved.turnsPerDay)
-    );
-  });
-
-  async function savePatch(
-    patch: EditableAdminSettings,
-    label: string,
-    successMessage: string,
-  ) {
-    setBusy(label);
-    setError('');
-    setMessage('');
-    try {
-      const next = await api.updateAdminSettings(patch);
-      onOverviewChange(next);
-      if (label === 'session') {
-        setSessionThreadDraft(null);
-        setSessionDayDraft(null);
-      } else if (label === 'principals') {
-        setPrincipalDrafts(null);
-      } else if (label === 'profiles') {
-        setProfileDrafts(null);
-      }
-      setMessage(successMessage);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  function submitSessionLimits() {
-    const threadParsed = parseLimitField(
-      sessionThreadValue,
-      1,
-      'Turns per thread',
-    );
-    if (!threadParsed.ok) {
-      setError(threadParsed.error);
-      return;
-    }
-    const dayParsed = parseLimitField(
-      sessionDayValue,
-      0,
-      'Global daily interactive turns',
-    );
-    if (!dayParsed.ok) {
-      setError(dayParsed.error);
-      return;
-    }
-    void savePatch(
-      {
-        maxTurnsPerThread: threadParsed.value,
-        maxTurnsPerDay: dayParsed.value,
-      },
-      'session',
-      'Session limits saved.',
-    );
-  }
-
-  function submitPrincipalLimits() {
-    const built = principalCapsDirty
-      ? buildPrincipalMap(principals, activePrincipals)
-      : null;
-    if (built && !built.ok) {
-      setError(built.error);
-      return;
-    }
-    const agentGrants = Object.fromEntries(
-      principals.map((e) => [e.id, activePrincipals[e.id]?.agents ?? []]),
-    );
-    void savePatch(
-      {
-        ...(built ? { principalLimits: built.value } : {}),
-        ...(assignmentsChanged ? { agentGrants } : {}),
-      },
-      'principals',
-      'People & Access saved.',
-    );
-  }
-
-  function submitProfileLimits() {
-    const built = buildProfileMap(profiles, activeProfiles);
-    if (!built.ok) {
-      setError(built.error);
-      return;
-    }
-    void savePatch(
-      { profileLimits: built.value },
-      'profiles',
-      'Agent limits saved.',
-    );
-  }
-
-  function updatePrincipal(id: string, patch: Partial<PrincipalDraft>) {
-    setPrincipalDrafts((prev) => ({
-      ...prev,
-      [id]: { ...prev?.[id], ...patch },
-    }));
-  }
-
-  function updateProfile(id: string, patch: Partial<ProfileDraft>) {
-    setProfileDrafts((prev) => ({
-      ...prev,
-      [id]: { ...prev?.[id], ...patch },
-    }));
-  }
-
-  return (
-    <div className="space-y-4">
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
-      <ApertureBudget
-        key={JSON.stringify(overview.settings.apertureBudget)}
-        settings={overview.settings}
-        busy={busy !== null}
-        save={(apertureBudget) =>
-          void savePatch(
-            { apertureBudget },
-            'aperture',
-            'Aperture budget saved.',
-          )
-        }
-      />
-      {message && (
-        <p role="status" className="text-sm text-status-live">
-          {message}
-        </p>
-      )}
-
-      <Card>
-        <CardHeader className="flex-col gap-1">
-          <CardTitle>Session defaults</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Default turn limits across threads and interactive sessions. Leave a
-            field blank for unlimited.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="mate-max-turns-per-thread"
-                className="block font-mono text-xs uppercase text-muted-foreground"
-              >
-                Default turns per thread
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="mate-max-turns-per-thread"
-                  aria-label="Default turns per thread"
-                  type="number"
-                  min={1}
-                  max={LIMIT_MAX}
-                  placeholder="Unlimited"
-                  value={sessionThreadValue}
-                  disabled={busy === 'session'}
-                  onChange={(event) =>
-                    setSessionThreadDraft(event.target.value)
-                  }
-                  className="w-full rounded-sm border border-input bg-background px-3 py-1.5 font-mono text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy !== null || sessionThreadValue === ''}
-                  onClick={() => setSessionThreadDraft('')}
-                >
-                  Unlimited
-                </Button>
-              </div>
-              {overview.settings.defaultMaxTurnsPerThread !== undefined && (
-                <p className="font-mono text-xs text-muted-foreground">
-                  Process default: {overview.settings.defaultMaxTurnsPerThread}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="mate-max-turns-per-day"
-                className="block font-mono text-xs uppercase text-muted-foreground"
-              >
-                Global interactive turns (24h rolling)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="mate-max-turns-per-day"
-                  aria-label="Global interactive turns"
-                  type="number"
-                  min={0}
-                  max={LIMIT_MAX}
-                  placeholder="Unlimited"
-                  value={sessionDayValue}
-                  disabled={busy === 'session'}
-                  onChange={(event) => setSessionDayDraft(event.target.value)}
-                  className="w-full rounded-sm border border-input bg-background px-3 py-1.5 font-mono text-sm text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy !== null || sessionDayValue === ''}
-                  onClick={() => setSessionDayDraft('')}
-                >
-                  Unlimited
-                </Button>
-              </div>
-              {overview.settings.defaultMaxTurnsPerDay !== undefined && (
-                <p className="font-mono text-xs text-muted-foreground">
-                  Process default: {overview.settings.defaultMaxTurnsPerDay}
-                </p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={
-                busy !== null || !overview.system.storeUp || !sessionDirty
-              }
-              onClick={submitSessionLimits}
-            >
-              {busy === 'session' ? 'Saving…' : 'Save session limits'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null || !sessionDirty}
-              onClick={() => {
-                setSessionThreadDraft(null);
-                setSessionDayDraft(null);
-              }}
-            >
-              Discard edits
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex-col gap-1">
-          <CardTitle>People & Access</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Per-person allowances across web, Discord, and passkey sessions.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {principals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No household members registered.
-            </p>
-          ) : (
-            <div className="divide-y divide-border">
-              {principals.map((entry) => {
-                const draft =
-                  activePrincipals[entry.id] ?? initialPrincipalDraft(entry);
-                const defaults = defaultPrincipalDraft(entry, owner);
-                const customized =
-                  principalLimitsChanged(draft, defaults) ||
-                  draft.agents.length > 0 ||
-                  draft.superAdmin !== entry.superAdmin;
-                return (
-                  <div
-                    key={entry.id}
-                    className="space-y-3 py-3 first:pt-0 last:pb-0"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium">
-                            {entry.name}
-                          </span>
-                          <span className="font-mono text-xs text-muted-foreground">
-                            @{entry.id}
-                          </span>
-                          <Badge tone={entry.owner ? 'success' : 'idle'}>
-                            {entry.owner
-                              ? 'Owner'
-                              : draft.superAdmin
-                                ? 'Superadmin'
-                                : entry.admin
-                                  ? 'Manager'
-                                  : 'User'}
-                          </Badge>
-                          {draft.unlimited && (
-                            <Badge tone="accent">Unlimited</Badge>
-                          )}
-                        </div>
-                        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                          {entry.logins.join(', ')} ·{' '}
-                          {draft.unlimited || entry.dailyTurns === null
-                            ? `${entry.turnsToday} turns today (unlimited)`
-                            : `${entry.turnsToday} / ${entry.dailyTurns} turns today`}
-                        </p>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={busy !== null || !customized}
-                        onClick={() => updatePrincipal(entry.id, defaults)}
-                      >
-                        Reset
-                      </Button>
-                    </div>
-
-                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                      <fieldset className="col-span-full space-y-2 text-sm">
-                        <legend>Access</legend>
-                        <label>
-                          <input
-                            type="checkbox"
-                            aria-label={`${entry.name}: superadmin`}
-                            checked={draft.superAdmin}
-                            disabled={!owner || entry.owner || busy !== null}
-                            onChange={(e) =>
-                              updatePrincipal(entry.id, {
-                                superAdmin: e.target.checked,
-                              })
-                            }
-                          />{' '}
-                          Superadmin
-                        </label>
-                        <p>
-                          {draft.superAdmin
-                            ? 'All agents, management and settings. No usage limits.'
-                            : 'Personal assistant' +
-                              (entry.admin ? ' and management' : '') +
-                              '. Select additional agents below.'}
-                        </p>
-                        {targets.map((a) => (
-                          <label
-                            key={a.id}
-                            className="mr-4 inline-flex items-center gap-2"
-                          >
-                            <input
-                              type="checkbox"
-                              disabled={
-                                !owner || draft.superAdmin || busy !== null
-                              }
-                              aria-label={`${entry.name}: ${a.displayName}`}
-                              checked={
-                                draft.superAdmin || draft.agents.includes(a.id)
-                              }
-                              onChange={(e) =>
-                                updatePrincipal(entry.id, {
-                                  agents: e.target.checked
-                                    ? [...draft.agents, a.id]
-                                    : draft.agents.filter((id) => id !== a.id),
-                                })
-                              }
-                            />
-                            {a.displayName}
-                          </label>
-                        ))}
-                      </fieldset>
-                      <label className="flex items-center gap-2 text-xs text-foreground">
-                        <input
-                          type="checkbox"
-                          aria-label={`${entry.name} unlimited`}
-                          checked={draft.unlimited}
-                          disabled={busy === 'principals' || entry.superAdmin}
-                          onChange={(event) =>
-                            updatePrincipal(entry.id, {
-                              unlimited: event.target.checked,
-                            })
-                          }
-                          className="size-4 accent-primary"
-                        />
-                        Unlimited turns
-                      </label>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`principal-${entry.id}-daily`}
-                          className="block font-mono text-xs uppercase text-muted-foreground"
-                        >
-                          Daily turns (UTC)
-                        </label>
-                        <input
-                          id={`principal-${entry.id}-daily`}
-                          aria-label={`${entry.name} daily turns`}
-                          type="number"
-                          min={0}
-                          max={LIMIT_MAX}
-                          placeholder={
-                            draft.unlimited
-                              ? 'Unlimited'
-                              : String(entry.defaultDailyTurns)
-                          }
-                          value={draft.unlimited ? '' : draft.dailyTurns}
-                          disabled={busy === 'principals' || draft.unlimited}
-                          onChange={(event) =>
-                            updatePrincipal(entry.id, {
-                              dailyTurns: event.target.value,
-                            })
-                          }
-                          className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor={`principal-${entry.id}-thread`}
-                          className="block font-mono text-xs uppercase text-muted-foreground"
-                        >
-                          Turns per thread
-                        </label>
-                        <input
-                          id={`principal-${entry.id}-thread`}
-                          aria-label={`${entry.name} turns per thread`}
-                          type="number"
-                          min={1}
-                          max={LIMIT_MAX}
-                          placeholder={
-                            draft.unlimited || draft.turnsPerThread === null
-                              ? 'Unlimited'
-                              : 'Inherit'
-                          }
-                          value={
-                            draft.unlimited ? '' : (draft.turnsPerThread ?? '')
-                          }
-                          disabled={busy === 'principals' || draft.unlimited}
-                          onChange={(event) =>
-                            updatePrincipal(entry.id, {
-                              turnsPerThread: event.target.value,
-                            })
-                          }
-                          className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {principals.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="sm"
-                disabled={
-                  busy !== null || !overview.system.storeUp || !principalsDirty
-                }
-                onClick={submitPrincipalLimits}
-              >
-                {busy === 'principals' ? 'Saving…' : 'Save access and limits'}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                disabled={busy !== null || !principalsDirty}
-                onClick={() => setPrincipalDrafts(null)}
-              >
-                Discard edits
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex-col gap-1">
-          <CardTitle>Agent budgets</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Per-agent thread and daily budgets. Leave blank for unlimited (or
-            session default when Reset), or click Reset to restore the agent
-            default.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="divide-y divide-border">
-            {profiles.map((entry) => {
-              const draft =
-                activeProfiles[entry.id] ?? initialProfileDraft(entry);
-              const customized = isProfileCustomized(entry, draft);
-              return (
-                <div
-                  key={entry.id}
-                  className="grid items-end gap-3 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_150px_150px_auto]"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-medium">
-                        {profileName(entry)}
-                      </span>
-                      <Badge tone="idle">{entry.mode}</Badge>
-                    </div>
-                    <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                      Defaults:{' '}
-                      {entry.defaultTurnsPerThread ?? 'session default'} /
-                      thread · {entry.defaultTurnsPerDay ?? 'unlimited'} / day
-                    </p>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`profile-${entry.id}-thread`}
-                      className="block font-mono text-xs uppercase text-muted-foreground"
-                    >
-                      Turns / thread
-                    </label>
-                    <input
-                      id={`profile-${entry.id}-thread`}
-                      aria-label={`${entry.id} turns per thread`}
-                      type="number"
-                      min={1}
-                      max={LIMIT_MAX}
-                      placeholder="Unlimited"
-                      value={draft.turnsPerThread}
-                      disabled={busy === 'profiles'}
-                      onChange={(event) =>
-                        updateProfile(entry.id, {
-                          turnsPerThread: event.target.value,
-                        })
-                      }
-                      className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={`profile-${entry.id}-day`}
-                      className="block font-mono text-xs uppercase text-muted-foreground"
-                    >
-                      Turns / day
-                    </label>
-                    <input
-                      id={`profile-${entry.id}-day`}
-                      aria-label={`${entry.id} turns per day`}
-                      type="number"
-                      min={0}
-                      max={LIMIT_MAX}
-                      placeholder="Unlimited"
-                      value={draft.turnsPerDay}
-                      disabled={busy === 'profiles'}
-                      onChange={(event) =>
-                        updateProfile(entry.id, {
-                          turnsPerDay: event.target.value,
-                        })
-                      }
-                      className="w-full rounded-sm border border-input bg-background px-2.5 py-1 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none disabled:opacity-50"
-                    />
-                  </div>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy !== null || !customized}
-                    onClick={() =>
-                      updateProfile(entry.id, defaultProfileDraft(entry))
-                    }
-                  >
-                    Reset
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={
-                busy !== null || !overview.system.storeUp || !profilesDirty
-              }
-              onClick={submitProfileLimits}
-            >
-              {busy === 'profiles' ? 'Saving…' : 'Save agent limits'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null || !profilesDirty}
-              onClick={() => setProfileDrafts(null)}
-            >
-              Discard edits
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 function ConnectionsTab({
-  canManageAgents,
-  canManagePersonalGithub,
   overview,
   onCodexChange,
   onRefresh,
 }: {
   readonly overview: AdminOverview;
-  canManageAgents: boolean;
-  canManagePersonalGithub: boolean;
   onCodexChange(codex: CodexSnapshot): void;
   onRefresh(): Promise<void>;
 }) {
@@ -1580,21 +769,6 @@ function ConnectionsTab({
 
   return (
     <div className="space-y-4">
-      {canManageAgents && overview.system.githubConfigured && (
-        <a
-          href="/agents"
-          className="flex items-center gap-3 rounded-2xl border bg-card p-4 hover:bg-muted"
-        >
-          <Logo name="github" />
-          <div>
-            <div className="text-sm font-medium">GitHub App</div>
-            <p className="text-xs text-muted-foreground">
-              Choose repositories and permissions per agent
-            </p>
-          </div>
-        </a>
-      )}
-      {canManagePersonalGithub && <PersonalGithub />}
       <Eyebrow>Model providers</Eyebrow>
       {overview.providers.health && (
         <ProviderHealth health={overview.providers.health} />
@@ -1892,7 +1066,9 @@ function ConnectionsTab({
 function ControlsTab({
   overview,
   onOverviewChange,
+  shared = false,
 }: {
+  shared?: boolean;
   readonly overview: AdminOverview;
   onOverviewChange(next: AdminOverview): void;
 }) {
@@ -1902,10 +1078,11 @@ function ControlsTab({
   const [memoryDraft, setMemoryDraft] = useState<string | null>(null);
   const [previewMemory, setPreviewMemory] = useState(false);
 
-  const models = overview.modelControls;
+  const models = shared ? undefined : overview.modelControls;
   const disableModels = busy !== null || !overview.system.storeUp;
   const savedMemory = overview.settings.dreamMemory;
   const memory = memoryDraft ?? savedMemory;
+  useSettingsDraft('knowledge', memory !== savedMemory);
 
   async function save(patch: EditableAdminSettings, label: string) {
     setBusy(label);
@@ -1927,9 +1104,6 @@ function ControlsTab({
 
   return (
     <div className="space-y-4">
-      <a className="text-sm underline" href="#/agents?agent=:voice">
-        Edit Voice in Agents
-      </a>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -1941,74 +1115,75 @@ function ControlsTab({
         </p>
       )}
 
-      <Card>
-        <CardHeader className="flex-col gap-1">
-          <CardTitle>Shared memory</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Edit the Markdown mate uses across built-in agents.
-          </p>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {previewMemory ? (
-            <div
-              role="region"
-              aria-label="Shared memory preview"
-              className="rounded-sm border border-border bg-secondary/30 p-3 text-sm"
-            >
-              <ReactMarkdown
-                remarkPlugins={[parseGfm]}
-                skipHtml
-                disallowedElements={['img']}
+      {shared && (
+        <Card>
+          <CardHeader className="flex-col gap-1">
+            <CardTitle>Shared memory</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Built-in agents can draw on this Markdown when answering anyone.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {previewMemory ? (
+              <div
+                role="region"
+                aria-label="Shared memory preview"
+                className="rounded-sm border border-border bg-secondary/30 p-3 text-sm"
               >
-                {memory}
-              </ReactMarkdown>
+                <ReactMarkdown
+                  remarkPlugins={[parseGfm]}
+                  skipHtml
+                  disallowedElements={['img']}
+                >
+                  {memory}
+                </ReactMarkdown>
+              </div>
+            ) : (
+              <textarea
+                aria-label="Shared memory"
+                rows={10}
+                maxLength={16_000}
+                spellCheck={false}
+                value={memory}
+                disabled={busy === 'memory'}
+                onChange={(event) => setMemoryDraft(event.target.value)}
+                className="w-full rounded-sm border border-input bg-background p-3 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none"
+              />
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewMemory(!previewMemory)}
+              >
+                {previewMemory ? 'Edit Markdown' : 'Preview Markdown'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null || memory === savedMemory}
+                onClick={() => setMemoryDraft(null)}
+              >
+                Discard edits
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={
+                  busy !== null ||
+                  !overview.system.storeUp ||
+                  memory.trim() === savedMemory
+                }
+                onClick={() => void save({ dreamMemory: memory }, 'memory')}
+              >
+                {busy === 'memory' ? 'Saving…' : 'Save shared memory'}
+              </Button>
             </div>
-          ) : (
-            <textarea
-              aria-label="Shared memory"
-              rows={10}
-              maxLength={16_000}
-              spellCheck={false}
-              value={memory}
-              disabled={busy === 'memory'}
-              onChange={(event) => setMemoryDraft(event.target.value)}
-              className="w-full rounded-sm border border-input bg-background p-3 font-mono text-xs text-foreground focus-visible:border-ring focus-visible:outline-none"
-            />
-          )}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setPreviewMemory(!previewMemory)}
-            >
-              {previewMemory ? 'Edit Markdown' : 'Preview Markdown'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null || memory === savedMemory}
-              onClick={() => setMemoryDraft(null)}
-            >
-              Discard edits
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={
-                busy !== null ||
-                !overview.system.storeUp ||
-                memory.trim() === savedMemory
-              }
-              onClick={() => void save({ dreamMemory: memory }, 'memory')}
-            >
-              {busy === 'memory' ? 'Saving…' : 'Save shared memory'}
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
+          </CardContent>
+        </Card>
+      )}
       {models?.fallback && (
         <Card>
           <CardHeader>
@@ -2128,6 +1303,7 @@ function SandboxesTab({
   const capsValid = turnCap !== undefined && sandboxCap !== undefined;
   const capsDirty = turnCapDraft !== null || sandboxCapDraft !== null;
   const shapeDirty = !shapeEqual(shape, settings.sandboxShape);
+  useSettingsDraft('workers', poolDirty || capsDirty || shapeDirty);
   const runtimes = sandboxes.runtimes.includes(shape.runtime)
     ? sandboxes.runtimes
     : [shape.runtime, ...sandboxes.runtimes];
@@ -2616,6 +1792,7 @@ function SpacesTab({
     new Set(ids).size === ids.length &&
     ids.every((id) => id !== 'private' && /^[a-z][a-z0-9-]{0,30}$/.test(id));
   const removed = saved.filter((id) => !ids.includes(id));
+  useSettingsDraft('spaces', ids.join(',') !== saved.join(','));
   async function save() {
     setBusy(true);
     setError('');
@@ -2849,6 +2026,7 @@ function GuardrailsEditor() {
     text !== state?.text ||
     (policy?.core ?? null) !== (state?.policy?.core ?? null) ||
     (policy?.vault ?? null) !== (state?.policy?.vault ?? null);
+  useSettingsDraft('policies', !!state && changed);
   const custom = state?.text != null || state?.policy != null;
   return (
     <Card>

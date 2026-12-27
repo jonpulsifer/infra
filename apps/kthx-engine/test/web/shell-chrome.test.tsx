@@ -361,13 +361,12 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
   test('renders session lights, compact PR counts, usage light, and summarized Apps status', () => {
     const markup = shell('/mate/s-run', rows, OPERATOR, sessions, {
       turnsToday: 12,
-      dailyTurns: 400,
       fallback: false,
     });
 
     for (const s of sessions) expect(markup).toContain(s.title);
     expect(markup).toContain('aria-label="Actions for Deploy triage"');
-    expect(markup).toContain('12/400');
+    expect(markup).toContain('12 turns today');
     expect(markup).not.toContain('4t');
     expect(markup).toContain('2 linked pull requests');
     expect(markup).toContain('+1');
@@ -428,14 +427,12 @@ describe('the Sessions group and Apps summary lights in the rail', () => {
     expect(shell('/')).toContain('aria-labelledby="rail-group-sessions"');
   });
 
-  test('renders unlimited usage cleanly without warning cap tone', () => {
+  test('shows activity without a quota warning', () => {
     const markup = shell('/mate', [], OPERATOR, sessions, {
       turnsToday: 380,
-      dailyTurns: null,
-      unlimited: true,
       fallback: false,
     });
-    expect(markup).toContain('380 turns today (unlimited)');
+    expect(markup).toContain('380 turns today');
     expect(markup).not.toContain('text-status-failed');
   });
 });
@@ -512,12 +509,35 @@ describe('the palette searches what the installation has', () => {
     const user = paletteItems(all, true, true, false);
     expect(
       user.filter((item) => item.group === 'Settings').map((item) => item.path),
-    ).toEqual(['/settings/account', '/settings/mate', '/settings/memory']);
+    ).toEqual([
+      '/settings/account',
+      '/settings/mate',
+      '/settings/appearance',
+      '/settings/memory',
+    ]);
     expect(user.some((item) => item.group === 'Targets')).toBe(false);
     expect(user.some((item) => item.path === '/apps/new')).toBe(true);
     expect(user.some((item) => item.path === '/agents')).toBe(true);
+    const owner = paletteItems(all).filter((i) => i.group === 'Settings');
+    for (const [term, path] of [
+      ['voice', 'channels'],
+      ['agent access', 'people'],
+      ['avatar', 'appearance'],
+      ['instructions', 'mate'],
+      ['guardrails', 'policies'],
+      ['remember', 'memory'],
+    ] as const)
+      expect(filterPalette(owner, term)[0]?.path).toBe(`/settings/${path}`);
+    expect(filterPalette(owner, 'budget')).toHaveLength(0);
+    const admin = paletteItems(all, false, true, false, true, false, false);
+    expect(
+      admin.some(
+        (i) => i.path === '/settings/people' || i.path === '/settings/policies',
+      ),
+    ).toBe(false);
+    expect(admin.some((i) => i.path === '/settings/knowledge')).toBe(true);
     const limited = paletteItems(all, true, false, true, false);
-    expect(limited.some((item) => item.path === '/settings/limits')).toBe(
+    expect(limited.some((item) => item.path === '/settings/people')).toBe(
       false,
     );
     expect(filterPalette(limited, 'ghcr.io/team')[0]?.path).toBe(
@@ -1198,7 +1218,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
                 }),
               ),
             ]}
-            mateUsage={{ turnsToday: 3, dailyTurns: 400, fallback: false }}
+            mateUsage={{ turnsToday: 3, fallback: false }}
             onNavigate={() => undefined}
             onSignOut={() => undefined}
             themeControl={<span>theme</span>}

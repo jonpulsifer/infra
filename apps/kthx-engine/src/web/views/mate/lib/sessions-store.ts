@@ -173,7 +173,7 @@ export function useDefaultSprite() {
 
 export function patchPersonalAgent(
   me: Me,
-  patch: Pick<Me, 'personalProfile' | 'defaultSprite'>,
+  patch: Pick<Me, 'personalProfile' | 'defaultSprite' | 'defaultModel'>,
 ) {
   setState((prev) =>
     prev.me?.person.id === me.person.id

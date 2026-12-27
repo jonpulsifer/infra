@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
+import { useSettingsDraft } from '../settings/drafts.tsx';
 import { ApiError, api, personalGithubPresets } from './lib/api.ts';
 import type { PersonalGithubSettings } from './lib/types.ts';
 import { RepositoryGrants } from './repository-grants.tsx';
@@ -72,6 +73,7 @@ export function PersonalGithub() {
     setError('');
   }
 
+  useSettingsDraft('channels', status === 'edited' || status === 'conflict');
   const locked = busy !== null || status === 'conflict';
   const actionsAvailable = draft && canWriteActions(draft);
   return (

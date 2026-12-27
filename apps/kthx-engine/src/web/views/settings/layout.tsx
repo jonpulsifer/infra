@@ -14,13 +14,14 @@ import { THEMES, useTheme } from '../../theme.ts';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
-import { MemberPicker } from '../auth/impersonation.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
 import { useSessionSnapshot } from '../mate/lib/sessions-store.ts';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
 import { TargetsScreen } from '../targets/list.tsx';
 import { BuildInfrastructure, ExternalMcp } from './connections.tsx';
+
+import { SettingsDrafts } from './drafts.tsx';
 
 function SettingsLayout({
   page,
@@ -67,6 +68,18 @@ function SettingsLayout({
                   aria-current={page === item ? 'page' : undefined}
                   className="block rounded-full px-3 py-1.5 text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
                   href={`/settings/${item.id}`}
+                  onClick={(event) => {
+                    if (
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onNavigate(`/settings/${item.id}`);
+                  }}
                 >
                   {item.label}
                 </a>
@@ -107,7 +120,7 @@ function Appearance() {
   const [theme, setTheme] = useTheme();
   return (
     <section className="space-y-3">
-      <h3 className="text-base font-semibold">Appearance</h3>
+      <h3 className="text-base font-semibold">Theme</h3>
       <div className="flex flex-wrap items-center justify-between gap-3 sm:rounded-xl sm:border sm:p-4">
         <div>
           <p className="text-sm font-medium">Theme</p>
@@ -154,6 +167,8 @@ export function SettingsScreen({
   const pages = visibleSettings(
     owner,
     canSeeChatAdministration(sessions, owner),
+    sessions.me ? !!sessions.me.person.superAdmin : owner,
+    sessions.me ? !!sessions.me.person.owner : owner,
   );
   const route = settingsRoute(path);
   const page =
@@ -169,8 +184,8 @@ export function SettingsScreen({
           <p className="text-sm text-muted-foreground">
             {route?.page
               ? owner
-                ? 'Your account cannot manage these chat settings.'
-                : 'Only the owner can open this setting.'
+                ? 'Your account cannot manage these Crew settings.'
+                : 'Your account does not have access to this setting.'
               : 'This address doesn’t match a settings page.'}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -227,16 +242,15 @@ export function SettingsScreen({
         <InstallationSettings />
       ) : (
         <>
-          <MateSettingsPanel
-            principal={principal}
-            path={route?.path ?? path}
-            onNavigate={onNavigate}
-          />
-          {page.id === 'account' && <Appearance />}
-          {page.id === 'account' && owner && principal?.installationOwner && (
-            <MemberPicker />
-          )}
-          {page.id === 'channels' && <ExternalMcp />}
+          <SettingsDrafts pages={pages} onNavigate={onNavigate}>
+            <MateSettingsPanel
+              principal={principal}
+              path={route?.path ?? path}
+              onNavigate={onNavigate}
+            />
+            {page.id === 'appearance' && <Appearance />}
+            {page.id === 'channels' && <ExternalMcp />}
+          </SettingsDrafts>
         </>
       )}
     </SettingsLayout>

@@ -342,8 +342,8 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
     );
     expect(memberMarkup).toContain('Access required');
     expect(memberMarkup).toContain('>Account<');
-    expect(memberMarkup).toContain('>Chat<');
-    expect(memberMarkup).toContain('>Memory<');
+    expect(memberMarkup).toContain('>My assistant<');
+    expect(memberMarkup).toContain('>Privacy &amp; memory<');
     expect(memberMarkup).not.toContain('>Identity<');
     expect(memberMarkup).not.toContain('Agent tokens');
     expect(memberMarkup).not.toContain('>Connections<');
@@ -357,8 +357,8 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
         onNavigate={() => undefined}
       />,
     );
-    expect(adminMarkup).toContain('>Connections &amp; channels<');
-    expect(adminMarkup).toContain('>Chat<');
+    expect(adminMarkup).toContain('>Voice &amp; channels<');
+    expect(adminMarkup).toContain('>My assistant<');
     expect(adminMarkup).toContain('>Installation<');
     expect(adminMarkup).toContain('Agent tokens');
     expect(adminMarkup).not.toContain('Operator credentials');
@@ -468,7 +468,6 @@ describe('MateScreen mounted interactions', () => {
           models: ['gpt-5'],
           modelEfforts: { 'gpt-5': ['low', 'high'] },
           turnsToday: 3,
-          dailyTurns: 100,
         });
       }
       if (url === '/api/mate/threads') {
@@ -640,7 +639,6 @@ describe('MateScreen mounted interactions', () => {
           voices: [{ id: 'pvc', label: 'PVC' }],
           defaultVoice: 'pvc',
           turnsToday: 7,
-          dailyTurns: 400,
         });
       }
       if (url === '/api/mate/threads') {
@@ -679,7 +677,7 @@ describe('MateScreen mounted interactions', () => {
     expect(host.textContent).not.toContain('CREW_');
     expect(host.textContent).not.toContain('----------/CREW');
     expect(host.textContent).toContain('Ready, Jon. What are we shipping?');
-    expect(host.textContent).toContain('7/400 turns today');
+    expect(host.textContent).toContain('7 turns today');
     expect(host.textContent).not.toContain('Check cluster health');
     expect(host.textContent).not.toContain('Recent sessions');
     expect(host.textContent).not.toContain('DNS audit');

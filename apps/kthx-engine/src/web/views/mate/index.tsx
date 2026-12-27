@@ -913,11 +913,6 @@ function MateWorkspace({
     [current?.id, selectedVoice, onNavigate, refreshThreads, showFlash],
   );
 
-  const capped =
-    !me.unlimited &&
-    typeof me.dailyTurns === 'number' &&
-    me.turnsToday !== undefined;
-
   const draftKey = current
     ? `thread:${current.id}`
     : initialAsk
@@ -1055,8 +1050,6 @@ function MateWorkspace({
   const firstName = me.person.name.trim().split(/\s+/)[0] || me.person.name;
   const usage = {
     turnsToday: me.turnsToday,
-    dailyTurns: me.dailyTurns,
-    unlimited: me.unlimited,
     fallback: me.fallback,
   };
   return (
@@ -1326,22 +1319,23 @@ function MateWorkspace({
                 <div
                   className={cn(
                     'mt-2.5 flex flex-wrap items-center justify-center gap-2 font-mono text-xs text-muted-foreground',
-                    !capped && !me.fallback && !targetSpace && 'max-sm:hidden',
+                    me.turnsToday === undefined &&
+                      !me.fallback &&
+                      !targetSpace &&
+                      'max-sm:hidden',
                   )}
                 >
                   <span
                     className={cn(
                       'inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5',
-                      !capped && 'max-sm:hidden',
+                      me.turnsToday === undefined && 'max-sm:hidden',
                     )}
                   >
                     <UsageDot usage={usage} />
                     <span>
-                      {capped
-                        ? `${me.turnsToday}/${me.dailyTurns} turns today`
-                        : me.unlimited
-                          ? `${me.turnsToday ?? 0} turns today · unlimited`
-                          : `${threads.length} sessions`}
+                      {me.turnsToday === undefined
+                        ? `${threads.length} sessions`
+                        : `${me.turnsToday} turns today`}
                     </span>
                   </span>
                   {me.fallback && (

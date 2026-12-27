@@ -78,10 +78,14 @@ describe('the object-first shell', () => {
     );
     for (const label of [
       'Personal',
-      'Chat administration',
-      'Platform administration',
+      'Crew administration',
+      'Infrastructure',
+      'Shared knowledge',
+      'Models &amp; routing',
+      'Policies &amp; guardrails',
+      'kthx platform',
       'Repositories',
-      'Connections &amp; channels',
+      'Voice &amp; channels',
       'Build infrastructure',
       'Deployment targets',
       'Agent tokens',
