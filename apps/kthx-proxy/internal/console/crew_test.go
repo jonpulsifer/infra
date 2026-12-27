@@ -297,6 +297,7 @@ func TestCrewOIDCFlow(t *testing.T) {
 		{"GET", "/api/kthx-grants", "/api/internal/grants", "member"},
 		{"POST", "/api/kthx-sites/demo/db/query", "/api/internal/sites/demo/db/query", "member"},
 		{"POST", "/api/kthx-sites/demo/handoff", "/api/internal/sites/demo/handoff", "member"},
+		{"DELETE", "/api/kthx-sites/demo/grants/user%2Btest%40example.test", "/api/internal/sites/demo/grants/user+test@example.test", "member"},
 		{"GET", "/api/kthx-sites/demo/files", "/api/internal/sites/demo/files", "admin"},
 	} {
 		reg.admin = tc.role == "admin"
@@ -341,6 +342,15 @@ func TestCrewReturnPath(t *testing.T) {
 	}
 	for _, p := range []string{"", "https://untrusted.example.test", "//untrusted.example.test", `/mate/\evil`, "/mate/../api", "/mate/%2F", "/mate/id?ask=hello", "/api/mate/me", "/internal/auth/signout", "/mate/" + strings.Repeat("a", 129)} {
 		if crewReturnPath(p) != "/" {
+			t.Errorf("accepted %q", p)
+		}
+	}
+}
+
+func TestCrewGrantDeleteRejectsEncodedSeparators(t *testing.T) {
+	for _, p := range []string{"demo%2Fgrants/user%40example.test", "demo/grants/user%2Fother%40example.test", "demo/grants/user%2540example.test"} {
+		r := httptest.NewRequest(http.MethodDelete, "/api/kthx-sites/"+p, nil)
+		if canonicalCrewGrantDelete(r) {
 			t.Errorf("accepted %q", p)
 		}
 	}

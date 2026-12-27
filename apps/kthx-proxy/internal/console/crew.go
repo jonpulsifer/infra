@@ -214,6 +214,16 @@ func (c *CrewAuth) complete(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, crewReturnPath(flow.ReturnPath), http.StatusSeeOther)
 }
 
+var crewGrantDelete = regexp.MustCompile(`^/api/kthx-sites/[a-z0-9-]+/grants/[a-zA-Z0-9._+-]+@[a-zA-Z0-9.-]+$`)
+
+func canonicalCrewGrantDelete(r *http.Request) bool {
+	if r.Method != http.MethodDelete || !crewGrantDelete.MatchString(r.URL.Path) {
+		return false
+	}
+	prefix, subject, _ := strings.Cut(r.URL.Path, "/grants/")
+	return r.URL.RawPath == prefix+"/grants/"+url.QueryEscape(subject)
+}
+
 func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request, sitesEnabled bool) *caller {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -222,7 +232,7 @@ func (c *CrewAuth) authenticate(w http.ResponseWriter, r *http.Request, sitesEna
 		return nil
 	}
 	p := r.URL.Path
-	if (p != "/" && path.Clean(strings.TrimSuffix(p, "/")) != strings.TrimSuffix(p, "/")) || strings.ContainsAny(p, `\%`) || r.URL.RawPath != "" {
+	if (p != "/" && path.Clean(strings.TrimSuffix(p, "/")) != strings.TrimSuffix(p, "/")) || strings.ContainsAny(p, `\%`) || (r.URL.RawPath != "" && !(sitesEnabled && canonicalCrewGrantDelete(r))) {
 		http.NotFound(w, r)
 		return nil
 	}

@@ -371,8 +371,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case isSitesAPI(requestPath):
-		// Sites use HTTP only. Do not let Connection nominate trusted headers
-		// for removal by ReverseProxy.
 		if crew {
 			req.Header.Del("Connection")
 			req.Header.Del("Upgrade")

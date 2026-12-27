@@ -273,7 +273,6 @@ export class EngineKeys {
     const audiences = Array.isArray(aud) ? aud : [aud];
     const subjects = allowedSubjects ?? [this.#engine.subject];
     if (claims.sub === 'system:serviceaccount:kthx:crew-proxy-native') {
-      // Only the primary cluster issues Crew credentials, never a peer.
       if (!allowCrewConsole) return refused('sub', seen);
       if (claims.iss !== this.#engine.issuer) return refused('iss', seen);
       if (audiences.length !== 1 || audiences[0] !== 'crew-kthx')
