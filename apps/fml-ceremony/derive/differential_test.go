@@ -280,17 +280,22 @@ func TestDifferentialAgainstRust(t *testing.T) {
 }
 
 func TestDifferentialRoutesInCI(t *testing.T) {
-	raw, err := os.ReadFile("../../../.github/workflows/rust.yml")
+	ciRaw, err := os.ReadFile("../../../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	yml := string(raw)
-	for _, want := range []string{"apps/fml-ceremony/**", "apps/fml-derive-rs/**"} {
-		if strings.Count(yml, want) < 2 {
-			t.Errorf(".github/workflows/rust.yml does not route %q on both push and pull_request; a change there would run the differential nowhere and go green", want)
+	planRaw, err := os.ReadFile("../../../scripts/ci-plan.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci := string(ciRaw)
+	plan := string(planRaw)
+	for _, want := range []string{"apps/fml-ceremony/", "apps/fml-derive-rs/"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("scripts/ci-plan.ts does not route %q; a change there would run the differential nowhere and go green", want)
 		}
 	}
-	if !strings.Contains(yml, "FML_DERIVE_RS") {
-		t.Error(".github/workflows/rust.yml no longer sets FML_DERIVE_RS, so the differential job skips itself and passes")
+	if !strings.Contains(ci, "FML_DERIVE_RS") {
+		t.Error(".github/workflows/ci.yml does not set FML_DERIVE_RS, so the differential job skips itself and passes")
 	}
 }

@@ -14,7 +14,7 @@ go test -race ./...
 
 The tests need no KVM, network or GitHub API. Fakes in the `*_test.go` files
 replace the GitHub client and the process launcher. `-race` needs a C
-toolchain. `.github/workflows/go.yml` runs these commands on each change under
+toolchain. `.github/workflows/ci.yml` runs these commands on each change under
 `apps/bosun/`.
 
 ## Run

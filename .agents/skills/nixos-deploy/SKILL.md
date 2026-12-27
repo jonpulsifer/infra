@@ -22,7 +22,7 @@ page is `docs/platform/nixos.md`, and each host has a sheet under
   commit before you run it. Use `boot` on a remote or headless host.
 - CI builds and Cachix serves. Do not build a host closure in WSL or in a
   sandbox. `mise run nix:check` evaluates every host, and the merge to `main`
-  runs the builds in `nix-ci.yaml`.
+  runs the builds in `nix-build.yml`.
 - Every host has `nix/hosts/<name>.nix` and an entry in
   `nix/hosts/default.nix`. `flake.nix` derives every output from that entry.
 - Set `--build-host` and `--target-host` to the target, as the runbook shows.

@@ -38,7 +38,7 @@ curl -H 'Host: api.smiirl.com' localhost:8080/v1.0/aabbccddeeff/00
 go test -race ./...
 ```
 
-`-race` needs a C toolchain. `.github/workflows/go.yml` runs `go build`,
+`-race` needs a C toolchain. `.github/workflows/ci.yml` runs `go build`,
 `go vet` and `go test -race` on every change under `apps/smiirl/`.
 
 ## Build and deploy

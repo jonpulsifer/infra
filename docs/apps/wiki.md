@@ -28,7 +28,7 @@ To change a page, edit its file in `docs/` and merge a pull request. The [style 
 
 `apps/wiki/build.ts` renders the Markdown, search index, page graph and `pages.json` in navigation order. The MCP endpoint in `apps/wiki/functions/mcp.ts` reads that same `pages.json` on each call.
 
-`.github/workflows/wiki.yml` checks the docs, runs the renderer tests and builds the site. On `main` it deploys `dist/` to the `infra-wiki` Pages project. `terraform/network/cloudflare/wiki.tf` attaches the domain and redirects `wiki.lolwtf.ca` to it.
+`.github/workflows/ci.yml` checks the docs, runs the renderer tests and builds the site on pull requests. On `main`, `.github/workflows/wiki.yml` deploys `dist/` to the `infra-wiki` Pages project. `terraform/network/cloudflare/wiki.tf` attaches the domain and redirects `wiki.lolwtf.ca` to it.
 
 ## Operate
 

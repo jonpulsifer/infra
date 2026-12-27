@@ -53,7 +53,7 @@ Hosts rebuild from `main` at 03:37 local time plus up to an hour of random delay
 - `nix/hosts/`: registry and hosts
 - `nix/profiles/`, `nix/hardware/`, `nix/system/` and `nix/services/`: shared modules
 - `nix/images/`: image modules
-- `.github/workflows/nix-ci.yaml`: flake checks and builds
+- `.github/workflows/ci.yml` and `.github/workflows/nix-build.yml`: flake checks and post-merge builds
 
 ## Related
 

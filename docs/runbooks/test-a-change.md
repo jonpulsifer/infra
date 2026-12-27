@@ -6,7 +6,7 @@ description: Run the local check for each kind of change before you open a pull 
 Use this runbook before you open a pull request. It gives the local command for each kind of change and the CI workflow that runs the same check.
 
 > [!NOTE]
-> Each CI workflow starts only for the paths in its filter. A path that no filter lists runs no check, and the pull request still shows green.
+> `.github/workflows/ci.yml` routes every pull request through `scripts/ci-plan.ts` and reports a single `ci` gate check.
 
 ## Before you start
 
@@ -16,22 +16,23 @@ Use this runbook before you open a pull request. It gives the local command for 
 
 ## Test the change
 
-| You changed | Command | CI workflow |
+| You changed | Command | CI job / workflow |
 | --- | --- | --- |
-| `docs/`, a `.md` file, or `.agents/` | `mise run docs:check` | `wiki.yml` |
-| `apps/wiki/` | `bun run --cwd apps/wiki test`, then `mise run docs:build` | `wiki.yml` |
-| `nix/`, `flake.nix`, `flake.lock`, or a topology JSON file | `mise run nix:check` | `nix-ci.yaml`, which builds only after the merge to `main` |
-| `clusters/` or `packages/charts/` | `mise run k8s:render-apps`, then `mise run k8s:check-rules` | `kustomize.yml` |
+| `docs/`, a `.md` file, or `.agents/` | `mise run check:docs` | `ci.yml` (`docs`), `wiki.yml` on `main` |
+| `.agents/skills/` | `mise run check:skills` | `ci.yml` (`skills`) |
+| `nix/`, `flake.nix`, `flake.lock`, or a topology JSON file | `mise run nix:check` | `ci.yml` (`check`), `nix-build.yml` on `main` |
+| `clusters/` or `packages/charts/` | `mise run check:k8s` | `ci.yml` (`k8s`) |
 | One directory under `clusters/<site>/` with a `kustomization.yaml` | `kubectl kustomize clusters/<site>/<dir>` | None |
-| `clusters/<site>/config/cluster-topology.json` | `conftest verify -p .github/policy`, then the `conftest test` command in `topology-contract.yml` | `topology-contract.yml` |
-| A `.tf` or `.terraform.lock.hcl` file | The local checks in [Apply an OpenTofu change](apply-an-opentofu-change.md) | `terraform.yml` |
-| A `.tftest.hcl` file | `mise run tf:init`, then `tofu -chdir=<root> test` | `terraform.yml` |
-| TypeScript in `apps/` or `packages/` | `mise run ts:ci` for the full suite or `mise run ts:check` for typecheck and lint | `typescript.yml`, if its `changed-files` list names the path |
-| A Go module in `apps/` | `go -C apps/<app> vet ./...`, then `go -C apps/<app> test ./...` | `go.yml`, `rackstat.yml` or `view-counter.yml`, if one of them lists the module |
-| `apps/fml-pki/` or `terraform/pki/certs/` | `mise run pki:verify` | `go.yml` |
-| `apps/fml-derive-rs/` or `apps/fml-ceremony/` | `mise run rust:test`, then `mise run pki:crosscheck` | `rust.yml` |
-| A shell script in `scripts/` or `.github/scripts/` | `mise run check` | `shell.yml` |
-| `.github/scripts/validation-impact.sh` | `mise run validation-impact:test` | `terraform.yml` |
+| `clusters/<site>/config/cluster-topology.json` | `mise run check:topology` | `ci.yml` (`topology`) |
+| A `.tf`, `.tf.json`, `.tftest.hcl`, or `.terraform.lock.hcl` file | `mise run check:tf`, plus [Apply an OpenTofu change](apply-an-opentofu-change.md) | `ci.yml` (`terraform`) |
+| TypeScript in `apps/` or `packages/` | `mise run ts:ci` for the full suite or `mise run ts:check` for typecheck and lint | `ci.yml` (`validate`) |
+| A Go module in `apps/`, `packages/`, or `images/` | `mise run check:go -- <dir>` | `ci.yml` (`go`) |
+| `apps/fml-pki/` or `terraform/pki/certs/` | `mise run pki:verify` | `ci.yml` (`pki-verify`) |
+| `apps/fml-derive-rs/` or `apps/fml-ceremony/` | `mise run check:rust` | `ci.yml` (`rust`) |
+| Python under `apps/keylime-policy/`, `apps/radio-folly/`, or `scripts/` | `mise run check:python` | `ci.yml` (`python`) |
+| .NET under `apps/lookout/` or `apps/helm/windows/` | `mise run check:dotnet` | `ci.yml` (`dotnet`), `lookout.yml` for MSI |
+| A shell or PowerShell script | `mise run check:shell` | `ci.yml` (`shell`) |
+| `scripts/ci-plan.ts` or `.github/scripts/validation-impact.sh` | `bun test scripts/ci-plan.test.ts` and `mise run validation-impact:test` | `ci.yml` (`terraform-fmt`) |
 | `.github/scripts/cd-*.sh`, `.github/scripts/detect-containers.sh`, `.github/scripts/image-affected.sh`, `.github/containers.json` or `.github/workflows/containers.yml` | `mise run cd-digest:test` | `containers.yml` |
 
 1. List the files that the branch changes.

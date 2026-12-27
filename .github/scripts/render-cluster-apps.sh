@@ -168,6 +168,10 @@ render_overlay() {
 for overlay in "${OVERLAYS[@]}"; do
   rendered="$WORK/${overlay//\//_}.yaml"
   render_overlay "$overlay" "$rendered"
+  if [[ -n "${EXPORT_MONITORING_DIR:-}" && "$overlay" == clusters/*/monitoring ]]; then
+    mkdir -p "$EXPORT_MONITORING_DIR"
+    cp "$rendered" "$EXPORT_MONITORING_DIR/$(basename "$(dirname "$overlay")").rendered"
+  fi
   printf 'rendered %s\n' "$overlay"
   template_releases "$rendered" "$overlay"
   cookie_scope_contract "$rendered" "$overlay"

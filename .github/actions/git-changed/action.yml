@@ -1,0 +1,71 @@
+name: Changed files
+description: Compute changed files between base and head revisions using native git
+inputs:
+  base:
+    description: Base commit SHA
+    required: false
+    default: ""
+  head:
+    description: Head commit SHA
+    required: false
+    default: ""
+
+outputs:
+  file:
+    description: Path to newline-delimited list of changed files
+    value: ${{ steps.diff.outputs.file }}
+  base:
+    description: Resolved base SHA
+    value: ${{ steps.diff.outputs.base }}
+  head:
+    description: Resolved head SHA
+    value: ${{ steps.diff.outputs.head }}
+
+runs:
+  using: composite
+  steps:
+    - id: diff
+      shell: bash
+      env:
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_HEAD: ${{ inputs.head }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        PUSH_BEFORE: ${{ github.event.before }}
+        GITHUB_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+        head_sha="${INPUT_HEAD:-${PR_HEAD:-$GITHUB_SHA}}"
+        base_sha="${INPUT_BASE:-${PR_BASE:-$PUSH_BEFORE}}"
+        out="$RUNNER_TEMP/changed-files.txt"
+        : >"$out"
+
+        if [[ -z "$base_sha" || "$base_sha" =~ ^0+$ ]]; then
+          if git rev-parse --verify "${head_sha}^" >/dev/null 2>&1; then
+            base_sha="$(git rev-parse "${head_sha}^")"
+          else
+            git ls-files >"$out"
+            {
+              echo "file=$out"
+              echo "base=$head_sha"
+              echo "head=$head_sha"
+            } >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+        fi
+
+        if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
+          git fetch --no-tags --depth=1 origin "$base_sha" || git fetch --no-tags origin "$base_sha"
+        fi
+
+        if git merge-base "$base_sha" "$head_sha" >/dev/null 2>&1; then
+          git diff --no-renames --name-only "$base_sha...$head_sha" >"$out"
+        else
+          git diff --no-renames --name-only "$base_sha" "$head_sha" >"$out"
+        fi
+
+        {
+          echo "file=$out"
+          echo "base=$base_sha"
+          echo "head=$head_sha"
+        } >>"$GITHUB_OUTPUT"

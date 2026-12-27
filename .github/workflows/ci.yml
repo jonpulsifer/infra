@@ -1,0 +1,454 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run every validation job regardless of changed files
+        type: boolean
+        default: false
+      runner:
+        description: TypeScript runner target
+        type: choice
+        options:
+          - ubuntu-latest
+          - infra-offsite
+          - infra-folly
+        default: ubuntu-latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      typescript: ${{ steps.plan.outputs.typescript }}
+      nix: ${{ steps.plan.outputs.nix }}
+      go_modules: ${{ steps.plan.outputs.go_modules }}
+      go_any: ${{ steps.plan.outputs.go_any }}
+      pki_verify: ${{ steps.plan.outputs.pki_verify }}
+      rust: ${{ steps.plan.outputs.rust }}
+      terraform_roots: ${{ steps.plan.outputs.terraform_roots }}
+      terraform_any: ${{ steps.plan.outputs.terraform_any }}
+      terraform_routing: ${{ steps.plan.outputs.terraform_routing }}
+      k8s: ${{ steps.plan.outputs.k8s }}
+      topology: ${{ steps.plan.outputs.topology }}
+      shell: ${{ steps.plan.outputs.shell }}
+      docs: ${{ steps.plan.outputs.docs }}
+      skills: ${{ steps.plan.outputs.skills }}
+      python: ${{ steps.plan.outputs.python }}
+      dotnet: ${{ steps.plan.outputs.dotnet }}
+      pbx: ${{ steps.plan.outputs.pbx }}
+      talos_parity: ${{ steps.plan.outputs.talos_parity }}
+      comments: ${{ steps.plan.outputs.comments }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - id: changed
+        if: inputs.full != true
+        uses: ./.github/actions/git-changed
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - id: plan
+        env:
+          FILES_PATH: ${{ steps.changed.outputs.file }}
+          BASE_SHA: ${{ steps.changed.outputs.base }}
+          HEAD_SHA: ${{ steps.changed.outputs.head }}
+          FULL: ${{ inputs.full == true }}
+        run: |
+          set -euo pipefail
+          if [[ "$FULL" == "true" ]]; then
+            bun scripts/ci-plan.ts --full --github-output "$GITHUB_OUTPUT" </dev/null
+          else
+            bun scripts/ci-plan.ts --files "$FILES_PATH" --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
+          fi
+
+  validate:
+    name: validate
+    needs: plan
+    if: needs.plan.outputs.typescript == 'true'
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      TURBO_TELEMETRY_DISABLED: 1
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/spindrift
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: rharkor/caching-for-turbo@74fd4fd6e8e7771af315fea79708a924fa9107f5 # v2.5.4
+        with:
+          provider: github
+          use-relative-cache-path: true
+      - name: Start Postgres
+        run: |
+          docker rm -f spindrift-test-db >/dev/null 2>&1 || true
+          docker run -d --name spindrift-test-db \
+            -e POSTGRES_USER=postgres \
+            -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=spindrift \
+            -e POSTGRES_INITDB_ARGS="-c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
+            -p 5432:5432 \
+            postgres:18-alpine
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3
+        with:
+          workload_identity_provider: projects/629296473058/locations/global/workloadIdentityPools/homelab/providers/github
+          project_id: homelab-ng
+          create_credentials_file: true
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Cache Bun store
+        if: env.SKIFF_CACHE_ROOT == ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.BUN_INSTALL_CACHE_DIR || '~/.bun/install/cache' }}
+          key: bun-store-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-store-${{ runner.os }}-
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: helm jq yq
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run build
+      - name: Wait for Postgres
+        run: |
+          for _ in $(seq 1 30); do
+            docker exec spindrift-test-db pg_isready -U postgres && exit 0
+            sleep 1
+          done
+          echo "Postgres did not become ready in time" >&2
+          exit 1
+      - run: bun run test
+      - name: Stop Postgres
+        if: always()
+        run: docker rm -f spindrift-test-db >/dev/null 2>&1 || true
+
+  check:
+    name: check
+    needs: plan
+    if: needs.plan.outputs.nix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-nix
+        with:
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: "true"
+      - uses: DeterminateSystems/flake-checker-action@11d17c5aa8be3ef10441e80f7b1e654882326191 # main
+      - run: nix flake check
+
+  go:
+    needs: plan
+    if: needs.plan.outputs.go_any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: ${{ fromJSON(needs.plan.outputs.go_modules) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache: ${{ hashFiles(format('{0}/go.sum', matrix.module)) != '' }}
+          cache-dependency-path: ${{ hashFiles(format('{0}/go.sum', matrix.module)) != '' && format('{0}/go.sum', matrix.module) || '' }}
+      - if: matrix.module == 'apps/fleetd'
+        run: dpkg -s libssl-dev >/dev/null 2>&1 || (sudo apt-get update -q && sudo apt-get install -yq libssl-dev)
+      - if: matrix.module == 'packages/pkcs11signer'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q softhsm2
+          echo PKCS11SIGNER_REQUIRE_SOFTHSM=1 >> "$GITHUB_ENV"
+      - run: go build ./...
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  pki-verify:
+    needs: plan
+    if: needs.plan.outputs.pki_verify == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/fml-pki/go.mod
+          cache: false
+      - run: go -C apps/fml-pki run . verify
+
+  rust:
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: apps/fml-ceremony/go.mod
+          cache: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/fml-derive-rs/target
+          key: rust-${{ runner.os }}-${{ hashFiles('apps/fml-derive-rs/Cargo.lock', 'apps/fml-derive-rs/rust-toolchain.toml') }}
+          restore-keys: |
+            rust-${{ runner.os }}-
+      - run: cargo fmt --manifest-path apps/fml-derive-rs/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path apps/fml-derive-rs/Cargo.toml --all-targets --locked -- -D warnings
+      - run: cargo test --manifest-path apps/fml-derive-rs/Cargo.toml --locked
+      - run: cargo build --release --locked --manifest-path apps/fml-derive-rs/Cargo.toml
+      - name: Go/Rust differential check
+        env:
+          FML_DERIVE_RS: ${{ github.workspace }}/apps/fml-derive-rs/target/release/fml-derive
+        run: go -C apps/fml-ceremony test ./derive/ -run TestDifferentialAgainstRust -v -count=1
+
+  shell:
+    needs: plan
+    if: needs.plan.outputs.shell == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: shfmt shellcheck jq yq
+      - env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run check:shell
+
+  comments:
+    needs: plan
+    if: needs.plan.outputs.comments == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile --filter @repo/comments
+      - run: bun packages/comments/cli.ts check
+
+  docs:
+    needs: plan
+    if: needs.plan.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile --filter wiki
+      - run: bash .github/scripts/docs-contract.sh
+      - run: bun test apps/wiki
+      - run: bun run --cwd apps/wiki build
+
+  skills:
+    needs: plan
+    if: needs.plan.outputs.skills == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: bash scripts/mate-profile.sh check
+
+  k8s:
+    needs: plan
+    if: needs.plan.outputs.k8s == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: helm kubectl yq promtool
+      - env:
+          EXPORT_MONITORING_DIR: ${{ runner.temp }}/monitoring
+          RENDERED_MONITORING_DIR: ${{ runner.temp }}/monitoring
+        run: |
+          set -euo pipefail
+          bash .github/scripts/render-cluster-apps.sh
+          bash .github/scripts/check-prometheus-rules.sh
+
+  topology:
+    needs: plan
+    if: needs.plan.outputs.topology == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: conftest
+      - env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
+        run: mise run check:topology
+
+  terraform-fmt:
+    needs: plan
+    if: needs.plan.outputs.terraform_any == 'true' || needs.plan.outputs.terraform_routing == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: opentofu
+      - run: tofu fmt -check -recursive
+      - if: needs.plan.outputs.terraform_routing == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - if: needs.plan.outputs.terraform_routing == 'true'
+        run: |
+          set -euo pipefail
+          bash .github/scripts/validation-impact_test.sh
+          bun test scripts/ci-plan.test.ts scripts/repository.test.js
+
+  terraform:
+    needs: plan
+    if: needs.plan.outputs.terraform_any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.plan.outputs.terraform_roots) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: opentofu
+      - run: tofu init -backend=false -input=false
+      - run: tofu validate
+      - run: tofu test
+
+  python:
+    needs: plan
+    if: needs.plan.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: |
+          set -euo pipefail
+          python3 -m unittest discover -s apps/keylime-policy -v
+          python3 -m unittest discover -s apps/radio-folly -v
+          python3 -m unittest scripts/test_radio_reader.py -v
+
+  dotnet:
+    needs: plan
+    if: needs.plan.outputs.dotnet == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: "11.0.x"
+      - run: dotnet test apps/lookout/tests/Lookout.Core.Tests --configuration Release
+      - run: dotnet run --project apps/helm/windows/checks/Checks.csproj
+
+  pbx:
+    needs: plan
+    if: needs.plan.outputs.pbx == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-nix
+        with:
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: "true"
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: kubectl yq
+      - name: Allow unprivileged network namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: |
+          set -euo pipefail
+          bash .github/scripts/pbx-inbound-walk_test.sh
+          bash .github/scripts/pbx-ari-users_test.sh
+          bash .github/scripts/pbx-check.sh
+
+  talos-parity:
+    needs: plan
+    if: needs.plan.outputs.talos_parity == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: opentofu talosctl go jq
+      - run: bash .github/scripts/talos-render-parity.sh
+
+  ci:
+    name: ci
+    if: always()
+    needs:
+      - plan
+      - validate
+      - check
+      - go
+      - pki-verify
+      - rust
+      - shell
+      - comments
+      - docs
+      - skills
+      - k8s
+      - topology
+      - terraform-fmt
+      - terraform
+      - python
+      - dotnet
+      - pbx
+      - talos-parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify all required checks succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          failed=$(jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "\(.key): \(.value.result)"' <<<"$NEEDS_JSON")
+          if [[ -n "$failed" ]]; then
+            printf '::error::CI gate failed:\n%s\n' "$failed"
+            exit 1
+          fi
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS_JSON"

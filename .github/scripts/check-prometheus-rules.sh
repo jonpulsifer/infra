@@ -11,7 +11,11 @@ for overlay in clusters/folly/monitoring clusters/offsite/monitoring; do
   site="$(basename "$(dirname "$overlay")")"
   mkdir -p "$WORK/$site"
   rendered="$WORK/$site.rendered"
-  kubectl kustomize "$overlay" >"$rendered"
+  if [[ -n "${RENDERED_MONITORING_DIR:-}" && -f "$RENDERED_MONITORING_DIR/$site.rendered" ]]; then
+    cp "$RENDERED_MONITORING_DIR/$site.rendered" "$rendered"
+  else
+    kubectl kustomize "$overlay" >"$rendered"
+  fi
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     yq eval-all "select(.kind == \"PrometheusRule\" and .metadata.name == \"$name\") | {\"groups\": .spec.groups}" \

@@ -1,0 +1,79 @@
+name: Open pin PR
+description: Commit staged or modified pin files to a branch, force-with-lease push, and open or update an auto-merging PR
+inputs:
+  app-id:
+    description: GitHub App ID for CD token minting
+    required: false
+    default: ""
+  app-private-key:
+    description: GitHub App private key
+    required: false
+    default: ""
+  fallback-token:
+    description: Fallback GITHUB_TOKEN when app credentials are unset
+    required: true
+  branch:
+    description: Target PR branch name
+    required: true
+  title:
+    description: Commit and PR title
+    required: true
+  body:
+    description: PR body text
+    required: true
+  paths:
+    description: Space-separated file paths to stage
+    required: true
+  auto-merge:
+    description: Enable squash auto-merge on the PR
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - id: app-token
+      if: inputs.app-id != '' && inputs.app-private-key != ''
+      uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.5.0
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.app-private-key }}
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token || inputs.fallback-token }}
+        APP_SLUG: ${{ steps.app-token.outputs.app-slug || 'github-actions' }}
+        PR_BRANCH: ${{ inputs.branch }}
+        PR_TITLE: ${{ inputs.title }}
+        PR_BODY: ${{ inputs.body }}
+        STAGE_PATHS: ${{ inputs.paths }}
+        AUTO_MERGE: ${{ inputs.auto-merge }}
+      run: |
+        set -euo pipefail
+        read -ra files <<<"$STAGE_PATHS"
+        git add -- "${files[@]}"
+        if git diff --cached --quiet; then
+          echo "No changes to pin"
+          exit 0
+        fi
+        git config user.name "${APP_SLUG}[bot]"
+        git config user.email "${APP_SLUG}[bot]@users.noreply.github.com"
+        git checkout -B "$PR_BRANCH"
+        git commit -m "$PR_TITLE"
+        if git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null 2>&1; then
+          git fetch origin "$PR_BRANCH"
+          git push --force-with-lease="refs/heads/${PR_BRANCH}:$(git rev-parse FETCH_HEAD)" origin "HEAD:refs/heads/${PR_BRANCH}"
+        else
+          git push origin "HEAD:refs/heads/${PR_BRANCH}"
+        fi
+
+        existing=$(gh pr list --head "$PR_BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+        if [[ -n "$existing" ]]; then
+          gh pr edit "$existing" --title "$PR_TITLE" --body "$PR_BODY"
+          pr_num="$existing"
+        else
+          pr_url=$(gh pr create --base main --head "$PR_BRANCH" --title "$PR_TITLE" --body "$PR_BODY")
+          pr_num="${pr_url##*/}"
+        fi
+        if [[ "$AUTO_MERGE" == "true" ]]; then
+          gh pr merge "$pr_num" --auto --squash || true
+        fi

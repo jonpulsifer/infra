@@ -12,7 +12,7 @@ terraform_root_for_path() {
   directory=$(dirname "$path")
 
   while [[ "$directory" != "." && "$directory" != "/" ]]; do
-    if compgen -G "$directory/*.tf" >/dev/null; then
+    if compgen -G "$directory/*.tf" >/dev/null && grep -q 'backend "' "$directory"/*.tf 2>/dev/null; then
       printf 'terraform:%s\n' "$directory"
       return
     fi
@@ -20,61 +20,88 @@ terraform_root_for_path() {
   done
 }
 
-targets() {
-  local path root
-  declare -A target_set=()
+module_callers() {
+  local mod_path="$1" root
+  while IFS= read -r root; do
+    [[ -n "$root" ]] || continue
+    if grep -qE "source[[:space:]]*=[[:space:]]*\"[^\"]*${mod_path#terraform/}" "$root"/*.tf 2>/dev/null; then
+      printf 'terraform:%s\n' "$root"
+    fi
+  done < <(terraform_roots)
+}
+
+emit_targets() {
+  local path root target caller
 
   while IFS= read -r path; do
     path=${path%\\}
     [[ -n "$path" ]] || continue
     case "$path" in
-      flake.nix | flake.lock | nix/* | apps/ddnsd/* | apps/fleetd/* | clusters/folly/config/cluster-topology.json | clusters/offsite/config/cluster-topology.json | clusters/folly/config/anchor-topology.json | .github/workflows/nix-ci.yaml)
-        target_set["nix:flake-check"]=1
+      flake.nix | flake.lock | shell.nix | nix/* | apps/ddnsd/* | apps/fleetd/* | clusters/folly/config/cluster-topology.json | clusters/offsite/config/cluster-topology.json | clusters/folly/config/anchor-topology.json | .github/workflows/ci.yml | .github/workflows/nix-build.yml)
+        printf 'nix:flake-check\n'
         ;;
-      clusters/folly/talos/talos.tf | clusters/folly/talos/netboot.json | clusters/folly/talos/secureboot/* | .github/scripts/talos-uki-verify.sh)
-        target_set["nix:flake-check"]=1
+      clusters/folly/talos/talos.tf | clusters/folly/talos/netboot.json | clusters/folly/talos/secureboot/* | clusters/folly/fleet/classes.json | clusters/folly/fleet/class-inputs.json | .github/scripts/talos-uki-verify.sh)
+        printf 'nix:flake-check\n'
         ;;
       clusters/folly/inventory/nodes.yaml)
-        target_set["nix:flake-check"]=1
+        printf 'nix:flake-check\n'
         ;;
     esac
 
     case "$path" in
-      .github/scripts/validation-impact.sh | .github/workflows/terraform.yml)
+      .github/scripts/validation-impact.sh | .github/workflows/ci.yml)
         while IFS= read -r root; do
-          target_set["terraform:$root"]=1
+          printf 'terraform:%s\n' "$root"
         done < <(terraform_roots)
         ;;
       clusters/folly/config/anchor-topology.json)
-        target_set["terraform:terraform/network/unifi/folly"]=1
-        target_set["terraform:terraform/netbox/folly"]=1
+        printf 'terraform:terraform/network/unifi/folly\n'
+        printf 'terraform:terraform/netbox/folly\n'
         ;;
       terraform/network/unifi/folly/clients.yaml)
-        target_set["terraform:terraform/network/unifi/folly"]=1
+        printf 'terraform:terraform/network/unifi/folly\n'
         ;;
       clusters/folly/inventory/nodes.yaml)
-        target_set["terraform:terraform/netbox/folly"]=1
-        target_set["terraform:terraform/network/unifi/folly"]=1
-        target_set["terraform:clusters/folly/talos"]=1
+        printf 'terraform:terraform/netbox/folly\n'
+        printf 'terraform:terraform/network/unifi/folly\n'
+        printf 'terraform:clusters/folly/talos\n'
+        ;;
+      clusters/folly/fleet/classes.json)
+        compgen -G "clusters/folly/talos/*.tf" >/dev/null && printf 'terraform:clusters/folly/talos\n'
+        ;;
+      clusters/base/config/kube-login.json | terraform/network/tailscale/fleet.tf.json)
+        compgen -G "clusters/folly/talos/*.tf" >/dev/null && printf 'terraform:clusters/folly/talos\n'
+        compgen -G "clusters/offsite/talos/*.tf" >/dev/null && printf 'terraform:clusters/offsite/talos\n'
+        if [[ "$path" == terraform/network/tailscale/fleet.tf.json ]]; then
+          printf 'terraform:terraform/network/tailscale\n'
+        fi
         ;;
       clusters/*/config/cluster-topology.json)
         root="clusters/$(cut -d/ -f2 <<<"$path")/talos"
-        compgen -G "$root/*.tf" >/dev/null && target_set["terraform:$root"]=1
+        compgen -G "$root/*.tf" >/dev/null && printf 'terraform:%s\n' "$root"
         if [[ "$path" == clusters/folly/* ]] && compgen -G "terraform/netbox/folly/*.tf" >/dev/null; then
-          target_set["terraform:terraform/netbox/folly"]=1
+          printf 'terraform:terraform/netbox/folly\n'
         fi
         ;;
       terraform/network/tailscale/policy/*)
-        target_set["terraform:terraform/network/tailscale"]=1
+        printf 'terraform:terraform/network/tailscale\n'
         ;;
-      *.tf | *.tftest.hcl | */.terraform.lock.hcl)
+      *.tf | *.tf.json | *.tftest.hcl | */.terraform.lock.hcl)
         target=$(terraform_root_for_path "$path" || true)
-        [[ -n "${target:-}" ]] && target_set["$target"]=1
+        if [[ -n "${target:-}" ]]; then
+          printf '%s\n' "$target"
+        elif [[ "$path" == terraform/modules/* ]]; then
+          while IFS= read -r caller; do
+            [[ -n "$caller" ]] && printf '%s\n' "$caller"
+          done < <(module_callers "$(dirname "$path")")
+        fi
         ;;
     esac
   done
+}
 
-  printf '%s\n' "${!target_set[@]}" | sort
+targets() {
+  emit_targets | sort -u
 }
 
 terraform_roots() {

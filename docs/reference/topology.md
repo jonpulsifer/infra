@@ -44,11 +44,11 @@ On folly, only the `monitoring` and `storage` Flux Kustomizations substitute fro
 
 | Check | What it enforces | Where it runs |
 | --- | --- | --- |
-| Topology contract | Each `cluster-topology.json` is the `flux-system/cluster-topology` ConfigMap, has flat string data and every required key, holds valid addresses, CIDRs, port and ASNs, and does not overlap the other cluster. Old School's `NODE_ADDRESSES` is a JSON object of hostname to address, each address is in `K8S_NODE_CIDR` and belongs to one node, and `API_SERVER_IP` is a node's address. Folly's file must not set `NODE_ADDRESSES`, and must set `K8S_DHCP_CIDR` inside `K8S_NODE_CIDR`, clear of `ROUTER_IP` and `API_SERVER_IP`. | `.github/workflows/topology-contract.yml`, with the conftest policy `.github/policy/cluster-topology.rego` |
+| Topology contract | Each `cluster-topology.json` is the `flux-system/cluster-topology` ConfigMap, has flat string data and every required key, holds valid addresses, CIDRs, port and ASNs, and does not overlap the other cluster. Old School's `NODE_ADDRESSES` is a JSON object of hostname to address, each address is in `K8S_NODE_CIDR` and belongs to one node, and `API_SERVER_IP` is a node's address. Folly's file must not set `NODE_ADDRESSES`, and must set `K8S_DHCP_CIDR` inside `K8S_NODE_CIDR`, clear of `ROUTER_IP` and `API_SERVER_IP`. | `.github/workflows/ci.yml` (`topology`), with the conftest policy `.github/policy/cluster-topology.rego` |
 | Anchor address preconditions | Each lab host address in `anchor-topology.json` matches its reservation in `terraform/network/unifi/folly/clients.yaml` | The plan of `terraform/network/unifi/folly` |
 | Node addresses outside DHCP | On Folly no [hardware inventory](inventory.md) address is in `K8S_DHCP_CIDR`, and a node with a static address in the Talos module is in `K8S_NODE_CIDR` and outside `K8S_DHCP_CIDR`. On Old School each node has a MAC under `k8s` in `terraform/network/unifi/offsite/clients.yaml`, reserved at its `NODE_ADDRESSES` value. | The plans of `terraform/network/unifi/<site>` and `clusters/folly/talos` |
 | Node addresses | A folly node's address is in `K8S_NODE_CIDR`, is shared with no other node, and `API_SERVER_IP` is a node's address | The plan of `terraform/netbox/folly` |
-| Nix evaluation | Every host still evaluates with the new values | `nix-ci.yaml`, on a change to any topology file |
+| Nix evaluation | Every host still evaluates with the new values | `.github/workflows/ci.yml` (`check`), on a change to any topology file |
 
 The topology contract does not check `anchor-topology.json`.
 
