@@ -1300,11 +1300,6 @@ export function AppShell({
                 ? !!fetchedSessions.me.person.superAdmin
                 : isSettingsOwner(principal)
             }
-            crewOwner={
-              fetchedSessions.me
-                ? !!fetchedSessions.me.person.owner
-                : isSettingsOwner(principal)
-            }
           />
           {WORKSPACE.some(
             (item) =>
@@ -1350,11 +1345,6 @@ export function AppShell({
         superAdmin={
           fetchedSessions.me
             ? !!fetchedSessions.me.person.superAdmin
-            : isSettingsOwner(principal)
-        }
-        crewOwner={
-          fetchedSessions.me
-            ? !!fetchedSessions.me.person.owner
             : isSettingsOwner(principal)
         }
         canManageAgents={fetchedSessions.me?.canManageAgents === true}

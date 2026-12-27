@@ -138,12 +138,10 @@ export function visibleSettings(
   owner: boolean,
   chatAdmin = owner,
   superAdmin = owner,
-  crewOwner = owner,
 ) {
   return SETTINGS.filter(({ group, id }) => {
     if (group === 'Personal') return true;
     if (group === 'kthx platform') return owner;
-    if (id === 'people') return chatAdmin && crewOwner;
     if (id === 'policies') return chatAdmin && superAdmin;
     return chatAdmin;
   });

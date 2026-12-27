@@ -147,8 +147,7 @@ export function MateSettingsPanel({
       : isSettingsOwner(principal);
   const adminAllowed = me?.person.admin === true;
   const policyAllowed = adminAllowed && me?.person.superAdmin === true;
-  const accessAllowed =
-    adminAllowed && me?.person.owner === true && !memberView;
+  const accessAllowed = adminAllowed && !memberView;
   const privileged =
     metadata?.group === 'Crew administration' ||
     metadata?.group === 'Infrastructure';
@@ -334,7 +333,10 @@ export function MateSettingsPanel({
           {accessAllowed && (
             <VisitedPage active={page === 'people'}>
               <PeopleAccess onSaved={loadMe} onDirtyChange={setPeopleDirty} />
-              {owner && principal?.installationOwner && <MemberPicker />}
+              {owner &&
+                principal?.installationOwner &&
+                me.person.owner &&
+                me.person.superAdmin && <MemberPicker />}
             </VisitedPage>
           )}
           {adminAllowed && (

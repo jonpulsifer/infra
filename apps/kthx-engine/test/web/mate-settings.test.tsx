@@ -491,6 +491,44 @@ describe('MateSettingsPanel routed pages', () => {
     dom.document.body.removeChild(container);
   });
 
+  test.each([true, false])(
+    'keeps member view in People for the directly signed-in owner only (bound=%s)',
+    async (bound) => {
+      const host = dom.document.createElement('div');
+      const root = createRoot(host as unknown as Element);
+      const requests: string[] = [];
+      globalThis.fetch = (async (input) => {
+        const path = String(input);
+        requests.push(path);
+        if (path === '/api/mate/me') return Response.json(makeMe());
+        if (path === '/api/mate/admin/people')
+          return Response.json({ canEdit: bound, people: [], targets: [] });
+        if (path === '/api/mate/impersonations')
+          return Response.json({ members: [] });
+        return new Response(null, { status: 404 });
+      }) as typeof fetch;
+      try {
+        await act(async () => {
+          root.render(
+            <MateSettingsPanel
+              principal={{ ...settingsOwner, installationOwner: bound }}
+              path="/settings/people"
+              onNavigate={() => {}}
+            />,
+          );
+          await flush();
+        });
+        expect(visibleText(host).includes('Impersonate a member')).toBe(bound);
+        expect(requests.includes('/api/mate/admin/people')).toBe(true);
+        expect(requests.includes('/api/mate/admin/overview')).toBe(false);
+        expect(requests.includes('/api/mate/impersonations')).toBe(bound);
+      } finally {
+        await act(async () => root.unmount());
+        globalThis.fetch = realFetch;
+      }
+    },
+  );
+
   describe('Personal chat repository grants', () => {
     const empty: PersonalGithubSettings = {
       revision: 3,

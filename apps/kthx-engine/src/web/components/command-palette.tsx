@@ -117,14 +117,13 @@ export function paletteItems(
   settingsOwner = isAdmin,
   chatAdmin = settingsOwner,
   superAdmin = settingsOwner,
-  crewOwner = settingsOwner,
 ): readonly PaletteItem[] {
   const verbs: PaletteItem[] = [
     ...VERBS.filter((item) => {
       if (item.path === '/agents') return canManageAgents;
       return isAdmin || item.path !== '/apps/new';
     }),
-    ...visibleSettings(settingsOwner, chatAdmin, superAdmin, crewOwner).map(
+    ...visibleSettings(settingsOwner, chatAdmin, superAdmin).map(
       ({ id, label, keywords, group }) => ({
         id: `go:/settings/${id}`,
         group: 'Settings',
@@ -294,7 +293,6 @@ export function CommandPalette({
   settingsOwner = isAdmin,
   chatAdmin = settingsOwner,
   superAdmin = settingsOwner,
-  crewOwner = settingsOwner,
   settingsOnly = false,
   onNavigate,
   open,
@@ -306,7 +304,6 @@ export function CommandPalette({
   readonly settingsOwner?: boolean;
   readonly chatAdmin?: boolean;
   readonly superAdmin?: boolean;
-  readonly crewOwner?: boolean;
   readonly settingsOnly?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly open: boolean;
@@ -386,7 +383,6 @@ export function CommandPalette({
     settingsOwner,
     chatAdmin,
     superAdmin,
-    crewOwner,
   );
   const shown = filterPalette(
     settingsOnly

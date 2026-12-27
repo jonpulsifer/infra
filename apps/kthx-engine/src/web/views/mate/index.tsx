@@ -1450,8 +1450,8 @@ function MateWorkspace({
                             }}
                             defaultModel={defaultModel}
                             savingDefault={savingDefault}
-                            onSaveDefault={(next) =>
-                              void saveDefaultModel(next)
+                            onSaveDefault={
+                              memberView ? undefined : saveDefaultModel
                             }
                             inputRef={composerInput}
                           />
@@ -1699,8 +1699,8 @@ function MateWorkspace({
                             }
                             defaultModel={defaultModel}
                             savingDefault={savingDefault}
-                            onSaveDefault={(next) =>
-                              void saveDefaultModel(next)
+                            onSaveDefault={
+                              memberView ? undefined : saveDefaultModel
                             }
                             activeModel={running ? turnModel : undefined}
                             inputRef={composerInput}

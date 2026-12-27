@@ -70,7 +70,7 @@ export function ModelPicker({
   readonly onPick: (model: string, effort: string) => void;
   readonly defaultModel: string | null;
   readonly savingDefault: boolean;
-  readonly onSaveDefault: (model: string | null) => void;
+  readonly onSaveDefault?: (model: string | null) => void;
   readonly inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
   const [compact, setCompact] = useState(false);
@@ -255,35 +255,37 @@ export function ModelPicker({
             })}
           </>
         )}
-        <div className="mt-1 border-t border-border pt-2">
-          <p className="px-3 text-xs text-muted-foreground">
-            New chats:{' '}
-            {defaultModel ? modelDisplayName(defaultModel) : 'agent default'}
-          </p>
-          <button
-            type="button"
-            className={row}
-            disabled={
-              !models.includes(target) ||
-              target === defaultModel ||
-              savingDefault
-            }
-            onClick={() => onSaveDefault(target)}
-          >
-            <Star className="size-4 shrink-0" />
-            Set {modelDisplayName(target)} as default
-          </button>
-          {defaultModel && (
+        {onSaveDefault && (
+          <div className="mt-1 border-t border-border pt-2">
+            <p className="px-3 text-xs text-muted-foreground">
+              New chats:{' '}
+              {defaultModel ? modelDisplayName(defaultModel) : 'agent default'}
+            </p>
             <button
               type="button"
               className={row}
-              disabled={savingDefault}
-              onClick={() => onSaveDefault(null)}
+              disabled={
+                !models.includes(target) ||
+                target === defaultModel ||
+                savingDefault
+              }
+              onClick={() => onSaveDefault(target)}
             >
-              Reset to agent default
+              <Star className="size-4 shrink-0" />
+              Set {modelDisplayName(target)} as default
             </button>
-          )}
-        </div>
+            {defaultModel && (
+              <button
+                type="button"
+                className={row}
+                disabled={savingDefault}
+                onClick={() => onSaveDefault(null)}
+              >
+                Reset to agent default
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </>
   );

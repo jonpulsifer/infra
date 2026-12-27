@@ -2410,6 +2410,8 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     if (this.stopped) return failed(503, 'Crew is restarting');
+    if (request.headers.has('x-mate-member-view'))
+      return failed(403, 'Personal defaults cannot be changed in member view.');
     const set = this.deps.setModelDefault;
     if (!set) return failed(503, STORE_DOWN);
     const { model } = await this.body(

@@ -168,7 +168,6 @@ export function SettingsScreen({
     owner,
     canSeeChatAdministration(sessions, owner),
     sessions.me ? !!sessions.me.person.superAdmin : owner,
-    sessions.me ? !!sessions.me.person.owner : owner,
   );
   const route = settingsRoute(path);
   const page =

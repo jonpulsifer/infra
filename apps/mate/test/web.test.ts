@@ -574,6 +574,10 @@ describe('the trust rule', () => {
     });
     expect(memberMe).not.toHaveProperty('defaultSprite');
     expect(
+      (await call('PUT', { model: null }, kidHeaders(first), '/api/me/model'))
+        .status,
+    ).toBe(403);
+    expect(
       (await call('PUT', { sprite: null }, kidHeaders(first), '/api/me/sprite'))
         .status,
     ).toBe(403);

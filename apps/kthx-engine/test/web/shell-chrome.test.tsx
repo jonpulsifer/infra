@@ -529,12 +529,9 @@ describe('the palette searches what the installation has', () => {
     ] as const)
       expect(filterPalette(owner, term)[0]?.path).toBe(`/settings/${path}`);
     expect(filterPalette(owner, 'budget')).toHaveLength(0);
-    const admin = paletteItems(all, false, true, false, true, false, false);
-    expect(
-      admin.some(
-        (i) => i.path === '/settings/people' || i.path === '/settings/policies',
-      ),
-    ).toBe(false);
+    const admin = paletteItems(all, false, true, false, true, false);
+    expect(admin.some((i) => i.path === '/settings/policies')).toBe(false);
+    expect(admin.some((i) => i.path === '/settings/people')).toBe(true);
     expect(admin.some((i) => i.path === '/settings/knowledge')).toBe(true);
     const limited = paletteItems(all, true, false, true, false);
     expect(limited.some((item) => item.path === '/settings/people')).toBe(

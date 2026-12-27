@@ -48,7 +48,7 @@ test('a stored view never silently routes requests as the owner, even after expi
   expect(matchesMember(view, null)).toBe(false);
 });
 
-test('only the bound owner sees impersonation on Account, not passkey management', () => {
+test('account links to administration without embedding impersonation or passkey management', () => {
   const account = (installationOwner: boolean, personId?: string) =>
     renderToStaticMarkup(
       <SettingsScreen
@@ -70,10 +70,12 @@ test('only the bound owner sees impersonation on Account, not passkey management
     expect(page).toContain('Alex');
     expect(page).toContain(personId ? 'Tailscale' : 'Passkey');
     expect(page).toContain('>Owner<');
-    expect(page).toContain('Impersonate a member');
+    expect(page).not.toContain('Impersonate a member');
+    expect(page).toContain('/settings/people');
     expect(page).not.toContain('Owner passkeys');
     expect(page).toContain('Agent tokens');
-    expect(page).toContain('Follow the system theme');
+    expect(page).toContain('/settings/appearance');
+    expect(page).not.toContain('Follow the system theme');
   }
   const other = account(false, 'alex');
   expect(other).toContain('>User<');

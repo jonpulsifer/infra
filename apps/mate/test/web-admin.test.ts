@@ -2905,9 +2905,9 @@ describe('web admin API', () => {
       },
     });
     expect(savedLimits.status).toBe(400);
-    const saved = await settingsStore.readAll();
+    const persisted = await settingsStore.readAll();
     for (const key of ['profileLimits', 'maxTurnsPerDay', 'maxTurnsPerThread'])
-      expect(saved).not.toHaveProperty(key);
+      expect(persisted).not.toHaveProperty(key);
   });
 
   test('an admin can save and run a schedule, while other callers cannot edit it', async () => {
