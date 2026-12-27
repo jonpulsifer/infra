@@ -26,6 +26,7 @@ describe('the site workspace', () => {
   test('restricted links preserve the current console and deep path without sharing a login', () => {
     const url = 'https://acme.sites.example/notes?q=1#today';
     for (const origin of [
+      'https://crew.kthx.dev',
       'https://tail.test',
       'https://folly.test',
       'https://control.test',
@@ -48,18 +49,13 @@ describe('the site workspace', () => {
     }
   });
 
-  test('Crew opens private sites through the Sites edge, not its blocked management API', () => {
-    const url = 'https://acme.kthx.dev/notes?q=1#today';
-    expect(siteLink('acme', 'private', url, 'https://crew.kthx.dev')).toBe(url);
-  });
-
-  test('a Crew preview loads the site without calling the management API', async () => {
+  test('an authenticated Crew preview uses the site handoff', async () => {
     const calls: string[] = [];
     const dom = installDomShim({
       location: { origin: 'https://crew.kthx.dev' },
       fetch: async (path: string) => {
         calls.push(path);
-        return Response.json({});
+        return Response.json({ url: 'https://acme.kthx.dev/_kthx/handoff' });
       },
     });
     const host = dom.document.createElement('div');
@@ -77,9 +73,9 @@ describe('the site workspace', () => {
           />,
         );
       });
-      expect(calls).toEqual([]);
+      expect(calls).toEqual(['/api/kthx-sites/acme/handoff']);
       expect(host.childNodes[0]?.getAttribute('src')).toBe(
-        'https://acme.kthx.dev/?_preview=3',
+        'https://acme.kthx.dev/_kthx/handoff',
       );
     } finally {
       act(() => root.unmount());

@@ -1,5 +1,4 @@
 import type { MouseEvent } from 'react';
-import { isCrewHost } from '../../../crew.ts';
 import { memberView } from '../../../impersonation.ts';
 import { notify } from '../../../ui/toast.tsx';
 import { api } from './api.ts';
@@ -24,7 +23,6 @@ export function siteLink(
   if (visibility === 'household') return internalSiteUrl(site, href);
   if (!origin || visibility !== 'private') return href;
   if (memberView) return `/sites/${encodeURIComponent(site)}`;
-  if (isCrewHost(origin)) return href;
   const { pathname, search, hash } = new URL(href, origin);
   const next = pathname + search + hash;
   return (
@@ -49,7 +47,7 @@ export function openSiteWithHandoff(
     });
     return;
   }
-  if (isCrewHost() || event.currentTarget.getAttribute('href') !== href) return;
+  if (event.currentTarget.getAttribute('href') !== href) return;
   const tab = window.open('', '_blank');
   if (!tab) return;
   event.preventDefault();
