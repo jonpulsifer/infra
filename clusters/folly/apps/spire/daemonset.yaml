@@ -30,7 +30,7 @@ spec:
         lolwtf.ca/tpm: "true"
       initContainers:
         - name: devid-init
-          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:f0cca17f5d8a489678cc743d319e1297abcbcdb81489a263172047bba3ad89b6
+          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:ba1a338166a42d23d0e919ecedf203b962cefb190f4ca59cc902d7ea82c27534
           imagePullPolicy: IfNotPresent
           command: ["/opt/spire/bin/spire-devid-init"]
           env:
@@ -70,7 +70,7 @@ spec:
               mountPath: /run/spire/agent
       containers:
         - name: spire-agent
-          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:f0cca17f5d8a489678cc743d319e1297abcbcdb81489a263172047bba3ad89b6
+          image: ghcr.io/jonpulsifer/spire-agent-tpm:latest@sha256:ba1a338166a42d23d0e919ecedf203b962cefb190f4ca59cc902d7ea82c27534
           imagePullPolicy: IfNotPresent
           args: ["-config", "/run/spire/agent/agent.conf"]
           env:
