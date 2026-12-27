@@ -1,6 +1,6 @@
 baseURL: "/"
 title: "pulsifer.ca"
-languageCode: "en-us"
+locale: "en-us"
 theme: "wip"
 
 params:
