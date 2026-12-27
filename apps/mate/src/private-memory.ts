@@ -2,11 +2,26 @@ import type { SQL } from 'bun';
 import { z } from 'zod';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
 
+export const SCOPED_MEMORY_MAX = 16_000;
+
+export class MemoryFull extends Error {
+  constructor() {
+    super(
+      'Make room first. Memories and suggestions share 16,000 characters and 100 entries.',
+    );
+  }
+}
+
+export function checkPrivateCapacity(entries: string[]) {
+  if (entries.length > 100 || entries.join('\n\n').length > SCOPED_MEMORY_MAX)
+    throw new MemoryFull();
+}
+
 const text = z
   .string()
   .trim()
   .min(1)
-  .max(16000)
+  .max(SCOPED_MEMORY_MAX)
   .refine((value) => !value.includes('\0'));
 const existing = {
   id: z.union([z.literal('legacy'), z.uuid()]),
@@ -50,11 +65,16 @@ export class PrivateFacts {
     remaining: number,
     capture?: (record: () => Promise<void>) => void,
   ) {
-    const facts = await this.list(owner);
+    await this.ready();
+    const facts = await this.sql<Pick<Fact, 'revision' | 'text'>[]>`
+      SELECT revision, text FROM mate_private_facts
+      WHERE owner = ${owner} AND NOT paused AND NOT pending
+      ORDER BY created_at, id
+    `;
     const included: string[] = [];
     const lines: string[] = [];
     for (const fact of facts) {
-      if (fact.paused || fact.pending || fact.text.length > remaining) continue;
+      if (fact.text.length > remaining) continue;
       included.push(fact.revision);
       lines.push(fact.text);
       remaining -= fact.text.length + 2;
@@ -99,8 +119,7 @@ export class PrivateFacts {
           ...rows.filter((row) => row !== current).map((row) => row.text),
           change.text,
         ].filter(Boolean);
-        if (contents.join('\n\n').length > 16000 || contents.length > 100)
-          return 'full';
+        checkPrivateCapacity(contents);
       }
       if (current) {
         const updated = 'text' in change ? change.text : current.text;
@@ -171,14 +190,6 @@ export async function privateMemoryRoute(
             { error: 'Review pending suggestions separately.' },
             400,
           );
-        if (result === 'full')
-          return reply(
-            {
-              error:
-                'Make room first. Memories and suggestions share 16,000 characters and 100 entries.',
-            },
-            400,
-          );
       }
       if (change.action === 'suggest') return reply({ pending: true });
     }
@@ -194,7 +205,9 @@ export async function privateMemoryRoute(
         ...facts,
       ],
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof MemoryFull)
+      return reply({ error: error.message }, 400);
     return reply({ error: 'Memory store unavailable.' }, 503);
   }
 }

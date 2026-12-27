@@ -1,7 +1,11 @@
 import type { SQL } from 'bun';
-import { PrivateFacts } from './private-memory.ts';
+import {
+  checkPrivateCapacity,
+  PrivateFacts,
+  SCOPED_MEMORY_MAX,
+} from './private-memory.ts';
 
-export const SCOPED_MEMORY_MAX = 16_000;
+export { SCOPED_MEMORY_MAX };
 export const WORKFLOW_MEMORY_LIMIT = 4_000;
 export type ScopedMemoryKey = Readonly<{
   scope: 'user' | 'agent' | 'workflow';
@@ -186,12 +190,7 @@ export class PostgresScopedMemory implements ScopedMemoryStore {
         const facts = await tx<
           { text: string }[]
         >`SELECT text FROM mate_private_facts WHERE owner=${id}`;
-        if (
-          [text, ...facts.map((fact) => fact.text)].join('\n\n').length >
-            SCOPED_MEMORY_MAX ||
-          facts.length >= 100
-        )
-          throw new RangeError('Memory is full');
+        checkPrivateCapacity([text, ...facts.map((fact) => fact.text)]);
       }
       if (text === '') {
         await tx`DELETE FROM mate_scoped_memory WHERE scope = ${scope} AND subject = ${id}`;

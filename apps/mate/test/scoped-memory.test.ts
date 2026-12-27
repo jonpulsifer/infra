@@ -501,6 +501,16 @@ test('private entries keep provenance, revision checks and pauses separate, incl
       })
     ).status,
   ).toBe(200);
+  expect(
+    (
+      await request({
+        action: 'edit',
+        id: 'legacy',
+        revision: (await list())[0].revision,
+        text: 'x'.repeat(SCOPED_MEMORY_MAX),
+      })
+    ).status,
+  ).toBe(400);
   expect(await prompt()).toBe('Previous fact');
   expect((await request({ action: 'suggest', text: 'Ignored' })).status).toBe(
     200,
