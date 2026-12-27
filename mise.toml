@@ -26,10 +26,6 @@ terraform-docs = { version = "0.25.1", lazy = true }
 trivy = { version = "0.77.0", lazy = true }
 yq = { version = "4.55.1", lazy = true }
 
-[tasks."claude:auto"]
-description = "Start Claude in auto mode for this repository"
-run = "claude --permission-mode auto"
-
 [tasks.devshell]
 description = "Enter the Nix dev shell"
 run = "nix develop"
@@ -166,9 +162,21 @@ run = "python3 -m unittest discover -s apps/keylime-policy -v"
 description = "Rewrite apps/keylime-policy/testdata/riptide-eventlog.json from the binary log"
 run = "nix shell nixpkgs#tpm2-tools -c tpm2_eventlog --eventlog-version=2 apps/fleetd/attest/testdata/riptide-eventlog.bin | yq -o=json > apps/keylime-policy/testdata/riptide-eventlog.json"
 
+[tasks."fleet:audit"]
+description = "Report persistent Flux failures and stalled rollouts on both clusters (read-only)"
+run = "bash .agents/skills/fleet-reliability/audit.sh --report"
+
+[tasks.unifi]
+description = "Inspect a UniFi console (args: summary, find TERM, help)"
+run = "bash .agents/skills/unifi-network/unifi.sh"
+
+[tasks."net:health"]
+description = "Compare Starlink, WAN and Wi-Fi records (args: summary, client TERM, help)"
+run = "bash .agents/skills/unifi-network/net-health.sh"
+
 [tasks."mate:profile:check"]
 description = "Validate the local skill catalog and print its JSON inventory"
-run = "bash scripts/mate-profile.sh check"
+run = "bash scripts/mate-profile.sh inventory"
 
 [tasks."radio:bootstrap-reader"]
 description = "Owner workstation: escrow and install the Radio Folly reader"
@@ -364,7 +372,7 @@ run = [
 ]
 
 [tasks."check:skills"]
-description = "Validate the local skill catalog"
+description = "Validate the local skill catalog and run offline helper tests"
 run = "bash scripts/mate-profile.sh check"
 
 [tasks."check:k8s"]

@@ -1,11 +1,8 @@
 # Domain docs
 
-This page tells agent skills, such as `domain-modeling` and `diagnosing-bugs`,
-where the repo's domain documentation is and how to read it.
-
 ## Read order
 
-1. `AGENTS.md` at the repo root. `CLAUDE.md` is a symlink to it.
+1. `AGENTS.md` at the repo root.
 2. The wiki pages in `docs/`. Start at `docs/platform/index.md`, then read the
    page for the area you will change.
 

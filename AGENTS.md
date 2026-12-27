@@ -20,8 +20,9 @@ Always pass the context explicitly.
   `.github/scripts/validation-impact.sh targets` and [request missing
   plans](docs/runbooks/apply-an-opentofu-change.md). Atlantis apply also merges.
   A Talos installer image change reboots the node.
-- NixOS auto-upgrades replace branch deployments with `main`. Check the host's
-  upgrade policy before deploying outside `main`.
+- Leave host builds to CI. NixOS auto-upgrades replace branch deployments
+  with `main`. Check the [host upgrade policy](docs/runbooks/deploy-a-nixos-host.md)
+  before deploying outside `main`.
 - Never expose decrypted secrets in output, logs, commits, docs or PRs. Use
   only the task identity, never the owner's key. See [SOPS](docs/runbooks/manage-sops-secrets.md).
 - Keep tickets in `jonpulsifer/factory`, not in this public repo or local files.
@@ -46,7 +47,12 @@ Nix work uses `mise run devshell`. See [runbooks](docs/runbooks/index.md).
 - `mise run pr:preflight --json` reports branch state, suggested checks and
   infrastructure targets. Run the [relevant checks](docs/runbooks/test-a-change.md).
 - `mise run pr:inspect <number> --json` reports PR status.
-- `mise run mate:profile:check` validates `.agents/skills/` and prints JSON.
+- For [Flux](docs/runbooks/apply-a-kubernetes-change.md), check substitutions
+  separately from local renders. `mise run flux:diagnose <site> <namespace> <name> --json`
+  reports sync status.
+- `mise run check:skills` validates `.agents/skills/` and runs offline tests.
+  Keep repeatable steps in scripts and error handling in the failing command.
+  Reserve skills for decisions that tools and runbooks do not cover.
 
 ## Writing rule for these docs
 

@@ -104,11 +104,20 @@ describe('ci-plan', () => {
     expect(classInputs.talosParity).toBe(true);
   });
 
-  test('routes skills edits to skills and docs, and k8s skips talos edits', () => {
-    const skillPlan = planForFiles(graph, ['.agents/skills/weather/SKILL.md']);
-    expect(skillPlan.skills).toBe(true);
-    expect(skillPlan.docs).toBe(true);
+  test('routes skill instructions and nested resources to the runtime tests', () => {
+    for (const path of [
+      '.agents/skills/fleet-reliability/SKILL.md',
+      '.agents/skills/unifi-network/site/index.html',
+    ]) {
+      const skillPlan = planForFiles(graph, [path]);
+      expect(skillPlan.typescript).toBe(true);
+      expect(skillPlan.skills).toBe(true);
+      expect(skillPlan.docs).toBe(true);
+    }
+    expect(planForFiles(graph, ['.agents/other']).typescript).toBe(false);
+  });
 
+  test('k8s skips talos edits', () => {
     const talosPlan = planForFiles(graph, ['clusters/folly/talos/talos.tf']);
     expect(talosPlan.k8s).toBe(false);
     expect(talosPlan.nix).toBe(true);

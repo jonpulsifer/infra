@@ -233,5 +233,6 @@ description: <What the procedure does, in one sentence.>
 Code carries no comments. Express constraints in names, types or tests. Apply [what to keep](#what-to-keep) before moving anything to the wiki.
 
 - `mise run comments:check` enforces the ban with a ratchet. `packages/comments/baseline.json` lists the comment lines each file may still hold, and a count can only shrink.
-- After you delete comments, run `mise run comments:update` to tighten the baseline.
+- Review `mise run comments:list <path>` before `mise run comments:strip <path>`. Strip removes every counted comment under the path. Keep non-obvious constraints in tests or the relevant runbook. If a comment tracks unfinished work, follow `docs/agents/issue-tracker.md` before you remove it.
+- Review the diff for changes to strings and directives. Run `mise run comments:update` to tighten the baseline, then `mise run comments:check`.
 - A comment that a tool reads is a directive, and the ratchet ignores it: `biome-ignore`, `@ts-expect-error`, `shellcheck disable`, build tags, `# renovate:` annotations, the version label after a pinned digest, and shebangs. `DIRECTIVES` in `packages/comments/comments.ts` lists them.

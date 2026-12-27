@@ -20,10 +20,8 @@ need curl
 need jq
 
 lookup_failed() {
-  local check
-  check="$(dirname "${BASH_SOURCE[0]}")/../credential-readiness/check.sh"
-  if [[ -x "$check" && -n "${OP_CONNECT_HOST:-}${OP_CONNECT_TOKEN:-}${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
-    OP_VAULT="$OP_VAULT" "$check" >&2 || true
+  if [[ -n "${OP_CONNECT_HOST:-}${OP_CONNECT_TOKEN:-}${OP_SERVICE_ACCOUNT_TOKEN:-}" ]]; then
+    OP_VAULT="$OP_VAULT" bash "$(dirname "${BASH_SOURCE[0]}")/check-vault.sh" >&2 || true
   fi
   die "could not read $1 from op (check sign-in, vault scope and item fields)"
 }
@@ -77,7 +75,7 @@ cmd_bgp() { udm_ssh "vtysh -c 'show ip bgp summary'"; }
 
 cmd_raw() { get "${1:?usage: raw <api-path, e.g. /s/default/stat/health>}" | jq .; }
 cmd_integ() {
-  [[ -n "${UNIFI_API_KEY:-}" ]] || die "UNIFI_API_KEY not set (see SKILL.md: Integration API)"
+  [[ -n "${UNIFI_API_KEY:-}" ]] || die "UNIFI_API_KEY not set (required for Integration API)"
   printf 'X-API-KEY: %s\n' "$UNIFI_API_KEY" | curl -q -sk -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/integration/v1${1:-/sites}" | jq .
 }
