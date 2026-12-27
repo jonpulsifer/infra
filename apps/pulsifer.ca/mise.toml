@@ -1,5 +1,5 @@
 [tools]
-hugo = { version = "0.172.4", lazy = true }
+hugo = { version = "0.173.0", lazy = true }
 "aqua:tailwindlabs/tailwindcss" = { version = "4.3.5", lazy = true, lazy_bins = ["tailwindcss"] }
 pandoc = { version = "3.15", lazy = true }
 "aqua:typst/typst" = { version = "0.15.1", lazy = true, lazy_bins = ["typst"] }
