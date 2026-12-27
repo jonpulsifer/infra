@@ -12,9 +12,12 @@ SITE="${UNIFI_SITE:-default}"
 JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)"
 CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+  echo "error: $*" >&2; exit 1
+}
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
-need curl; need jq
+need curl
+need jq
 
 lookup_failed() {
   local check
@@ -27,7 +30,8 @@ lookup_failed() {
 
 login() {
   if [[ -f "$JAR" && -f "$CSRF_FILE" ]]; then
-    local age; age=$(( $(date +%s) - $(stat -c %Y "$JAR" 2>/dev/null || echo 0) ))
+    local age
+    age=$(($(date +%s) - $(stat -c %Y "$JAR" 2>/dev/null || echo 0)))
     [[ $age -lt 3000 ]] && return 0
   fi
   command -v op >/dev/null 2>&1 || die "op (1Password CLI) not found; needed to fetch UniFi creds"
@@ -42,7 +46,7 @@ login() {
     -d @- \
     | awk 'tolower($1)=="x-csrf-token:"{print $2}' | tr -d '\r')
   [[ -n "$csrf" ]] || die "login failed (no CSRF token returned) — check host/creds"
-  printf '%s' "$csrf" > "$CSRF_FILE"
+  printf '%s' "$csrf" >"$CSRF_FILE"
   chmod 600 "$JAR" "$CSRF_FILE"
 }
 
@@ -55,7 +59,8 @@ sget() { get "/s/$SITE$1"; }
 
 udm_ssh() {
   command -v op >/dev/null 2>&1 || die "op not found; needed for SSH password"
-  local pass; pass=$(op item get "$OP_SSH_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
+  local pass
+  pass=$(op item get "$OP_SSH_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
     || lookup_failed "UDM SSH password"
   local ssh_cmd="sshpass -e ssh -o PasswordAuthentication=yes -o ChallengeResponseAuthentication=yes \
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 root@$SSH_HOST"
@@ -70,8 +75,8 @@ udm_ssh() {
 cmd_ssh() { udm_ssh "${@:?usage: ssh <remote command>}"; }
 cmd_bgp() { udm_ssh "vtysh -c 'show ip bgp summary'"; }
 
-cmd_raw()      { get "${1:?usage: raw <api-path, e.g. /s/default/stat/health>}" | jq .; }
-cmd_integ()    {
+cmd_raw() { get "${1:?usage: raw <api-path, e.g. /s/default/stat/health>}" | jq .; }
+cmd_integ() {
   [[ -n "${UNIFI_API_KEY:-}" ]] || die "UNIFI_API_KEY not set (see SKILL.md: Integration API)"
   printf 'X-API-KEY: %s\n' "$UNIFI_API_KEY" | curl -q -sk -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/integration/v1${1:-/sites}" | jq .
@@ -90,7 +95,8 @@ cmd_devices() {
      ((.uptime // 0)/3600|floor|tostring), ((.num_sta // 0)|tostring)]) | @tsv' | column -t -s$'\t'
 }
 cmd_clients() {
-  { printf 'HOSTNAME\tIP\tMAC\tNETWORK\tWIFI/WIRED\tUPTIME_h\n'
+  {
+    printf 'HOSTNAME\tIP\tMAC\tNETWORK\tWIFI/WIRED\tUPTIME_h\n'
     sget /stat/sta | jq -r '.data[] |
       [(.hostname // .name // "-"), (.ip // "-"), .mac, (.network // "-"),
        (if .is_wired then "wired" else (.essid // "wifi") end),
@@ -109,8 +115,8 @@ cmd_wlans() {
     [.name, .security, (.enabled|tostring), ((.wlan_bands // [])|join(",")),
      (.networkconf_id // "-")]) | @tsv' | column -t -s$'\t'
 }
-cmd_routes()      { sget /rest/routing | jq '.data'; }
-cmd_firewall()    { sget /rest/firewallrule | jq '.data'; }
+cmd_routes() { sget /rest/routing | jq '.data'; }
+cmd_firewall() { sget /rest/firewallrule | jq '.data'; }
 cmd_portforward() { sget /rest/portforward | jq '.data'; }
 cmd_health() {
   sget /stat/health | jq -r '["SUBSYSTEM","STATUS","CLIENTS"], (.data[] |
@@ -135,12 +141,23 @@ cmd_find() {
 }
 
 cmd_summary() {
-  echo "# UniFi homelab — $HOST (site: $SITE)"; echo
-  echo "## controller";       cmd_sysinfo; echo
-  echo "## health";           cmd_health;  echo
-  echo "## networks (VLANs)"; cmd_networks; echo
-  echo "## wlans";            cmd_wlans;    echo
-  echo "## devices";          cmd_devices;  echo
+  echo "# UniFi homelab — $HOST (site: $SITE)"
+  echo
+  echo "## controller"
+  cmd_sysinfo
+  echo
+  echo "## health"
+  cmd_health
+  echo
+  echo "## networks (VLANs)"
+  cmd_networks
+  echo
+  echo "## wlans"
+  cmd_wlans
+  echo
+  echo "## devices"
+  cmd_devices
+  echo
   echo "## active clients: $(sget /stat/sta | jq '.data|length')"
 }
 
@@ -172,26 +189,30 @@ EOF
 }
 
 main() {
-  local c="${1:-help}"; shift || true
+  local c="${1:-help}"
+  shift || true
   case "$c" in
-    summary)        cmd_summary "$@" ;;
-    sysinfo)        cmd_sysinfo "$@" ;;
-    health)         cmd_health "$@" ;;
-    networks)       cmd_networks "$@" ;;
-    wlans)          cmd_wlans "$@" ;;
-    devices)        cmd_devices "$@" ;;
-    clients)        cmd_clients "$@" ;;
-    clients-known)  cmd_clients_known "$@" ;;
-    routes)         cmd_routes "$@" ;;
-    firewall)       cmd_firewall "$@" ;;
-    portforward)    cmd_portforward "$@" ;;
-    find)           cmd_find "$@" ;;
-    raw)            cmd_raw "$@" ;;
-    integ)          cmd_integ "$@" ;;
-    bgp)            cmd_bgp "$@" ;;
-    ssh)            cmd_ssh "$@" ;;
-    help|-h|--help) cmd_help ;;
-    *) echo "unknown command: $c" >&2; cmd_help; exit 1 ;;
+    summary) cmd_summary "$@" ;;
+    sysinfo) cmd_sysinfo "$@" ;;
+    health) cmd_health "$@" ;;
+    networks) cmd_networks "$@" ;;
+    wlans) cmd_wlans "$@" ;;
+    devices) cmd_devices "$@" ;;
+    clients) cmd_clients "$@" ;;
+    clients-known) cmd_clients_known "$@" ;;
+    routes) cmd_routes "$@" ;;
+    firewall) cmd_firewall "$@" ;;
+    portforward) cmd_portforward "$@" ;;
+    find) cmd_find "$@" ;;
+    raw) cmd_raw "$@" ;;
+    integ) cmd_integ "$@" ;;
+    bgp) cmd_bgp "$@" ;;
+    ssh) cmd_ssh "$@" ;;
+    help | -h | --help) cmd_help ;;
+    *)
+      echo "unknown command: $c" >&2
+      cmd_help; exit 1
+      ;;
   esac
 }
 main "$@"

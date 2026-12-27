@@ -13,17 +13,22 @@ JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)"
 CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
 WORK="${TMPDIR:-/tmp}/.net-health-$(id -u)"
 
-die() { echo "error: $*" >&2; exit 1; }
+die() {
+  echo "error: $*" >&2; exit 1
+}
 need() { command -v "$1" >/dev/null 2>&1 || die "missing dependency: $1"; }
-need curl; need jq; need column
+need curl
+need jq
+need column
 [[ -x "$UNIFI" ]] || die "unifi.sh not found at $UNIFI"
-mkdir -p "$WORK"; chmod 700 "$WORK"
+mkdir -p "$WORK"
+chmod 700 "$WORK"
 
 DAY=$(TZ="$LAB_TZ" date -d "${NET_DAY:-today}" +%Y-%m-%d)
 DAY_START=$(TZ="$LAB_TZ" date -d "$DAY 00:00" +%s)
 DAY_END=$((DAY_START + 86400))
 NOW=$(date +%s)
-(( DAY_END > NOW )) && DAY_END=$NOW
+((DAY_END > NOW)) && DAY_END=$NOW
 TZ_OFF=$(TZ="$LAB_TZ" date -d "$DAY 12:00" +%z | awk '{s=substr($1,1,1)=="-"?-1:1; print s*(substr($1,2,2)*3600+substr($1,4,2)*60)}')
 
 hhmm() { TZ="$LAB_TZ" date -d "@$1" +%H:%M; }
@@ -57,8 +62,8 @@ grpc() {
   fi
 }
 dish_history() {
-  [[ -s "$WORK/dish-history.json" && $(( NOW - $(stat -c %Y "$WORK/dish-history.json") )) -lt 120 ]] \
-    || grpc '{"get_history":{}}' > "$WORK/dish-history.json"
+  [[ -s "$WORK/dish-history.json" && $((NOW - $(stat -c %Y "$WORK/dish-history.json"))) -lt 120 ]] \
+    || grpc '{"get_history":{}}' >"$WORK/dish-history.json"
   cat "$WORK/dish-history.json"
 }
 dish_events_tsv() {
@@ -67,13 +72,14 @@ dish_events_tsv() {
        (.reason|sub("EVENT_REASON_";"")), (.severity|sub("EVENT_SEVERITY_";""))] | @tsv'
 }
 wan_monitor_tsv() {
-  local since; since=$(date -u -d "@$DAY_START" '+%Y-%m-%d %H:%M')
+  local since
+  since=$(date -u -d "@$DAY_START" '+%Y-%m-%d %H:%M')
   "$UNIFI" ssh "journalctl --since '$since' --no-pager 2>/dev/null | grep -E 'wan-failover-monitor|wan-failover-interfaces' | grep -v 'loss=0/'" \
     | sed -E 's/^([A-Z][a-z]{2} +[0-9]+ [0-9:]+) \S+ \S+: (.*)$/\1\t\2/' \
     | while IFS=$'\t' read -r stamp msg; do
-        [[ -n "$stamp" ]] || continue
-        printf '%s\t%s\n' "$(date -u -d "$stamp" +%s)" "${msg:0:160}"
-      done
+      [[ -n "$stamp" ]] || continue
+      printf '%s\t%s\n' "$(date -u -d "$stamp" +%s)" "${msg:0:160}"
+    done
 }
 find_client() {
   local q="$1" rec
@@ -90,15 +96,16 @@ cmd_dish() {
   echo "## outage events per day ($LAB_TZ)"
   dish_events_tsv | awk -F'\t' -v off="$TZ_OFF" '{ cmd="date -u -d @" ($1+off) " +%Y-%m-%d"; cmd | getline d; close(cmd); n[d]++; s[d]+=$2; if ($3 ~ /PACKET_LOSS/) p[d]++ }
     END { for (d in n) printf "%s\t%d\t%.1fs\t%d loss runs\n", d, n[d], s[d], p[d]+0 }' | sort | tail -n "$days" | column -t -s$'\t'
-  local min=2; [[ "${2:-}" == all ]] && min=0
+  local min=2
+  [[ "${2:-}" == all ]] && min=0
   echo "## events on $DAY lasting ${min}s or more (dish 7 all lists every one)"
   dish_events_tsv | awk -F'\t' -v a="$DAY_START" -v b="$DAY_END" -v m="$min" '$1>=a && $1<b && $2>=m' | while IFS=$'\t' read -r ts dur reason sev; do
     printf '%s\t%6ss\t%s\t%s\n' "$(hhmm "$ts")" "$dur" "$reason" "$sev"
   done | column -t -s$'\t'
-  (( min > 0 )) && dish_events_tsv | awk -F'\t' -v a="$DAY_START" -v b="$DAY_END" -v m="$min" '$1>=a && $1<b && $2<m {n++; s+=$2; if (!f) f=$1; l=$1}
+  ((min > 0)) && dish_events_tsv | awk -F'\t' -v a="$DAY_START" -v b="$DAY_END" -v m="$min" '$1>=a && $1<b && $2<m {n++; s+=$2; if (!f) f=$1; l=$1}
     END { if (n) printf "%d\t%.1f\t%d\t%d\n", n, s, f, l }' | while IFS=$'\t' read -r n s f l; do
-      echo "plus $n drops under ${min}s ($s s in all) between $(hhmm "$f") and $(hhmm "$l")"
-    done
+    echo "plus $n drops under ${min}s ($s s in all) between $(hhmm "$f") and $(hhmm "$l")"
+  done
   return 0
 }
 
@@ -116,7 +123,8 @@ cmd_wan() {
 cmd_client() {
   local rec mac name
   rec=$(find_client "${1:?usage: client <name|ip|mac>}")
-  mac=$(jq -r .mac <<<"$rec"); name=$(jq -r '.hostname // .name // .mac' <<<"$rec")
+  mac=$(jq -r .mac <<<"$rec")
+  name=$(jq -r '.hostname // .name // .mac' <<<"$rec")
   echo "## $name ($mac)"
   jq -r '"now: \(if .is_wired then "wired" else "wifi \(.essid // "-") on \(.last_uplink_name // .ap_name // "-") \(.radio // "-") ch\(.channel // "-") \(.signal // "-")dBm sat \(.satisfaction // "-")" end)  ip \(.ip // .last_ip // "-")  last seen \(.last_seen // 0 | todate)"' <<<"$rec"
   echo "## hourly on $DAY: signal dBm / min satisfaction / retry% / MB up / MB down"
@@ -134,7 +142,8 @@ cmd_client() {
 cmd_data() {
   local rec mac name out="${2:?usage: data <client> <dir>}"
   rec=$(find_client "${1:?usage: data <client> <dir>}")
-  mac=$(jq -r .mac <<<"$rec"); name=$(jq -r '.hostname // .name // .mac' <<<"$rec")
+  mac=$(jq -r .mac <<<"$rec")
+  name=$(jq -r '.hostname // .name // .mac' <<<"$rec")
   mkdir -p "$out"
   local client wifi wan dish days monitor health events
   client=$(jq -c '{name: (.hostname // .name // .mac), mac, ip: (.ip // .last_ip), ap: (.last_uplink_name // .ap_name), radio, channel, signal, satisfaction}' <<<"$rec")
@@ -166,7 +175,7 @@ cmd_data() {
     echo "  health: $health,"
     echo "  clientEvents: $events"
     echo "};"
-  } > "$out/data.js"
+  } >"$out/data.js"
   echo "wrote $out/data.js: $(jq -r 'length' <<<"$wifi") wifi bins, $(jq -r 'length' <<<"$dish") dish events, $(jq -r 'length' <<<"$monitor") monitor lines"
 }
 
@@ -178,7 +187,11 @@ cmd_site() {
   echo "deploy with: kthx deploy $out"
 }
 
-cmd_summary() { cmd_dish 7; echo; cmd_wan; }
+cmd_summary() {
+  cmd_dish 7
+  echo
+  cmd_wan
+}
 
 cmd_help() {
   cat <<'EOF'
@@ -198,16 +211,20 @@ EOF
 }
 
 main() {
-  local c="${1:-help}"; shift || true
+  local c="${1:-help}"
+  shift || true
   case "$c" in
     summary) cmd_summary ;;
-    dish)    cmd_dish "$@" ;;
-    wan)     cmd_wan ;;
-    client)  cmd_client "$@" ;;
-    data)    cmd_data "$@" ;;
-    site)    cmd_site "$@" ;;
-    help|-h|--help) cmd_help ;;
-    *) echo "unknown command: $c" >&2; cmd_help; exit 1 ;;
+    dish) cmd_dish "$@" ;;
+    wan) cmd_wan ;;
+    client) cmd_client "$@" ;;
+    data) cmd_data "$@" ;;
+    site) cmd_site "$@" ;;
+    help | -h | --help) cmd_help ;;
+    *)
+      echo "unknown command: $c" >&2
+      cmd_help; exit 1
+      ;;
   esac
 }
 main "$@"

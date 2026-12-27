@@ -2,43 +2,29 @@
 _.file = '.env'
 
 [tools]
-1password-cli = { version = "latest", lazy = true }
-age = { version = "latest", lazy = true }
-bat = { version = "latest", lazy = true }
-cilium-cli = { version = "latest", lazy = true }
-conftest = { version = "latest", lazy = true }
-delta = { version = "latest", lazy = true }
-eza = { version = "latest", lazy = true }
-flux2 = { version = "latest", lazy = true }
-fzf = { version = "latest", lazy = true }
-gcloud = { version = "latest", lazy = true }
+age = { version = "1.4.0", lazy = true }
+bun = { version = "1.4.3", lazy = true }
+conftest = { version = "0.71.1", lazy = true }
+crane = { version = "0.22.1", lazy = true }
+d2 = { version = "0.12.0", lazy = true }
+dotnet = { version = "11.0.101", lazy = true, lazy_bins = ["dotnet"] }
+flux2 = { version = "2.10.2", lazy = true }
 "github:tronbyt/pixlet" = { version = "v0.56.0", lazy = true, lazy_bins = ["pixlet"] }
-go = { version = "latest", lazy = true }
-grpcurl = { version = "latest", lazy = true }
-helm = { version = "latest", lazy = true }
-jq = { version = "latest", lazy = true }
-k9s = { version = "latest", lazy = true }
-kubectl = { version = "latest", lazy = true }
-kubelogin = { version = "latest", lazy = true }
-kustomize = { version = "latest", lazy = true }
-powershell = { version = "latest", lazy = true }
-promtool = { version = "latest", lazy = true }
-rclone = { version = "latest", lazy = true }
+go = { version = "1.27.5", lazy = true }
+helm = { version = "4.3.3", lazy = true }
+jq = { version = "1.8.2", lazy = true }
+kubectl = { version = "1.38.0", lazy = true }
+opentofu = { version = "1.13.13", lazy = true }
+powershell = { version = "7.7.1", lazy = true }
+promtool = { version = "3.17.0", lazy = true }
 rust = { version = "1.101.0", lazy = true }
 shellcheck = { version = "0.12.0", lazy = true }
-shfmt = { version = "latest", lazy = true }
-sops = { version = "latest", lazy = true }
+shfmt = { version = "3.15.0", lazy = true }
+sops = { version = "3.13.3", lazy = true }
 talosctl = { version = "1.14.8", lazy = true }
-yq = { version = "latest", lazy = true }
-uv = { version = "latest", lazy = true }
-opentofu = { version = "1.13.13", lazy = true }
-terraform = { version = "latest", lazy = true }
-terraform-docs = { version = "latest", lazy = true }
-trivy = { version = "latest", lazy = true }
-velero = { version = "latest", lazy = true }
-vim = { version = "latest", lazy = true }
-d2 = { version = "0.12.0", lazy = true }
-dotnet = { version = "10", lazy = true, lazy_bins = ["dotnet"] }
+terraform-docs = { version = "0.25.1", lazy = true }
+trivy = { version = "0.77.0", lazy = true }
+yq = { version = "4.55.1", lazy = true }
 
 [tasks."claude:auto"]
 description = "Start Claude in auto mode for this repository"
@@ -58,11 +44,8 @@ description = "Build the Ubuntu noble verity disk image (images/os/ubuntu); argu
 run = 'nix run "{{config_root}}#image-ubuntu" --'
 
 [tasks.fmt]
-description = "Format Nix + Terraform"
-run = [
-  "nix develop -c nix fmt",
-  "tofu fmt -recursive",
-]
+description = "Format Nix, Terraform, and shell scripts"
+depends = ["nix:fmt", "tf:fmt", "format"]
 
 [tasks."nix:fmt"]
 description = "Format Nix files"
@@ -71,6 +54,37 @@ run = "nix develop -c nix fmt"
 [tasks."tf:fmt"]
 description = "Format Terraform files"
 run = "tofu fmt -recursive"
+
+[tasks."tf:init"]
+description = "Initialize Terraform modules without backends"
+run = "bash scripts/tf-roots.sh init"
+
+[tasks."tf:validate"]
+description = "Validate Terraform modules"
+depends = ["tf:init"]
+run = "bash scripts/tf-roots.sh validate"
+
+[tasks."tf:docs"]
+description = "Regenerate terraform-docs READMEs (inject) for every module with TF_DOCS markers"
+run = "bash scripts/tf-roots.sh docs"
+
+[tasks."tf:plan"]
+description = "Run Terraform plan for one module (arg or TF_DIR)"
+run = "bash scripts/tf-roots.sh plan"
+
+[tasks."nix:check"]
+description = "Evaluate the whole flake (every host); slow"
+run = "nix flake check"
+
+[tasks."nix:build"]
+description = "Build one host's system closure without deploying (set HOST)"
+run = """
+if [ -z "${HOST:-}" ]; then
+  echo "Set HOST, e.g. HOST=forge mise run nix:build" >&2
+  exit 1
+fi
+nix build ".#nixosConfigurations.$HOST.config.system.build.toplevel" --no-link --print-out-paths
+"""
 
 [tasks."lookout:test"]
 description = "Build the Lookout solution and run its Core tests (apps/lookout)"
@@ -90,7 +104,7 @@ description = "Test validation-impact routing"
 run = "bash .github/scripts/validation-impact_test.sh"
 
 [tasks."cd-digest:test"]
-description = "Test the continuous-delivery digest rewrite, its never-go-backwards guard, the staleness read that reruns a dropped build, the build matrix and its lockfile check"
+description = "Test the continuous-delivery digest rewrite, staleness checks, build matrix and lockfile checks"
 run = [
   "bash .github/scripts/cd-digest-update_test.sh",
   "bash .github/scripts/cd-digest-step_test.sh",
@@ -105,7 +119,7 @@ description = "Firing Alertmanager alerts on every cluster (optional substring f
 run = "bash scripts/alerts.sh"
 
 [tasks.render-class-inputs]
-description = "Write fleetd's per-class render inputs to clusters/folly/fleet/ from the folly Talos root, with no state and each node's status from NetBox, and the MACs NetBox holds for spore's netboot links"
+description = "Write fleetd's per-class render inputs to clusters/folly/fleet/ from the folly Talos root and NetBox"
 run = "bash scripts/render-class-inputs.sh"
 
 [tasks."inventory:check"]
@@ -117,7 +131,7 @@ description = "Print a folly node's observed inventory entry (args: [--insecure]
 run = "bash scripts/inventory.sh observe"
 
 [tasks."attest:approve"]
-description = "Print the nodes-file lines that would approve the EK hashes a waiting claim on fleetd names, for review against independent evidence; approves nothing (args: <serial>)"
+description = "Print the nodes-file lines that would approve the EK hashes a waiting claim on fleetd names (args: <serial>)"
 run = "bash scripts/attest.sh approve"
 
 [tasks."attest:pending"]
@@ -125,15 +139,19 @@ description = "List the intakes that wait on fleetd for an approved EK binding"
 run = "bash scripts/attest.sh pending"
 
 [tasks."kube:login"]
-description = "Add the cluster and a user that signs in at Google or Tailscale to ~/.kube/config and select its context, as gcloud get-credentials does (args: <folly|oldschool|offsite> [--provider google|tailscale])"
+description = "Add the cluster and OIDC user to ~/.kube/config and select its context (args: <folly|oldschool|offsite> [--provider google|tailscale])"
 run = "bash scripts/kube-login.sh"
 
 [tasks."k8s:render-apps"]
 description = "Render shared cluster app overlays and each cluster's monitoring overlay, then template referenced in-repo charts"
 run = "bash .github/scripts/render-cluster-apps.sh"
 
+[tasks."k8s:check-rules"]
+description = "Lint every rendered PrometheusRule and run the alert unit tests"
+run = "bash .github/scripts/check-prometheus-rules.sh"
+
 [tasks."backup:coverage"]
-description = "List how each PVC on a cluster is backed up and fail on an uncovered one (arg: [context], oldschool selects offsite, default folly)"
+description = "List how each PVC on a cluster is backed up and fail on an uncovered one (arg: [context], default folly)"
 run = "bash scripts/backup-coverage.sh"
 
 [tasks."keylime:render-policies"]
@@ -141,16 +159,12 @@ description = "Render each fleetd policy profile as the Keylime measured-boot re
 run = "go -C apps/fleetd run ./cmd/keylime-policy-render -out ../../clusters/folly/apps/keylime/policies"
 
 [tasks."keylime:test"]
-description = "Run the fleetd-profile Keylime policy's tests, which share their cases with apps/fleetd's"
-run = "python3 -m unittest discover -s apps/keylime-policy"
+description = "Run the fleetd-profile Keylime policy's tests"
+run = "python3 -m unittest discover -s apps/keylime-policy -v"
 
 [tasks."keylime:eventlog-json"]
-description = "Rewrite apps/keylime-policy/testdata/riptide-eventlog.json from the binary log, parsed the way Keylime parses it"
+description = "Rewrite apps/keylime-policy/testdata/riptide-eventlog.json from the binary log"
 run = "nix shell nixpkgs#tpm2-tools -c tpm2_eventlog --eventlog-version=2 apps/fleetd/attest/testdata/riptide-eventlog.bin | yq -o=json > apps/keylime-policy/testdata/riptide-eventlog.json"
-
-[tasks."k8s:check-rules"]
-description = "Lint every rendered PrometheusRule and run the alert unit tests"
-run = "bash .github/scripts/check-prometheus-rules.sh"
 
 [tasks."mate:profile:check"]
 description = "Validate the local skill catalog and print its JSON inventory"
@@ -165,11 +179,11 @@ description = "Preview the Radio Folly release from main or install it with --ap
 run = "bash scripts/deploy-radio.sh"
 
 [tasks."pbx:check"]
-description = "Boot the PBX image's Asterisk against each site's rendered config with no route off the machine; check PJSIP, 911 routing and what a caller can reach (sites: folly oldschool, offsite also accepted, default both)"
+description = "Boot the PBX image's Asterisk against each site's rendered config offline (sites: folly oldschool, default both)"
 run = "bash .github/scripts/pbx-check.sh"
 
 [tasks."pbx:voices"]
-description = "Render the folly PBX prompts in clusters/folly/apps/pbx/sounds/lines.yaml with ElevenLabs text-to-speech (args: --all or line ids; default: lines with no .ulaw)"
+description = "Render the folly PBX prompts in clusters/folly/apps/pbx/sounds/lines.yaml with ElevenLabs TTS"
 run = "bash .github/scripts/pbx-voices.sh"
 
 [tasks."pbx:test"]
@@ -180,41 +194,12 @@ run = [
 ]
 
 [tasks."elevenlabs:test"]
-description = "Run the ElevenLabs reconciler against a stubbed API and check what it logs and sends"
+description = "Run the ElevenLabs reconciler against a stubbed API"
 run = "bash .github/scripts/elevenlabs-reconcile_test.sh"
 
 [tasks."spire:test"]
-description = "Run spore's SPIRE fleet entry applier against a stub server CLI and check what it registers, withdraws and bans"
+description = "Run spore's SPIRE fleet entry applier tests"
 run = "bash nix/services/spire/fleet-entries_test.sh"
-
-[tasks."tf:init"]
-description = "Initialize Terraform modules without backends"
-run = [
-  "bash -lc 'while IFS= read -r d; do echo \"==> tofu init -backend=false $d\"; tofu -chdir=\"$d\" init -backend=false -input=false; done < <(.github/scripts/validation-impact.sh terraform-roots)'",
-]
-
-[tasks."tf:validate"]
-description = "Validate Terraform modules"
-depends = ["tf:init"]
-run = [
-  "bash -lc 'while IFS= read -r d; do echo \"==> tofu validate $d\"; tofu -chdir=\"$d\" validate; done < <(.github/scripts/validation-impact.sh terraform-roots)'",
-]
-
-[tasks."tf:docs"]
-description = "Regenerate terraform-docs READMEs (inject) for every module with TF_DOCS markers"
-run = [
-  "bash -lc 'grep -rl BEGIN_TF_DOCS . --include=README.md | xargs -r -n1 dirname | sort -u | while read -r d; do echo \"==> $d\"; terraform-docs markdown table --output-file README.md --output-mode inject \"$d\" >/dev/null; done'",
-]
-
-[tasks."nix:check"]
-description = "Evaluate the whole flake (every host); slow"
-run = "nix flake check"
-
-[tasks."nix:build"]
-description = "Build one host's system closure without deploying (set HOST)"
-run = [
-  "bash -lc 'if [ -z \"${HOST:-}\" ]; then echo \"Set HOST, e.g. HOST=forge mise run nix:build\"; exit 1; fi; nix build \".#nixosConfigurations.$HOST.config.system.build.toplevel\" --no-link --print-out-paths'",
-]
 
 [tasks."ts:check"]
 description = "Typecheck and lint the Bun/Turborepo workspace"
@@ -250,7 +235,15 @@ run = "bun apps/wiki/brief/build.ts"
 
 [tasks."docs:diagrams"]
 description = "Render every *.d2 to the *.svg committed beside it"
-run = "bash -lc 'find . -name node_modules -prune -o -name .git -prune -o -name \"*.d2\" -print | while read -r f; do d2 --omit-version --no-xml-tag \"$f\" \"${f%.d2}.svg\"; done'"
+run = """
+while IFS= read -r f; do
+  d2 --omit-version --no-xml-tag "$f" "${f%.d2}.svg"
+done < <(git ls-files '*.d2')
+"""
+
+[tasks."docs:check"]
+description = "Docs contract: renderer validation, referenced paths exist, no archaeology, wiki links resolve"
+run = "bash .github/scripts/docs-contract.sh"
 
 [tasks."pki:verify"]
 description = "Assert the committed FML PKI chain links, anchors on a self-signed root, and admits its own depth"
@@ -263,7 +256,7 @@ run = "go -C apps/fml-ceremony test ./cutover/ -v"
 [tasks."pki:crosscheck"]
 description = "Differential-check the Go derivation against the independent Rust one, byte for byte"
 run = """
-nix develop -c cargo build --release --locked --manifest-path apps/fml-derive-rs/Cargo.toml
+cargo build --release --locked --manifest-path apps/fml-derive-rs/Cargo.toml
 FML_DERIVE_RS="$PWD/apps/fml-derive-rs/target/release/fml-derive" \
   go -C apps/fml-ceremony test ./derive/ -run TestDifferentialAgainstRust -v -count=1
 """
@@ -272,16 +265,20 @@ FML_DERIVE_RS="$PWD/apps/fml-derive-rs/target/release/fml-derive" \
 description = "Check a ceremony transcript: canonical form, hash chain, share structure, certificate chain (set TRANSCRIPT)"
 run = "go -C apps/fml-attest run . ${TRANSCRIPT:-../fml-ceremony/testdata/transcript.example.json}"
 
+[tasks."pki:sign-ca"]
+description = "Sign a CA's certificate request with the FML root key, pathLen 1, five years"
+run = "go -C apps/fml-pki run . sign-ca"
+
 [tasks."devid:yubikey:init"]
-description = "Make an anchor's YubiKey a DevID CA: new PIV secrets in SOPS and 1Password, an RSA-2048 key generated on the card, and its CSR in terraform/pki/csr (arg: <host>)"
+description = "Make an anchor's YubiKey a DevID CA (arg: <host>)"
 run = "bash scripts/devid-ca-yubikey.sh init"
 
 [tasks."devid:yubikey:sign"]
-description = "Have OpenBao's issuing CA on forge sign an anchor's DevID CA CSR, pathLen 0, five years, and write the certificate, its chain and the bundle under terraform/pki/certs (arg: <host>)"
+description = "Sign an anchor's DevID CA CSR with OpenBao on forge (arg: <host>)"
 run = "bash scripts/devid-ca-yubikey.sh sign"
 
 [tasks."devid:yubikey:install"]
-description = "Write the committed DevID CA certificate into the anchor's YubiKey and sign through ykcs11 (arg: <host>)"
+description = "Write the committed DevID CA certificate into the anchor's YubiKey (arg: <host>)"
 run = "bash scripts/devid-ca-yubikey.sh install"
 
 [tasks."devid:bundle"]
@@ -293,31 +290,23 @@ description = "Test the DevID CA script's firmware policy, ykman parsing, secret
 run = "bash scripts/devid-ca-yubikey_test.sh"
 
 [tasks."openbao:yubikey:init"]
-description = "Put OpenBao's unseal key into an anchor's YubiKey: new PIV secrets in SOPS and 1Password, the escrowed RSA-2048 key imported into slot 9d, and a decrypt through ykcs11 (arg: <host>)"
+description = "Put OpenBao's unseal key into an anchor's YubiKey (arg: <host>)"
 run = "nix shell nixpkgs#openssl -c bash scripts/openbao-yubikey.sh init"
 
 [tasks."openbao:config-token"]
-description = "Give openbao-config.service on an anchor its token: the openbao-config policy and a periodic token made with the root token from 1Password, stored in the host's SOPS file (arg: <host>)"
+description = "Provision openbao-config.service token in the host's SOPS file (arg: <host>)"
 run = "bash scripts/openbao-config-token.sh"
 
 [tasks."openbao:approle-secret"]
-description = "Give a service on a host its OpenBao AppRole secret ID: made on forge with the root token from 1Password, stored in the host's SOPS file as openbao/<role>-approle (args: <role> <host>)"
+description = "Provision an OpenBao AppRole secret ID in the host's SOPS file (args: <role> <host>)"
 run = "bash scripts/openbao-approle-secret.sh"
 
 [tasks."garage:bucket"]
-description = "Add a bucket with a key of its own to folly's Garage: key escrowed in 1Password garage-folly and stored in the host's SOPS file, bucket created and granted on the anchor (args: <name> <host>)"
+description = "Add a bucket with its own key to folly's Garage (args: <name> <host>)"
 run = "bash scripts/garage-bucket.sh"
 
-[tasks."pki:sign-ca"]
-description = "Sign a CA's certificate request with the FML root key, pathLen 1, five years (args: -root-key <pem> -csr <csr> -out <pem>)"
-run = "go -C apps/fml-pki run . sign-ca"
-
-[tasks."docs:check"]
-description = "Docs contract: renderer validation, referenced paths exist, no archaeology, references into the wiki resolve"
-run = "bash .github/scripts/docs-contract.sh"
-
 [tasks."comments:check"]
-description = "Comment ratchet: fail if a file gains a comment line, or sheds one without tightening packages/comments/baseline.json"
+description = "Comment ratchet: fail if a file gains a comment line, or sheds one without tightening baseline.json"
 run = "bun packages/comments/cli.ts check"
 
 [tasks."comments:update"]
@@ -332,36 +321,22 @@ run = "bun packages/comments/cli.ts list"
 description = "Delete every comment the ratchet counts under the given paths, keeping tool directives (args: paths)"
 run = "bun packages/comments/cli.ts strip"
 
-[tasks."tf:plan"]
-description = "Run Terraform plan for one module (set TF_DIR)"
-run = [
-  "bash -lc 'if [ -z \"$TF_DIR\" ]; then echo \"Set TF_DIR, e.g. TF_DIR=unifi mise run tf:plan\"; exit 1; fi; tofu -chdir=\"$TF_DIR\" init -input=false && tofu -chdir=\"$TF_DIR\" plan'",
-]
-
 [tasks._scripts]
-description = "List shell scripts in this repo"
+description = "List all tracked shell scripts in this repo"
 hide = true
-run = """
-grep -rlE '^#!(/usr/bin/env (ba)?sh|/bin/(ba)?sh)' scripts/* .github/scripts/* images/*/gh images/fleet-boot-alpine/* clusters/offsite/apps/elevenlabs/*.sh nix/services/spire/*.sh 2>/dev/null
-"""
+run = "bash scripts/list-shell-scripts.sh"
 
 [tasks.format]
 description = "Format shell scripts with shfmt"
-run = """
-mise run _scripts | xargs shfmt -w -i 2 -ci -bn
-"""
+run = "bash scripts/list-shell-scripts.sh | xargs shfmt -w -i 2 -ci -bn"
 
 [tasks."format:check"]
 description = "Check shell script formatting (no writes)"
-run = """
-mise run _scripts | xargs shfmt -d -i 2 -ci -bn
-"""
+run = "bash scripts/list-shell-scripts.sh | xargs shfmt -d -i 2 -ci -bn"
 
 [tasks.lint]
 description = "Lint shell scripts with shellcheck"
-run = """
-mise run _scripts | xargs shellcheck
-"""
+run = "bash scripts/list-shell-scripts.sh | xargs shellcheck"
 
 [tasks."lint:ps"]
 description = "Lint PowerShell with PSScriptAnalyzer"
@@ -369,8 +344,88 @@ env = { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1" }
 run = "pwsh -NoProfile -File apps/lookout/windows/Invoke-Lint.ps1"
 
 [tasks.check]
-description = "Run format check and lint"
+description = "Run shell format check, shellcheck, and PowerShell lint"
 depends = ["format:check", "lint", "lint:ps"]
+
+[tasks."check:shell"]
+description = "Run shell/PowerShell formatting, lint, and shell unit tests"
+depends = ["check", "elevenlabs:test", "devid:test", "spire:test"]
+
+[tasks."check:comments"]
+description = "Run the comment ratchet check"
+run = "bun packages/comments/cli.ts check"
+
+[tasks."check:docs"]
+description = "Run the docs contract, wiki unit tests, and wiki build"
+run = [
+  "bash .github/scripts/docs-contract.sh",
+  "bun test apps/wiki",
+  "bun run --cwd apps/wiki build",
+]
+
+[tasks."check:skills"]
+description = "Validate the local skill catalog"
+run = "bash scripts/mate-profile.sh check"
+
+[tasks."check:k8s"]
+description = "Render cluster apps/charts and validate Prometheus rules"
+depends = ["k8s:render-apps", "k8s:check-rules"]
+
+[tasks."check:topology"]
+description = "Run cluster-topology OPA policy unit tests and validate cluster ConfigMaps"
+run = [
+  "conftest verify -p .github/policy",
+  "conftest test --combine -p .github/policy clusters/folly/config/cluster-topology.json clusters/offsite/config/cluster-topology.json",
+]
+
+[tasks."check:tf"]
+description = "Format-check, initialize, validate, and test OpenTofu roots (optional dir args)"
+run = "bash scripts/tf-roots.sh check"
+
+[tasks."check:go"]
+description = "Vet, build, and race-test Go modules (optional dir args; defaults to all)"
+run = "bash scripts/check-go.sh"
+
+[tasks."check:rust"]
+description = "Format, clippy, test apps/fml-derive-rs, and run the Go/Rust differential check"
+run = [
+  "cargo fmt --manifest-path apps/fml-derive-rs/Cargo.toml -- --check",
+  "cargo clippy --manifest-path apps/fml-derive-rs/Cargo.toml --all-targets --locked -- -D warnings",
+  "cargo test --manifest-path apps/fml-derive-rs/Cargo.toml --locked",
+  "mise run pki:crosscheck",
+]
+
+[tasks."check:python"]
+description = "Run Python unittest suites (Keylime policy, Radio Folly, radio reader)"
+run = [
+  "python3 -m unittest discover -s apps/keylime-policy -v",
+  "python3 -m unittest discover -s apps/radio-folly -v",
+  "python3 -m unittest scripts/test_radio_reader.py -v",
+]
+
+[tasks."check:dotnet"]
+description = "Run .NET checks (Lookout Core tests and Deckhand checks)"
+env = { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1", DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1" }
+run = [
+  "dotnet test apps/lookout/tests/Lookout.Core.Tests --configuration Release",
+  "dotnet run --project apps/helm/windows/checks/Checks.csproj",
+]
+
+[tasks."check:pbx"]
+description = "Run PBX unit tests and offline Asterisk boot checks"
+depends = ["pbx:test", "pbx:check"]
+
+[tasks."check:talos"]
+description = "Verify Talos provider, talosctl, and fleetd render parity"
+run = "bash .github/scripts/talos-render-parity.sh"
+
+[tasks."check:nix"]
+description = "Evaluate the Nix flake checks"
+run = "nix flake check"
+
+[tasks."check:ts"]
+description = "Run the full TypeScript workspace validation suite"
+run = "mise run ts:ci"
 
 [tasks."pr:inspect"]
 description = "Read-only pr report: NUMBER [--json]"
