@@ -7,7 +7,7 @@ The installation owner uses a delivery record to check what reaches each target 
 
 ## Before you start
 
-Sign in directly as the owner with Crew superadmin access. Use a private Personal chat with no other members. In Connections & channels, check that Personal chat can read the issue repository and has Contribute on the checkout. Both repositories must remain accessible for lookup.
+Sign in directly as the owner with Crew superadmin access. Use a private Personal chat with no other members. In Voice & channels, check that Personal chat can read the issue repository and has Contribute on the checkout. Both repositories must remain accessible for lookup.
 
 Use short lowercase labels for people, targets, checks and results. Keep issue text, logs, credentials and private references out of public work and delegation. Keep the chat private. Recall omits conversations that use a delivery tool.
 

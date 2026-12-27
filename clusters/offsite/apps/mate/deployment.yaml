@@ -85,10 +85,6 @@ spec:
               value: "45"
             - name: MATE_QUIET_MINUTES
               value: "15"
-            - name: MATE_MAX_TURNS_PER_THREAD
-              value: "30"
-            - name: MATE_MAX_TURNS_PER_DAY
-              value: "400"
             - name: MATE_CHECKOUT_MIRROR
               value: http://mate-git-mirror.mate.svc.cluster.local:8080/infra.git
             - name: MATE_SANDBOX_NPM_REGISTRY

@@ -44,8 +44,7 @@ The registry is the key `people.json` of Secret `mate-people`, in `clusters/offs
    | `profile` | An interactive profile, from [Before you start](#before-you-start). |
    | `voiceId` | An ElevenLabs voice id for their calls, or `null` for Crew's default voice. |
    | `discordId` | Optional. With this ID, the web app also lists Discord threads that the person started. |
-   | `admin` | Optional boolean. Grants access to the Connections, Controls, and Channels tabs in Settings and `/api/admin/*`. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
-   | `dailyTurns` | The turns the person may start in a UTC day. |
+   | `admin` | Optional boolean. Grants Crew administration access. Owner and superadmin actions require separate permissions. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
 
 3. Close the editor. `sops` encrypts the file again.
 4. Read the diff.

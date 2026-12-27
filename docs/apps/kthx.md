@@ -23,11 +23,11 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 | Household console, Crew and sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) and `https://kthx-folly.<tailnet>` | Household registry members |
 | Built apps over Model Context Protocol (MCP) | `https://kthx-engine.lolwtf.dev/mcp` | Internet clients with an agent token |
 
-- Settings → Account controls theme and chat preferences.
-- Settings → Memory shows the personal note, its last editor and the last request context that includes it when Crew has a record. Inclusion does not imply influence. Pause skips the note on new personal chat turns, even after edits. Resume restores inclusion. Forget removes the note. Neither pause nor forget changes earlier transcripts, recall or turns in progress. Agent, workflow, team and global notes have separate audiences and controls.
+- Settings → Account shows your sign-in, access and activity. Use My assistant for instructions and the default model, and Appearance for theme and avatar.
+- Settings → Privacy & memory manages [private memories](mate.md#scoped-memory). Shared knowledge keeps agent, workflow and lab notes separate from your own.
 - Overview shows Target health. The owner can inspect each Target's checks.
 - Settings → Build infrastructure checks bucket metadata and registry reachability. Neither check proves a build can upload files or push images.
-- Settings → Connections & channels shows channel and gateway status. MCP backends and authorization rules live in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
+- Settings → Voice & channels shows channel and gateway status. MCP backends and authorization rules live in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
 
 ## How it works
 
