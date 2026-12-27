@@ -72,6 +72,7 @@ export async function call<T>(
   init?: {
     method?: string;
     body?: unknown;
+    cache?: 'no-store';
     mp3?: File;
     timeoutMs?: number;
     signal?: AbortSignal;
@@ -90,6 +91,7 @@ export async function call<T>(
   let body: unknown;
   try {
     response = await fetch(consolePath(path), {
+      cache: init?.cache,
       signal,
       method: init?.method ?? 'GET',
       headers: init?.mp3
@@ -188,6 +190,11 @@ export const api = {
       method: 'POST',
       signal,
       body: { repository, issue, before },
+    }),
+  suggestMemory: (text: string) =>
+    call<{ pending: true }>('/api/mate/memories', {
+      method: 'POST',
+      body: { action: 'suggest', text },
     }),
   chatIdentity: (template: boolean, value?: ChatIdentity) =>
     call<ChatIdentity>(

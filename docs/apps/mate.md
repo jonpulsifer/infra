@@ -94,7 +94,7 @@ The Coordinator uses the Team note instead of personal, agent or shared memory. 
 
 ## Scoped memory
 
-Open Settings → Privacy & memory to review, add, edit, pause or delete private memories. Crew uses active memories only in your own unshared personal web chat. A suggestion needs your approval before Crew uses it. Pause or deletion does not change earlier replies, conversation history or a turn in progress.
+Open Settings → Privacy & memory to review, add, edit, pause or delete private memories. Crew uses active memories only in your own unshared personal web chat. Type `/remember` followed by a fact in personal web chat to queue your exact text for review instead of sending it to the model. Approve or dismiss each suggestion in Privacy & memory. Your original private note stays together and keeps its pause state. Pause or deletion does not change earlier replies, conversation history or a turn in progress.
 
 Superadmins can edit agent and workflow notes. Anyone using an agent can receive answers informed by its note. Forget note leaves earlier replies intact.
 

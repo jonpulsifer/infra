@@ -728,9 +728,14 @@ describe('MateScreen mounted interactions', () => {
   test('submits personal chat unqualified and keeps Agent and Team targets distinct', async () => {
     storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
+    const proposals: unknown[] = [];
     const bodies: unknown[] = [];
     globalThis.fetch = (async (input, init) => {
       const path = String(input);
+      if (path === '/api/mate/memories') {
+        proposals.push(JSON.parse(String(init?.body)));
+        return Response.json({ pending: true });
+      }
       if (path === '/api/mate/chat-identity') {
         if (init?.method === 'PUT') {
           const edit = JSON.parse(String(init.body));
@@ -785,12 +790,12 @@ describe('MateScreen mounted interactions', () => {
       )!;
       return (node as unknown as Record<string, T>)[key]!;
     };
-    const send = async () => {
+    const send = async (message = 'Check the docs') => {
       await act(async () =>
         reactProps<{
           onChange: (event: { currentTarget: { value: string } }) => void;
         }>(byAria('Message')).onChange({
-          currentTarget: { value: 'Check the docs' },
+          currentTarget: { value: message },
         }),
       );
       const form = all(host).find(
@@ -821,6 +826,11 @@ describe('MateScreen mounted interactions', () => {
           }),
         );
       expect(picker.textContent).toBe('Personal chat');
+      await send('/remember Use Atlantic time');
+      expect(proposals).toEqual([
+        { action: 'suggest', text: 'Use Atlantic time' },
+      ]);
+      expect(bodies).toHaveLength(0);
       await send();
       await open();
       const name = all(dom.document.body).find((n) => n.tagName === 'INPUT')!;

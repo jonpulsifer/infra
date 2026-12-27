@@ -18,10 +18,14 @@ test('members see a separate private memory editor without shared selectors', ()
 });
 
 test('superadmins can choose shared scopes without a selector for other users', () => {
-  const page = renderToStaticMarkup(<ScopedMemory superAdmin />);
+  const page = renderToStaticMarkup(
+    <ScopedMemory sharedOnly superAdmin canManageTeams />,
+  );
   expect(page).toContain('Agent memory');
   expect(page).toContain('Workflow memory');
-  expect(page.match(/<option/g)).toHaveLength(3);
+  expect(page.match(/<option/g)).toHaveLength(2);
+  expect(page).not.toContain('My private memory');
+  expect(page).toContain('href="/agents?section=teams"');
 });
 
 function nodes(n: FakeNode): FakeNode[] {
@@ -39,6 +43,12 @@ function props(n: FakeNode) {
   };
 }
 
+function button(host: FakeNode, label: string) {
+  return props(
+    nodes(host).find((n) => n.tagName === 'BUTTON' && n.textContent === label)!,
+  );
+}
+
 test('a stale editor keeps its draft until the user reviews and resubmits against the latest revision', async () => {
   const dom = installDomShim();
   const host = dom.document.createElement('div');
@@ -51,9 +61,9 @@ test('a stale editor keeps its draft until the user reviews and resubmits agains
   try {
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        expect(String(input)).toBe('/api/mate/memory?inspect=1');
-        expect(init?.cache).toBe('no-store');
-        if (init?.method === 'PUT') {
+        expect(String(input)).toBe('/api/mate/memories');
+        if (init?.method === 'GET') expect(init?.cache).toBe('no-store');
+        if (init?.method === 'POST') {
           writes.push(JSON.parse(String(init.body)));
           if (writes.length === 1) {
             version = 'two';
@@ -62,30 +72,38 @@ test('a stale editor keeps its draft until the user reviews and resubmits agains
           version = 'three';
         }
         return Response.json({
-          text: version === 'three' ? 'draft' : `note ${version}`,
-          revision: version,
-          updatedAt: '2026-12-18T00:00:00Z',
-          updatedBy: 'jo',
-          maxLength: 16000,
+          items: [
+            {
+              id: 'legacy',
+              source: 'legacy',
+              pending: false,
+              text: version === 'three' ? 'draft' : `note ${version}`,
+              revision: version,
+              updatedAt: '2026-12-18T00:00:00Z',
+              updatedBy: 'jo',
+              maxLength: 16000,
+            },
+          ],
         });
       },
       original,
     );
     await act(async () => root.render(<ScopedMemory superAdmin={false} />));
     expect(host.textContent).toContain('by jo');
+    await act(async () => button(host, 'Edit').onClick());
     act(() => control('TEXTAREA').onChange({ target: { value: 'draft' } }));
     const submit = () =>
       act(async () => control('FORM').onSubmit({ preventDefault() {} }));
     await submit();
     expect(host.textContent).toContain('changed elsewhere');
-    await act(async () => control('BUTTON').onClick());
+    await act(async () => button(host, 'Load latest and keep draft').onClick());
     expect(control('TEXTAREA').value).toBe('draft');
     expect(host.textContent).toContain('note two');
     expect(writes).toHaveLength(1);
     await submit();
     expect(writes).toEqual([
-      { text: 'draft', expectedRevision: 'one' },
-      { text: 'draft', expectedRevision: 'two' },
+      { id: 'legacy', action: 'edit', text: 'draft', revision: 'one' },
+      { id: 'legacy', action: 'edit', text: 'draft', revision: 'two' },
     ]);
     expect(host.textContent).toContain('Memory saved.');
   } finally {
@@ -106,14 +124,23 @@ test('forget requires confirmation and uses the open note revision, never a pers
     window.confirm = () => approve;
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        expect(String(input)).toBe('/api/mate/memory?inspect=1');
-        if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+        expect(String(input)).toBe('/api/mate/memories');
+        if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
         return Response.json({
-          text: writes.length ? '' : 'legacy',
-          revision: writes.length ? null : 'old',
-          updatedAt: null,
-          updatedBy: null,
-          maxLength: 16000,
+          items: writes.length
+            ? []
+            : [
+                {
+                  id: 'legacy',
+                  source: 'legacy',
+                  pending: false,
+                  text: 'legacy',
+                  revision: writes.length ? null : 'old',
+                  updatedAt: null,
+                  updatedBy: null,
+                  maxLength: 16000,
+                },
+              ],
         });
       },
       original,
@@ -123,15 +150,17 @@ test('forget requires confirmation and uses the open note revision, never a pers
     const forget = () =>
       props(
         nodes(host).find(
-          (n) => n.textContent === 'Forget note' && n.tagName === 'BUTTON',
+          (n) => n.textContent === 'Delete' && n.tagName === 'BUTTON',
         )!,
       ).onClick();
     await act(async () => forget());
     expect(writes).toHaveLength(0);
     approve = true;
     await act(async () => forget());
-    expect(writes).toEqual([{ text: '', expectedRevision: 'old' }]);
-    expect(host.textContent).toContain('No stored note');
+    expect(writes).toEqual([
+      { id: 'legacy', action: 'delete', revision: 'old' },
+    ]);
+    expect(host.textContent).toContain('No saved memories');
   } finally {
     globalThis.fetch = original;
     await act(async () => root.unmount());
@@ -148,15 +177,22 @@ test('pause and resume send only state and the current revision', async () => {
   try {
     globalThis.fetch = Object.assign(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
-        if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+        if (init?.method === 'POST') writes.push(JSON.parse(String(init.body)));
         return Response.json({
-          text: 'note',
-          revision: String(writes.length),
-          updatedAt: null,
-          updatedBy: null,
-          maxLength: 16000,
-          paused: writes.length === 1,
-          lastIncludedAt: '2026-01-01T00:00:00Z',
+          items: [
+            {
+              id: 'legacy',
+              source: 'legacy',
+              pending: false,
+              text: 'note',
+              revision: String(writes.length),
+              updatedAt: null,
+              updatedBy: null,
+              maxLength: 16000,
+              paused: writes.length === 1,
+              lastIncludedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
         });
       },
       original,
@@ -167,7 +203,7 @@ test('pause and resume send only state and the current revision', async () => {
       ),
     );
     expect(host.textContent).toContain('Last recorded inclusion');
-    for (const label of ['Pause note', 'Resume note']) {
+    for (const label of ['Pause', 'Resume']) {
       await act(async () =>
         props(
           nodes(host).find(
@@ -175,13 +211,62 @@ test('pause and resume send only state and the current revision', async () => {
           )!,
         ).onClick(),
       );
-      expect(
-        props(nodes(host).find((n) => n.tagName === 'TEXTAREA')!).value,
-      ).toBe('note');
+      expect(host.textContent).toContain('note');
     }
     expect(writes).toEqual([
-      { paused: true, expectedRevision: '0' },
-      { paused: false, expectedRevision: '1' },
+      { id: 'legacy', action: 'pause', revision: '0' },
+      { id: 'legacy', action: 'resume', revision: '1' },
+    ]);
+  } finally {
+    globalThis.fetch = original;
+    await act(async () => root.unmount());
+    dom.restore();
+  }
+});
+
+test('suggestions stay separate until approved and new facts require a save', async () => {
+  const dom = installDomShim();
+  const host = dom.document.createElement('div');
+  const root = createRoot(host as unknown as Element);
+  const original = globalThis.fetch;
+  const edits: unknown[] = [];
+  globalThis.fetch = (async (_, init) => {
+    if (init?.body) edits.push(JSON.parse(String(init.body)));
+    return Response.json({
+      items: [
+        {
+          id: 'note',
+          revision: '123',
+          text: 'Pet cat',
+          source: 'chat',
+          paused: false,
+          pending: !edits.length,
+        },
+      ],
+    });
+  }) as typeof fetch;
+  try {
+    await act(async () => root.render(<ScopedMemory superAdmin={false} />));
+    expect(host.textContent).toContain('Suggestions (1)');
+    expect(host.textContent).toContain('No saved memories');
+    expect(edits).toHaveLength(0);
+    await act(async () => button(host, 'Approve').onClick());
+    expect(host.textContent).toContain('Saved memories (1)');
+    expect(host.textContent).toContain('From /remember');
+    act(() =>
+      props(nodes(host).find((n) => n.tagName === 'TEXTAREA')!).onChange({
+        target: { value: 'Use Atlantic time' },
+      }),
+    );
+    expect(edits).toHaveLength(1);
+    await act(async () =>
+      props(nodes(host).find((n) => n.tagName === 'FORM')!).onSubmit({
+        preventDefault() {},
+      }),
+    );
+    expect(edits).toEqual([
+      { action: 'approve', id: 'note', revision: '123' },
+      { action: 'add', text: 'Use Atlantic time' },
     ]);
   } finally {
     globalThis.fetch = original;

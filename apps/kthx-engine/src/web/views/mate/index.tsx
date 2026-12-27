@@ -727,6 +727,35 @@ function MateWorkspace({
       setSending(true);
       setFlash(null);
       try {
+        if (/^\/remember(?:\s|$)/i.test(text.trim())) {
+          const fact = text.trim().slice('/remember'.length).trim();
+          if (
+            !personalProfile ||
+            memberView ||
+            (current
+              ? current.profile !== personalProfile ||
+                current.source ||
+                current.automationId ||
+                current.role !== 'owner' ||
+                (current.visibility ?? 'private') !== 'private' ||
+                current.memberCount
+              : targetSpace || profile !== personalProfile)
+          ) {
+            showFlash('Use /remember only in your own unshared personal chat.');
+            return false;
+          }
+          if (!fact || attachments.length || images?.length) {
+            showFlash(
+              'Use /remember followed by a text fact, without attachments.',
+            );
+            return false;
+          }
+          await api.suggestMemory(fact);
+          showFlash(
+            'Sent for review. Approve it in Settings → Privacy & memory.',
+          );
+          return true;
+        }
         const body = {
           text,
           ...(attachments.length ? { attachments } : {}),

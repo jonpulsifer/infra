@@ -348,7 +348,14 @@ export function MateSettingsPanel({
               {owner &&
                 principal?.installationOwner &&
                 me.person.owner &&
-                me.person.superAdmin && <MemberPicker />}
+                me.person.superAdmin && (
+                  <details className="mt-5 space-y-4 rounded-lg border p-4">
+                    <summary className="cursor-pointer text-sm font-medium">
+                      Test member access
+                    </summary>
+                    <MemberPicker />
+                  </details>
+                )}
             </VisitedPage>
           )}
           {adminAllowed && (
