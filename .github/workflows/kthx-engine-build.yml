@@ -32,6 +32,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Read the build request
         id: request
@@ -63,6 +64,7 @@ jobs:
             # subject. The signature and the attestation are per destination and
             # are composed from the list above.
             printf 'destination=%s\n'  "$(read_key '(.destinations // [.destination])[0]')"
+            printf 'cacheScope=%s\n'   "$(read_key '(.destinations // [.destination])[0] | gsub("[^a-zA-Z0-9._-]"; "-")')"
             printf 'frontend=%s\n'     "$(read_key '.zeroConfigFrontend')"
             # `// ""` for the same reason `tags` has a default: a spec composed
             # by a controller that predates this field must still build. Empty
@@ -485,66 +487,58 @@ jobs:
             exit 1
           fi
           chmod 600 "$file"
+          helper="${RUNNER_TEMP}/kthx-unseal.cjs"
+          cat > "$helper" <<'KTHX_UNSEAL_HELPER'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+
+          module.exports = function unseal(sealedBase64, keyFile) {
+            const envelope = JSON.parse(
+              Buffer.from(sealedBase64, 'base64').toString('utf8'),
+            );
+            const wrappedKey = Buffer.from(envelope.k, 'base64');
+            const iv = Buffer.from(envelope.iv, 'base64');
+            const combined = Buffer.from(envelope.c, 'base64');
+            const tag = combined.subarray(combined.length - 16);
+            const ciphertext = combined.subarray(0, combined.length - 16);
+            const aesKey = crypto.privateDecrypt(
+              {
+                key: fs.readFileSync(keyFile, 'utf8'),
+                padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
+                oaepHash: 'sha256',
+              },
+              wrappedKey,
+            );
+            const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, iv);
+            decipher.setAuthTag(tag);
+            const plaintext = Buffer.concat([
+              decipher.update(ciphertext),
+              decipher.final(),
+            ]);
+            return JSON.parse(plaintext.toString('utf8'));
+          };
+          KTHX_UNSEAL_HELPER
+          chmod 600 "$helper"
           printf 'file=%s\n' "$file" >> "$GITHUB_OUTPUT"
+          printf 'helper=%s\n' "$helper" >> "$GITHUB_OUTPUT"
 
       - name: Log in with sealed credentials
         if: steps.request.outputs.sealedRegistryAuth != ''
         env:
           SEALED: ${{ steps.request.outputs.sealedRegistryAuth }}
           SEAL_KEY_FILE: ${{ steps.sealkey.outputs.file }}
+          UNSEAL_HELPER: ${{ steps.sealkey.outputs.helper }}
         run: |
           set -euo pipefail
-          # "Resolve the seal key" already failed loudly if neither home
-          # answered, so an empty path here means it never ran — the one way
-          # that happens is a `spec` carrying a sealed value this step's own
-          # `if` did not see, which would otherwise reach `docker login` with
-          # nothing and fail several steps later, at the push, for a reason
-          # this sentence already knows.
           if [ -z "${SEAL_KEY_FILE:-}" ]; then
             echo "::error::this build carries a sealed registry credential, but no seal key was resolved for it." >&2
             exit 1
           fi
           node <<'SPINDRIFT_SEAL_SCRIPT'
-          const crypto = require('node:crypto');
-          const fs = require('node:fs');
           const { execFileSync } = require('node:child_process');
+          const unseal = require(process.env.UNSEAL_HELPER);
+          const auth = unseal(process.env.SEALED, process.env.SEAL_KEY_FILE);
 
-          const envelope = JSON.parse(
-            Buffer.from(process.env.SEALED, 'base64').toString('utf8'),
-          );
-          const wrappedKey = Buffer.from(envelope.k, 'base64');
-          const iv = Buffer.from(envelope.iv, 'base64');
-          const combined = Buffer.from(envelope.c, 'base64');
-          // WebCrypto's AES-GCM appends its 16-byte tag to the ciphertext
-          // rather than returning it separately — `sealForRun` never
-          // split the two, so this is the split back apart.
-          const tag = combined.subarray(combined.length - 16);
-          const ciphertext = combined.subarray(0, combined.length - 16);
-
-          const aesKey = crypto.privateDecrypt(
-            {
-              key: fs.readFileSync(process.env.SEAL_KEY_FILE, 'utf8'),
-              padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
-              oaepHash: 'sha256',
-            },
-            wrappedKey,
-          );
-
-          const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, iv);
-          decipher.setAuthTag(tag);
-          const plaintext = Buffer.concat([
-            decipher.update(ciphertext),
-            decipher.final(),
-          ]);
-          const auth = JSON.parse(plaintext.toString('utf8'));
-
-          // Masked before this step prints anything else, including the
-          // logins below — whose own output could otherwise echo them back.
-          // The secret only: the runner also masks the base64 form of a
-          // masked value, and the username is inside every image reference —
-          // masking it punched `***` through the base64 build report and the
-          // route refused a green run it could no longer parse. A username is
-          // the public half of the pair; it is in the refs by design.
           for (const entry of auth) {
             console.log(`::add-mask::${entry.secret}`);
           }
@@ -563,60 +557,28 @@ jobs:
         env:
           SEALED: ${{ steps.request.outputs.sealedBuildSecrets }}
           SEAL_KEY_FILE: ${{ steps.sealkey.outputs.file }}
+          UNSEAL_HELPER: ${{ steps.sealkey.outputs.helper }}
         run: |
           set -euo pipefail
-          # See "Log in with sealed credentials" for why an empty path here
-          # means "Resolve the seal key" never ran rather than that it failed
-          # quietly — that step already errors loudly on its own.
           if [ -z "${SEAL_KEY_FILE:-}" ]; then
             echo "::error::this build carries sealed build secrets, but no seal key was resolved for them." >&2
             exit 1
           fi
           node <<'SPINDRIFT_SEAL_SCRIPT'
-          const crypto = require('node:crypto');
           const fs = require('node:fs');
           const path = require('node:path');
-
-          const envelope = JSON.parse(
-            Buffer.from(process.env.SEALED, 'base64').toString('utf8'),
-          );
-          const wrappedKey = Buffer.from(envelope.k, 'base64');
-          const iv = Buffer.from(envelope.iv, 'base64');
-          const combined = Buffer.from(envelope.c, 'base64');
-          // WebCrypto's AES-GCM appends its 16-byte tag to the ciphertext —
-          // `sealForRun` never split the two, so this is the split back apart.
-          const tag = combined.subarray(combined.length - 16);
-          const ciphertext = combined.subarray(0, combined.length - 16);
-
-          const aesKey = crypto.privateDecrypt(
-            {
-              key: fs.readFileSync(process.env.SEAL_KEY_FILE, 'utf8'),
-              padding: crypto.constants.RSA_PKCS1_OAEP_PADDING,
-              oaepHash: 'sha256',
-            },
-            wrappedKey,
-          );
-
-          const decipher = crypto.createDecipheriv('aes-256-gcm', aesKey, iv);
-          decipher.setAuthTag(tag);
-          const plaintext = Buffer.concat([
-            decipher.update(ciphertext),
-            decipher.final(),
-          ]);
-          const secrets = JSON.parse(plaintext.toString('utf8'));
+          const unseal = require(process.env.UNSEAL_HELPER);
+          const secrets = unseal(process.env.SEALED, process.env.SEAL_KEY_FILE);
 
           const dir = path.join(process.env.RUNNER_TEMP, 'spindrift-build-secrets');
           fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
           const lines = [];
           for (const entry of secrets) {
-            // Masked before anything else prints. The value only: the name is
-            // the mount id a Dockerfile asks for, public by design.
             console.log(`::add-mask::${entry.value}`);
             const file = path.join(dir, entry.name);
             fs.writeFileSync(file, entry.value, { mode: 0o600 });
             lines.push(`${entry.name}=${file}`);
           }
-          // The output is names and paths, never values — safe to render.
           fs.appendFileSync(
             process.env.GITHUB_OUTPUT,
             `secretFiles<<SPINDRIFT_EOF\n${lines.join('\n')}\nSPINDRIFT_EOF\n`,
@@ -637,6 +599,8 @@ jobs:
           FRAMEWORK: ${{ steps.frontend.outputs.vercelframework }}
           REQUEST_ARGS: ${{ steps.request.outputs.buildArgs }}
           SCRATCHFILE: ${{ steps.frontend.outputs.scratchfile }}
+          # renovate: datasource=npm depName=vercel
+          VERCEL_CLI_VERSION: "69.10.0"
         run: |
           set -euo pipefail
           mkdir -p "${SCOPE}/.vercel"
@@ -662,7 +626,7 @@ jobs:
           # `--prod` so production environment variables and production
           # framework settings are what this tree was built against; a preview
           # build is a different artifact and would deploy as the wrong one.
-          ( cd "$SCOPE" && npx --yes vercel@latest build --prod --yes )
+          ( cd "$SCOPE" && npx --yes "vercel@${VERCEL_CLI_VERSION:-69.10.0}" build --prod --yes )
 
           output="${SCOPE}/.vercel/output"
           # A framework that built nothing, or a CLI that changed where it
@@ -858,10 +822,8 @@ jobs:
             ${{ steps.lift.outputs.context == '' && steps.vercel.outputs.context == '' && steps.buildsecrets.outputs.secretFiles || '' }}
           push: true
           tags: ${{ steps.request.outputs.tags }}
-          cache-from: |
-            type=gha,scope=spindrift-build
-            type=gha,scope=spindrift-push
-          cache-to: type=gha,mode=max,scope=spindrift-build
+          cache-from: type=gha,scope=kthx-${{ steps.request.outputs.cacheScope }}
+          cache-to: type=gha,mode=max,scope=kthx-${{ steps.request.outputs.cacheScope }}
           provenance: mode=max
           sbom: true
 
