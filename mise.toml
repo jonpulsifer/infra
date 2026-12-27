@@ -31,7 +31,7 @@ sops = { version = "latest", lazy = true }
 talosctl = { version = "1.14.8", lazy = true }
 yq = { version = "latest", lazy = true }
 uv = { version = "latest", lazy = true }
-opentofu = { version = "1.13.11", lazy = true }
+opentofu = { version = "1.13.13", lazy = true }
 terraform = { version = "latest", lazy = true }
 terraform-docs = { version = "latest", lazy = true }
 trivy = { version = "latest", lazy = true }
