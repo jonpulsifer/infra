@@ -2,30 +2,34 @@ name: oidc
 
 on:
   push:
-    branches:
-      - main
-    paths:
+    branches: [main]
+    paths: &paths
       - 'terraform/pki/oidc/**'
       - '.github/workflows/oidc.yml'
   pull_request:
-    paths:
-      - 'terraform/pki/oidc/**'
-      - '.github/workflows/oidc.yml'
+    paths: *paths
 
 concurrency:
   group: oidc-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
+env:
+  # renovate: datasource=npm depName=wrangler
+  WRANGLER_VERSION: "4.177.0"
+
 jobs:
   publish:
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
 
       - name: Assemble site
         run: |
@@ -40,8 +44,6 @@ jobs:
             cp "$src/openid-configuration.json" "dist/$cluster/.well-known/openid-configuration"
             cp "$src/jwks.json" "dist/$cluster/openid/v1/jwks"
           done
-          # Extensionless JSON needs explicit headers; keep max-age short so
-          # signer rotation propagates to verifiers quickly.
           cat > dist/_headers <<'EOF'
           /:cluster/.well-known/openid-configuration
             Content-Type: application/json; charset=utf-8
@@ -60,7 +62,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: d7f641bb9f4b9de593f721ad06989dbe
         run: |
           set -euo pipefail
-          bun x wrangler pages deploy dist --project-name=fml-oidc --branch=main | tee wrangler-output.log
+          bun x "wrangler@${WRANGLER_VERSION}" pages deploy dist --project-name=fml-oidc --branch=main | tee wrangler-output.log
           grep --fixed-strings --quiet 'Deployment complete!' wrangler-output.log
 
       - name: Verify public issuer endpoints

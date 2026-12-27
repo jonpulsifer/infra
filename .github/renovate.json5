@@ -4,7 +4,6 @@
     'config:recommended',
     'docker:enableMajor',
     'helpers:pinGitHubActionDigests',
-    ':disableRateLimiting',
     ':dependencyDashboard',
     ':semanticCommits',
     ':automergePr',
@@ -16,8 +15,8 @@
   ],
   dependencyDashboardTitle: 'Renovate Dashboard',
   dependencyDashboard: true,
-  prConcurrentLimit: 15,
-  branchConcurrentLimit: 15,
+  prConcurrentLimit: 8,
+  branchConcurrentLimit: 8,
   lockFileMaintenance: {
     enabled: true,
     automerge: true,
@@ -56,10 +55,10 @@
       managerFilePatterns: [
         '/\\.env$/',
         '/\\.sh$/',
-        '/\\.yaml$/',
+        '/\\.ya?ml$/',
       ],
       matchStrings: [
-        'datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n.+(:s|=)(&\\S+\\s)?(?<currentValue>\\S+)',
+        'datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\n.+(:\\s*|=)(&\\S+\\s)?(?:"|\')?(?<currentValue>[^"\'\\s]+)(?:"|\')?',
       ],
       datasourceTemplate: '{{#if datasource}}{{{datasource}}}{{else}}github-releases{{/if}}',
     },
@@ -132,10 +131,10 @@
   },
   packageRules: [
     {
-      description: 'cosign: 2.x is a deliberate floor, not a stale pin',
-      matchManagers:    ['github-actions'],
-      matchDepNames:    ['sigstore/cosign'],
-      enabled: false,
+      description: 'cosign: stay on 2.x while --tlog-upload=false is required',
+      matchManagers: ['github-actions'],
+      matchDepNames: ['sigstore/cosign'],
+      allowedVersions: '<3',
     },
     {
       description: 'Terraform: every update rebases when it falls behind main',
@@ -364,11 +363,11 @@
       groupSlug: 'agent-sandbox',
     },
     {
-      description: 'mate sandbox toolset: one pull request for the whole image',
+      description: 'mate sandbox toolset: one weekly pull request for the whole image',
       matchFileNames: ['images/mate-sandbox/Dockerfile'],
       groupName: 'mate sandbox toolset',
       groupSlug: 'mate-sandbox-toolset',
-      schedule: ['at any time'],
+      schedule: ['before 6am on monday'],
     },
     {
       description: 'mate sandbox kthx cli: the first-party digest is its own pull request',
@@ -385,6 +384,19 @@
       matchPackageNames: ['ghcr.io/jonpulsifer/kthx-engine-verifier'],
       schedule: ['before 6am on monday'],
       updateNotScheduled: false,
+    },
+    {
+      description: 'mise: NixOS module and sandbox image move together',
+      matchDepNames: ['jdx/mise'],
+      groupName: 'mise',
+      groupSlug: 'mise',
+    },
+    {
+      description: 'talos: OS pin and talosctl CLI move together',
+      matchDepNames: ['siderolabs/talos', 'talosctl'],
+      groupName: 'talos',
+      groupSlug: 'talos',
+      automerge: false,
     },
     {
       description: 'opentofu: the repo pin, the Atlantis image and the sandbox image move together',
@@ -443,13 +455,13 @@
       automerge: true,
     },
     {
-      description: 'Chainguard node: both tags in one pull request, twice a week',
+      description: 'Chainguard node: both tags in one weekly pull request',
       matchDatasources: ['docker'],
       matchPackageNames: ['cgr.dev/chainguard/node'],
       matchUpdateTypes: ['digest', 'pinDigest'],
       groupName: 'chainguard node',
       groupSlug: 'chainguard-node',
-      schedule: ['before 6am on monday', 'before 6am on thursday'],
+      schedule: ['before 6am on monday'],
     },
     {
       description: 'Require review for first-party moving-tag digest pins',
@@ -483,7 +495,7 @@
     {
       description: 'Fast-lane trusted GitHub Actions orgs',
       matchManagers: ['github-actions'],
-      matchPackageNames: ['/^actions\\//', '/^docker\\//', '/^renovatebot\\//'],
+      matchPackageNames: ['/^actions\\//', '/^docker\\//', '/^jdx\\//', '/^renovatebot\\//'],
       matchUpdateTypes: ['minor', 'patch', 'digest'],
       minimumReleaseAge: '1 minute',
     },

@@ -18,7 +18,7 @@ $ErrorActionPreference = 'Stop'
 
 if (-not (Get-Module -ListAvailable -Name PSScriptAnalyzer)) {
     Write-Host 'Installing PSScriptAnalyzer...'
-    Install-PSResource -Name PSScriptAnalyzer -Scope CurrentUser -TrustRepository -AcceptLicense
+    Install-PSResource -Name PSScriptAnalyzer -Version '1.25.0' -Repository PSGallery -Scope CurrentUser -TrustRepository -AcceptLicense
 }
 
 Import-Module PSScriptAnalyzer

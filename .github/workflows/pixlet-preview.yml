@@ -8,49 +8,49 @@ on:
       - '.github/workflows/pixlet-preview.yml'
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: pixlet-preview-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 env:
-  PIXLET_VERSION: v0.53.1
   PREVIEW_BRANCH: pixlet-previews
 
 jobs:
   preview:
     if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Install pixlet
-        run: |
-          curl -fsSL "https://github.com/tronbyt/pixlet/releases/download/${PIXLET_VERSION}/pixlet_${PIXLET_VERSION}_linux-amd64.tar.gz" \
-            | sudo tar -xz -C /usr/local/bin pixlet
-          pixlet version
-
-      - id: changed
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
         with:
-          separator: "\n"
+          fetch-depth: 0
+
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: github:tronbyt/pixlet
 
       - name: Render changed apps
         id: render
         env:
-          CHANGED_FILES: ${{ steps.changed.outputs.all_changed_files }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/previews"
           python3 -m http.server 8642 --bind 127.0.0.1 &>/dev/null &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           for _ in $(seq 1 40); do
             curl -fs -o /dev/null http://127.0.0.1:8642/ && break
             sleep 0.25
           done
 
-          apps=$(echo "$CHANGED_FILES" | awk -F/ '$1 == "apps" {print $2}' | sort -u)
+          apps=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" | awk -F/ '$1 == "apps" {print $2}' | sort -u)
           rendered=""
           rendered2x=""
           failed=""
@@ -69,10 +69,11 @@ jobs:
               failed="$failed $app"
             fi
             if grep -qs "^supports2x: true" "apps/$app/manifest.yaml"; then
-              pixlet render -2 "$star" "${args[@]}" \
-                --format gif --magnify 2 --max-duration 90s --silent \
-                -o "$RUNNER_TEMP/previews/$app@2x.gif" \
-                && rendered2x="$rendered2x $app" || true
+              if pixlet render -2 "$star" "${args[@]}" \
+                  --format gif --magnify 2 --max-duration 90s --silent \
+                  -o "$RUNNER_TEMP/previews/$app@2x.gif"; then
+                rendered2x="$rendered2x $app"
+              fi
             fi
           done
 
@@ -124,6 +125,9 @@ jobs:
           RENDERED: ${{ steps.render.outputs.rendered }}
           RENDERED2X: ${{ steps.render.outputs.rendered2x }}
           FAILED: ${{ steps.render.outputs.failed }}
+          REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           marker="<!-- pixlet-preview -->"
@@ -135,32 +139,43 @@ jobs:
             for app in $RENDERED; do
               echo "### $app"
               echo
-              echo "![$app](https://raw.githubusercontent.com/${{ github.repository }}/$PREVIEW_SHA/pr-$PR/$app.gif)"
+              echo "![$app](https://raw.githubusercontent.com/$REPO/$PREVIEW_SHA/pr-$PR/$app.gif)"
               echo
               if [[ " $RENDERED2X " == *" $app "* ]]; then
-                echo "![$app @2x](https://raw.githubusercontent.com/${{ github.repository }}/$PREVIEW_SHA/pr-$PR/$app@2x.gif)"
+                echo "![$app @2x](https://raw.githubusercontent.com/$REPO/$PREVIEW_SHA/pr-$PR/$app@2x.gif)"
                 echo
               fi
             done
             for app in $FAILED; do
               echo "> [!WARNING]"
-              echo "> \`$app\` failed to render — check the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+              echo "> \`$app\` failed to render — check the [workflow run]($SERVER_URL/$REPO/actions/runs/$RUN_ID)."
               echo
             done
             echo "_Rendered from ${HEAD_SHA:0:7}_"
           } > "$body"
 
-          cid=$(gh api "repos/${{ github.repository }}/issues/$PR/comments" --paginate \
+          cid=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
             --jq "first(.[] | select(.body | startswith(\"$marker\")) | .id)")
           if [ -n "$cid" ]; then
-            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$cid" -f body="$(cat "$body")" >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/comments/$cid" -f body="$(cat "$body")" >/dev/null
           else
-            gh pr comment "$PR" --repo "${{ github.repository }}" --body-file "$body"
+            gh pr comment "$PR" --repo "$REPO" --body-file "$body"
           fi
+
+      - name: Fail on render errors
+        if: steps.render.outputs.failed != ''
+        env:
+          FAILED: ${{ steps.render.outputs.failed }}
+        run: |
+          echo "::error::Failed to render pixlet app(s): $FAILED"
+          exit 1
 
   cleanup:
     if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Remove previews for closed PR

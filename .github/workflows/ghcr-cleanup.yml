@@ -14,6 +14,10 @@ permissions:
   contents: read
   packages: write
 
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
+
 env:
   RETAIN_DAYS: 30
   RETAIN_TAGGED: 10
@@ -21,6 +25,7 @@ env:
 jobs:
   cleanup:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - id: packages
@@ -47,9 +52,6 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          # A day past the window, so a build that ages into it during the
-          # cleanup is not counted. The excluded `latest` can be one more.
-          # `updated_at`, the clock the action ages and sorts versions by.
           cutoff=$(date -u -d "$((RETAIN_DAYS + 1)) days ago" +%FT%TZ)
           limit=$((RETAIN_TAGGED + 1))
           failed=0
