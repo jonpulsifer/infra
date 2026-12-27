@@ -295,6 +295,7 @@ func TestCrewOIDCFlow(t *testing.T) {
 	for _, tc := range []struct{ method, path, target, role string }{
 		{"GET", "/api/kthx-sites?scope=mine", "/api/internal/sites?scope=mine", "member"},
 		{"GET", "/api/kthx-grants", "/api/internal/grants", "member"},
+		{"POST", "/api/kthx-sites/demo/db/query", "/api/internal/sites/demo/db/query", "member"},
 		{"POST", "/api/kthx-sites/demo/handoff", "/api/internal/sites/demo/handoff", "member"},
 		{"GET", "/api/kthx-sites/demo/files", "/api/internal/sites/demo/files", "admin"},
 	} {
@@ -333,6 +334,11 @@ func TestCrewOIDCFlow(t *testing.T) {
 }
 
 func TestCrewReturnPath(t *testing.T) {
+	for _, p := range []string{"/datastores", "/sites/demo", "/open-site/demo", "/apps/demo", "/settings/mate/general"} {
+		if crewReturnPath(p) != p {
+			t.Errorf("lost console path %q", p)
+		}
+	}
 	for _, p := range []string{"", "https://untrusted.example.test", "//untrusted.example.test", `/mate/\evil`, "/mate/../api", "/mate/%2F", "/mate/id?ask=hello", "/api/mate/me", "/internal/auth/signout", "/mate/" + strings.Repeat("a", 129)} {
 		if crewReturnPath(p) != "/" {
 			t.Errorf("accepted %q", p)

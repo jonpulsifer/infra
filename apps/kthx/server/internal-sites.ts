@@ -128,6 +128,8 @@ export async function verifyInternalCaller(
       )
     : ctx.config.internalSubjects;
   const allowCrewConsole =
+    request.headers.get('x-kthx-crew-session') === '1' &&
+    ['member', 'admin'].includes(request.headers.get('x-kthx-role') ?? '') &&
     request.headers.has('x-kthx-proxy-auth') &&
     request.headers.get('x-kthx-principal-kind') === 'human' &&
     !request.headers.has('x-kthx-private-preview') &&
@@ -391,6 +393,7 @@ function isActingAdmin(request: Request, ctx: Ctx, owner: string): boolean {
   if (request.headers.get('x-kthx-role')?.trim().toLowerCase() === 'admin') {
     return true;
   }
+  if (request.headers.get('x-kthx-crew-session') === '1') return false;
   return ctx.config.adminLogins.includes(owner);
 }
 
@@ -500,8 +503,10 @@ export async function internalSitesApi(
     return siteDirectory(request, ctx, {
       subject: login,
       isGlobalAdmin:
-        principalKind(request) === 'human' &&
-        ctx.config.adminLogins.includes(login),
+        request.headers.get('x-kthx-crew-session') === '1'
+          ? isActingAdmin(request, ctx, login)
+          : principalKind(request) === 'human' &&
+            ctx.config.adminLogins.includes(login),
       tokenLimit: null,
     });
   }

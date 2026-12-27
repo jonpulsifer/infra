@@ -44,6 +44,10 @@ The proxy checks Crew's registry, replaces identity headers and supplies per-ser
 
 The private proxy signs browsers in through Tailscale for 24 hours. The shared proxy keeps `CREW_OIDC_ENABLED=false`. The tsidp callback is `https://crew.kthx.dev/internal/auth/tailscale/callback`. Restart private proxy replicas after client rotation.
 
+Crew uses the console site API for collections, files, uploads, grants and private site handoffs. The sites service accepts the private proxy’s `crew-kthx` token only for human site requests and grant reads. A member session never inherits global admin rights from the login list. Site ownership and explicit grants still apply.
+
+Use the household console for installation owner actions, impersonation and local Rex. Crew sign-in does not issue a passkey session, CLI credential or device identity.
+
 ### Test member access
 
 Settings → People & Access → Impersonate gives the owner one non-admin view for 15 minutes. Edits and messages are real. Logs identify both people. Choose Stop impersonating to exit. Starting another view or restarting Crew also ends it.

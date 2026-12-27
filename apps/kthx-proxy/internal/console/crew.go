@@ -59,10 +59,10 @@ type CrewAuth struct {
 
 type crewTransaction struct{ State, Nonce, Verifier, ReturnPath string }
 
-var crewChatPath = regexp.MustCompile(`^/mate(/[a-zA-Z0-9_-]{1,128})?$`)
+var crewPagePath = regexp.MustCompile(`^/(mate|apps|sites|open-site|datastores|deploys|builds|functions|settings|agents|overview|terminal|targets|repos|storage|sources|artifacts|developer)(/[a-zA-Z0-9_-]{1,128}){0,3}$`)
 
 func crewReturnPath(p string) string {
-	if crewChatPath.MatchString(p) {
+	if crewPagePath.MatchString(p) {
 		return p
 	}
 	return "/"

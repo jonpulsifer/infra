@@ -9,7 +9,10 @@ import {
   writeMarker,
 } from '../../server/bucket.ts';
 import { EngineKeys } from '../../server/engine.ts';
-import { verifyInternalCaller } from '../../server/internal-sites.ts';
+import {
+  internalSitesApi,
+  verifyInternalCaller,
+} from '../../server/internal-sites.ts';
 import { Sites } from '../../server/markers.ts';
 import {
   HOUSEHOLD_COOKIE,
@@ -247,24 +250,48 @@ describe('EngineKeys multiple internalSubjects', () => {
     const token = await signSubject(sub, ['crew-kthx']);
     const ctx = {
       engine,
-      config: { internalSubjects: ['engine'] },
+      config: {
+        internalSubjects: ['engine'],
+        adminLogins: ['admin@example.test'],
+      },
     } as unknown as Ctx;
-    const check = (
+    const makeRequest = (
       path: string,
       extra: Record<string, string> = {},
       jwt = token,
     ) => {
-      const request = new Request(`http://localhost${path}`, {
+      return new Request(`http://localhost${path}`, {
         headers: {
           'x-kthx-proxy-auth': `Bearer ${jwt}`,
           'x-kthx-principal-kind': 'human',
+          'x-kthx-crew-session': '1',
+          'x-kthx-role': 'member',
+          'x-kthx-owner-login': 'admin@example.test',
           ...extra,
         },
       });
-      return verifyInternalCaller(request, ctx, path.split('/'));
+    };
+    const check = (
+      path: string,
+      extra?: Record<string, string>,
+      jwt?: string,
+    ) => {
+      return verifyInternalCaller(
+        makeRequest(path, extra, jwt),
+        ctx,
+        path.split('/'),
+      );
     };
     const sites = '/api/internal/sites';
     expect(await check(sites)).toBe(true);
+    expect(await check(sites, { 'x-kthx-crew-session': '' })).toBe(false);
+    expect(await check(sites, { 'x-kthx-role': '' })).toBe(false);
+    const list = await internalSitesApi(
+      makeRequest(`${sites}?scope=all`),
+      ctx,
+      sites.split('/'),
+    );
+    expect(list.status).toBe(403);
     expect(await check(`${sites}/demo/files`)).toBe(true);
     expect(await check('/api/internal/grants')).toBe(true);
     expect(await check('/api/internal/tokens')).toBe(false);
