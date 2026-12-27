@@ -29,7 +29,7 @@ pixlet render rackstat.star api_url=http://127.0.0.1:8080/sample_results.json --
 pixlet render -2 rackstat.star api_url=http://127.0.0.1:8080/sample_results.json --format gif -o preview@2x.gif
 ```
 
-`mise install` at the repo root supplies `pixlet`.
+`mise install github:tronbyt/pixlet` at the repo root supplies `pixlet`.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

@@ -17,7 +17,7 @@ with an UNKNOWN number.
 
 ## Run
 
-`mise install` at the repo root supplies `pixlet`.
+`mise install github:tronbyt/pixlet` at the repo root supplies `pixlet`.
 
 ```bash
 pixlet render callerid.star --format gif -o preview.gif

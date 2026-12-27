@@ -10,7 +10,7 @@ For Old School, `kube:login`, `k8s:diagnose`, `flux:diagnose` and `deploy:verify
 
 ## Before you start
 
-- You need `kubectl`, `kubelogin`, `jq` and `op`, which `mise install` provides, and a browser on the same machine.
+- You need `kubectl`, `kubelogin`, `jq` and `op`, which `mise install kubectl kubelogin jq 1password-cli` provides, and a browser on the same machine.
 - For Google, your account is in the hosted domain that `clusters/base/config/kube-login.json` names. For Tailscale, your machine is on the tailnet, signed in as you.
 - A binding in `clusters/base/cluster-access-rbac.yaml` names `<provider>:<your email or login>`.
 - The 1Password item that file names, `kube-login-<provider>`, holds the OAuth client's secret in `credential`, and the file holds its `client_id`. [Kubernetes](../platform/kubernetes.md#people) says where each client comes from.

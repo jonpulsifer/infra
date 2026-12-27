@@ -11,8 +11,8 @@ conditions, a 3-day forecast and the next 24 hours. See
 
 ## Run
 
-Render the app against `sample_results.json`, with no token. `mise install` at
-the repo root supplies `pixlet`.
+Render the app against `sample_results.json`, with no token. Run
+`mise install github:tronbyt/pixlet` at the repo root to install `pixlet`.
 
 ```bash
 python3 -m http.server 8080 &

@@ -15,8 +15,8 @@ page's county table, where each row is `<tr id="<County>-County">` with a
 
 ## Run
 
-Render the app against a saved copy of the page. `mise install` at the repo
-root supplies `pixlet`.
+Render the app against a saved copy of the page. Run
+`mise install github:tronbyt/pixlet` at the repo root to install `pixlet`.
 
 ```bash
 curl -so page.html https://novascotia.ca/burnsafe/

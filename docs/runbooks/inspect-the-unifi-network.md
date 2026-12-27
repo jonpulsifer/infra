@@ -9,7 +9,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 
 ## Before you start
 
-- Run `mise install`. It installs `op`, the 1Password CLI, and `jq`.
+- Run `mise install 1password-cli jq`. It installs `op`, the 1Password CLI, and `jq`.
 - The owner can use a signed-in `op` CLI. Automation uses the [task credentials](../platform/secrets.md#task-credentials) for the target vault.
 - For `bgp` and `ssh`, you need `sshpass`, or `nix-shell` to fetch it.
 - Run the commands from the repository root.

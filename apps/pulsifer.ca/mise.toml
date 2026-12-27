@@ -1,8 +1,8 @@
 [tools]
-hugo = "0.172.4"
-"aqua:tailwindlabs/tailwindcss" = "4.3.5"
-pandoc = "3.15"
-"aqua:typst/typst" = "0.15.1"
+hugo = { version = "0.172.4", lazy = true }
+"aqua:tailwindlabs/tailwindcss" = { version = "4.3.5", lazy = true, lazy_bins = ["tailwindcss"] }
+pandoc = { version = "3.15", lazy = true }
+"aqua:typst/typst" = { version = "0.15.1", lazy = true, lazy_bins = ["typst"] }
 
 [tasks.css]
 description = "Compile Tailwind CSS into the Hugo assets dir"

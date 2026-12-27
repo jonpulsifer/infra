@@ -34,6 +34,7 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           working_directory: apps/pulsifer.ca
+          install_args: hugo aqua:tailwindlabs/tailwindcss pandoc aqua:typst/typst
 
       - name: Build
         working-directory: apps/pulsifer.ca

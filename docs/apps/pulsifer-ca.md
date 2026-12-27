@@ -17,7 +17,7 @@ To change the site, edit the files in `apps/pulsifer.ca/content/` and merge a pu
 
 ```bash
 cd apps/pulsifer.ca
-mise install
+mise reshim
 mise run serve
 ```
 
