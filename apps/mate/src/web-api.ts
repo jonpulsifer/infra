@@ -43,7 +43,9 @@ import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { Impersonations } from './impersonation.ts';
 import {
+  type ChatIdentity,
   INSTRUCTIONS_MAX,
+  identityRevision,
   type PersonalInstructions,
   SOUL_MAX,
 } from './instructions.ts';
@@ -818,10 +820,12 @@ export class WebApi {
         if (!store?.identity || !store.saveIdentity || this.stopped)
           return failed(503, STORE_DOWN);
         const key = template ? null : who.id;
+        let identity: ChatIdentity;
         if (method === 'PUT') {
-          const value = await this.body(
+          const { revision, ...value } = await this.body(
             request,
             z.strictObject({
+              revision: z.string().regex(/^[a-f0-9]{64}$/),
               name: z
                 .string()
                 .trim()
@@ -835,11 +839,20 @@ export class WebApi {
                 .max(template ? 8000 : SOUL_MAX),
             }),
           );
-          await store.saveIdentity(key, value);
-        } else if (method !== 'GET') return failed(405, 'Unsupported method');
-        return Response.json(await store.identity(key), {
-          headers: { 'Cache-Control': 'no-store' },
-        });
+          if (!(await store.saveIdentity(key, value, revision)))
+            return failed(
+              409,
+              'These instructions changed elsewhere. Reload before saving.',
+            );
+          identity = value;
+        } else if (method === 'GET') identity = await store.identity(key);
+        else return failed(405, 'Unsupported method');
+        return Response.json(
+          { ...identity, revision: identityRevision(identity) },
+          {
+            headers: { 'Cache-Control': 'no-store' },
+          },
+        );
       }
       if (pathname.startsWith('/api/admin/')) {
         return await this.adminRoute(who, method, pathname, request);
@@ -854,6 +867,7 @@ export class WebApi {
         });
       }
       if (pathname === '/api/instructions') {
+        if (viewId !== null) return failed(403, 'Unavailable');
         const store = this.deps.instructions?.store;
         if (!store) return failed(503, STORE_DOWN);
         if (method === 'GET') return json({ text: await store.read(who.id) });

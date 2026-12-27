@@ -555,6 +555,16 @@ describe('the trust rule', () => {
       ).status,
     ).toBe(200);
     const first = await start();
+    for (const path of [
+      '/api/instructions',
+      '/api/chat-identity',
+      '/api/admin/new-user-template',
+    ]) {
+      for (const method of ['GET', 'PUT'])
+        expect(
+          (await call(method, undefined, kidHeaders(first), path)).status,
+        ).toBe(403);
+    }
     const memberMe = await (await meAsKid(first)).json();
     expect(memberMe).toMatchObject({
       person: { id: 'kid', admin: false, voice: false },
@@ -3954,9 +3964,11 @@ test('only the signed-in person can write their own identity; template requires 
     values.get(key) ?? { name: 'Crew', soul: 'Starter' };
   r.instructions.store.saveIdentity = async (key, value) => {
     values.set(key, value);
+    return true;
   };
   const path = '/api/chat-identity';
-  const body = { name: 'Skipper', soul: 'Prefer short answers.' };
+  const { revision } = await (await r.call(path)).json();
+  const body = { name: 'Skipper', soul: 'Prefer short answers.', revision };
   expect(
     (
       await r.call('/api/admin/new-user-template', {
@@ -3974,7 +3986,19 @@ test('only the signed-in person can write their own identity; template requires 
   expect(
     await r.instructions.persona('discord', '123456789012345678'),
   ).toContain(body.name);
-  expect(await (await r.call(path)).json()).toEqual(body);
+  const current = await (await r.call(path)).json();
+  expect(current).toMatchObject({ name: body.name, soul: body.soul });
+  expect(current.revision).not.toBe(revision);
+  expect(
+    (
+      await r.call(path, {
+        method: 'PUT',
+        body: { name: body.name, soul: body.soul },
+      })
+    ).status,
+  ).toBe(400);
+  r.instructions.store.saveIdentity = async () => false;
+  expect((await r.call(path, { method: 'PUT', body })).status).toBe(409);
   expect(await (await r.call('/api/me')).json()).toMatchObject({
     personalProfile: { name: 'Skipper' },
   });

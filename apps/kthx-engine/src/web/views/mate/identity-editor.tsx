@@ -1,28 +1,34 @@
 import { type ReactNode, useEffect, useEffectEvent, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { Button } from '../../ui/button.tsx';
-import { api } from './lib/api.ts';
+import { ApiError, api, type ChatIdentity } from './lib/api.ts';
 
 export function IdentityEditor({
   templateLayout,
   onSaved,
+  onDirtyChange,
 }: {
   templateLayout?: (
     content: ReactNode,
     busy: boolean,
     dirty: boolean,
   ) => ReactNode;
+  onDirtyChange?: (dirty: boolean) => void;
   onSaved?: (name: string) => void;
 }) {
   const template = !!templateLayout;
-  const [value, setValue] = useState<{ name: string; soul: string } | null>(
-    null,
-  );
+  const [value, setValue] = useState<ChatIdentity | null>(null);
   const [original, setOriginal] = useState<typeof value>(null);
   const limit = template ? 8000 : 12000;
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState(false);
   const [message, setMessage] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const dirty =
+    value?.name !== original?.name || value?.soul !== original?.soul;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
   async function load(save = false) {
     if (busy) return;
     setBusy(true);
@@ -32,6 +38,7 @@ export function IdentityEditor({
         template,
         save && value ? value : undefined,
       );
+      setConflict(false);
       setValue(next);
       setOriginal(next);
       if (save) {
@@ -42,30 +49,36 @@ export function IdentityEditor({
             : 'Saved for your next turn.',
         );
       }
-    } catch {
-      setMessage('Could not ' + (save ? 'save' : 'load') + '. Try again.');
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) {
+        setConflict(true);
+        setMessage(
+          'Changed elsewhere. Your draft is still here. Copy any edits you want to keep before reloading.',
+        );
+      } else
+        setMessage('Could not ' + (save ? 'save' : 'load') + '. Try again.');
     } finally {
       setBusy(false);
     }
   }
   const start = useEffectEvent(() => void load());
   useEffect(() => {
-    if (template) start();
-  }, [template]);
+    start();
+  }, []);
   const content = (
     <>
       <p className="my-3 text-sm text-muted-foreground">
         {template
           ? 'Each person gets a private copy on first use. Changes here never overwrite existing agents.'
-          : 'Write your personality and response preferences in SOUL.md for personal chat and private calls. These instructions don’t apply to named agents. Memory stays separate.'}{' '}
+          : 'Tell your assistant how to respond in personal chat and private calls. Named agents have their own instructions.'}{' '}
         Permissions always come from the signed-in account.
       </p>
       {value ? (
-        <fieldset disabled={busy} className="grid gap-3">
+        <fieldset disabled={busy} className="grid min-w-0 gap-3">
           <label className="grid gap-1 text-sm">
-            {template ? 'Starting name' : 'Name your agent'}
+            {template ? 'Starting name' : 'Assistant name'}
             <input
-              className="rounded border border-border bg-background p-2"
+              className="min-w-0 rounded border border-border bg-background p-2"
               maxLength={64}
               value={value.name}
               onChange={(e) => {
@@ -74,8 +87,11 @@ export function IdentityEditor({
               }}
             />
           </label>
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-sm">SOUL.md</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm">
+              Personality & instructions{' '}
+              <span className="text-xs text-muted-foreground">(SOUL.md)</span>
+            </span>
             <Button
               type="button"
               variant="outline"
@@ -92,8 +108,8 @@ export function IdentityEditor({
             </div>
           ) : (
             <textarea
-              aria-label="SOUL.md"
-              className="min-h-48 rounded border border-border bg-background p-3 font-mono text-sm"
+              aria-label={template ? 'SOUL.md' : 'Personality and instructions'}
+              className="min-w-0 min-h-56 rounded border border-border bg-background p-3 font-mono text-sm"
               value={value.soul}
               maxLength={limit}
               onChange={(e) => {
@@ -102,17 +118,55 @@ export function IdentityEditor({
               }}
             />
           )}
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">
               {value.soul.length} / {limit}
             </span>
-            <Button
-              type="button"
-              disabled={!value.name.trim() || !value.soul.trim()}
-              onClick={() => void load(true)}
-            >
-              {template ? 'Save template' : 'Save personal agent'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {conflict ? (
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Discard this draft and reload the latest version?',
+                      )
+                    )
+                      void load();
+                  }}
+                >
+                  Reload latest
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={!dirty}
+                  onClick={() => {
+                    setValue(original);
+                    setMessage('');
+                    setPreview(false);
+                  }}
+                >
+                  Discard edits
+                </Button>
+              )}
+              <Button
+                type="button"
+                disabled={
+                  conflict ||
+                  !dirty ||
+                  !value.revision ||
+                  !value.name.trim() ||
+                  !value.soul.trim() ||
+                  value.soul.trim().length > limit
+                }
+                onClick={() => void load(true)}
+              >
+                {template ? 'Save template' : 'Save assistant'}
+              </Button>
+            </div>
           </div>
         </fieldset>
       ) : !busy && message ? (
@@ -121,27 +175,15 @@ export function IdentityEditor({
         </Button>
       ) : null}
       <p role="status" className="text-sm">
-        {busy ? 'Working…' : message}
+        {busy ? 'Working…' : message || (dirty ? 'Unsaved changes' : '')}
       </p>
     </>
   );
-  if (templateLayout)
-    return templateLayout(
-      content,
-      busy,
-      value?.name !== original?.name || value?.soul !== original?.soul,
-    );
+  if (templateLayout) return templateLayout(content, busy, dirty);
   return (
-    <details
-      className="mb-4 rounded-lg border border-border bg-card p-4"
-      onToggle={(event) => {
-        if (event.currentTarget.open && !value) void load();
-      }}
-    >
-      <summary className="cursor-pointer font-medium">
-        My personal agent
-      </summary>
+    <section className="rounded-lg border border-border bg-card p-4">
+      <h3 className="font-semibold">Name & personality</h3>
       {content}
-    </details>
+    </section>
   );
 }

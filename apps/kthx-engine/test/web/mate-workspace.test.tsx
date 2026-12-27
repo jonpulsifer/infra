@@ -739,7 +739,11 @@ describe('MateScreen mounted interactions', () => {
           edits.push(edit);
           return Response.json(edit);
         }
-        return Response.json({ name: 'Personal chat', soul: 'Keep me' });
+        return Response.json({
+          name: 'Personal chat',
+          soul: 'Keep me',
+          revision: 'r1',
+        });
       }
       if (path === '/api/mate/me') {
         return Response.json({
@@ -833,7 +837,9 @@ describe('MateScreen mounted interactions', () => {
       await act(async () =>
         reactProps<{ onClick: () => void }>(save).onClick(),
       );
-      expect(edits).toEqual([{ name: 'Skipper', soul: 'Keep me' }]);
+      expect(edits).toEqual([
+        { name: 'Skipper', soul: 'Keep me', revision: 'r1' },
+      ]);
       expect(picker.textContent).toBe('Skipper');
       expect(all(dom.document.body).some((n) => n.tagName === 'SELECT')).toBe(
         false,

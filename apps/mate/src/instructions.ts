@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SQL } from 'bun';
 import type { ChannelName } from './channel.ts';
 import type { Log } from './log.ts';
@@ -6,6 +7,11 @@ import type { People } from './people.ts';
 export const INSTRUCTIONS_MAX = 2_000;
 
 export type ChatIdentity = { name: string; soul: string };
+export function identityRevision({ name, soul }: ChatIdentity) {
+  return createHash('sha256')
+    .update(JSON.stringify([name, soul]))
+    .digest('hex');
+}
 const starter: ChatIdentity = {
   name: 'Inky',
   soul: `# How I show up
@@ -48,7 +54,11 @@ function replacePreferences(soul: string, text: string) {
 }
 export interface Instructions {
   identity?(person: string | null): Promise<ChatIdentity>;
-  saveIdentity?(person: string | null, value: ChatIdentity): Promise<void>;
+  saveIdentity?(
+    person: string | null,
+    value: ChatIdentity,
+    revision: string,
+  ): Promise<boolean>;
   read(person: string): Promise<string>;
   write(person: string, text: string): Promise<void>;
 }
@@ -113,12 +123,23 @@ export class PostgresInstructions implements Instructions {
       return { name: value.name, soul };
     });
   }
-  async saveIdentity(person: string | null, value: ChatIdentity) {
+  async saveIdentity(
+    person: string | null,
+    value: ChatIdentity,
+    revision: string,
+  ) {
+    if (person !== null) await this.identity(person);
     const key = person === null ? 'template' : `person:${person}`;
-    await this.sql.begin(async (tx) => {
-      if (person !== null)
-        await tx`DELETE FROM mate_instructions WHERE person=${person}`;
-      await tx`INSERT INTO mate_chat_identities(owner_key,name,soul) VALUES (${key},${value.name},${value.soul}) ON CONFLICT (owner_key) DO UPDATE SET name=EXCLUDED.name,soul=EXCLUDED.soul`;
+    return this.sql.begin(async (tx) => {
+      if (person === null) {
+        await tx`INSERT INTO mate_chat_identities(owner_key,name,soul) VALUES ('template',${starter.name},${starter.soul}) ON CONFLICT (owner_key) DO NOTHING`;
+      }
+      const [current] = await tx<
+        ChatIdentity[]
+      >`SELECT name,soul FROM mate_chat_identities WHERE owner_key=${key} FOR UPDATE`;
+      if (!current || identityRevision(current) !== revision) return false;
+      await tx`UPDATE mate_chat_identities SET name=${value.name},soul=${value.soul} WHERE owner_key=${key}`;
+      return true;
     });
   }
   async read(person: string): Promise<string> {

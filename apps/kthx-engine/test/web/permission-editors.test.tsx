@@ -1267,7 +1267,11 @@ test('only superadmins start on Default and edit the starter identity without sp
           });
         if (String(input).endsWith('/admin/new-user-template')) {
           requests.push(init?.body ? JSON.parse(String(init.body)) : 'load');
-          return Response.json({ name: 'Starter', soul: 'Hello' });
+          return Response.json({
+            name: 'Starter',
+            soul: 'Hello',
+            revision: 'r1',
+          });
         }
         return Response.json({
           agents: [
@@ -1342,7 +1346,10 @@ test('only superadmins start on Default and edit the starter identity without sp
       window.confirm = confirm;
     }
     await click('Save template');
-    expect(requests).toEqual(['load', { name: 'Starter', soul: 'Changed' }]);
+    expect(requests).toEqual([
+      'load',
+      { name: 'Starter', soul: 'Changed', revision: 'r1' },
+    ]);
     await click('New agent');
     expect(container.textContent).toContain('Display name');
   } finally {

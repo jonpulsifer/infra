@@ -54,6 +54,8 @@ import type {
   UploadImage,
 } from './types.ts';
 
+export type ChatIdentity = { name: string; soul: string; revision: string };
+
 export const PAGE_SIZE = 50;
 
 export class ApiError extends Error {
@@ -65,7 +67,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(
+export async function call<T>(
   path: string,
   init?: {
     method?: string;
@@ -187,8 +189,8 @@ export const api = {
       signal,
       body: { repository, issue, before },
     }),
-  chatIdentity: (template: boolean, value?: { name: string; soul: string }) =>
-    call<{ name: string; soul: string }>(
+  chatIdentity: (template: boolean, value?: ChatIdentity) =>
+    call<ChatIdentity>(
       template
         ? '/api/mate/admin/new-user-template'
         : '/api/mate/chat-identity',
