@@ -170,10 +170,11 @@ jobs:
           key: bun-store-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: |
             bun-store-${{ runner.os }}-
-      - name: Set up Helm and yq
+      - name: Set up Helm, jq, and yq
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          install_args: helm yq
+          install_args: helm jq yq
+          add_shims_to_path: false
       - name: Install dependencies
         run: bun install --frozen-lockfile
       - name: Lint
