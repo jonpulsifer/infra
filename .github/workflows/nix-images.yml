@@ -2,20 +2,16 @@ name: nix-images
 on:
   push:
     branches: [main]
-    paths:
+    paths: &paths
       - nix/images/asterisk.nix
       - nix/hosts/default.nix
       - flake.lock
       - clusters/base/apps/pbx/deployment.yaml
+      - clusters/folly/apps/pbx/provision-sidecar.yaml
       - .github/workflows/nix-images.yml
   pull_request:
     branches: [main]
-    paths:
-      - nix/images/asterisk.nix
-      - nix/hosts/default.nix
-      - flake.lock
-      - clusters/base/apps/pbx/deployment.yaml
-      - .github/workflows/nix-images.yml
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
@@ -24,11 +20,14 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   asterisk:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main

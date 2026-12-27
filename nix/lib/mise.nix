@@ -4,15 +4,16 @@
   fetchurl,
 }:
 let
-  version = "2026.10.0";
+  # renovate: datasource=github-releases depName=jdx/mise
+  version = "2026.12.16";
   assets = {
     x86_64-linux = {
       arch = "x64";
-      hash = "sha256-3zLOjLmOgBrUjtUj4w/2vP5zEcRVZ6iw27LFGB8J1DY=";
+      hash = "sha256-oZUUs+gT1TUqU5k3Lc+7Eo0wQUKUkfLXQwkSU+8feA4=";
     };
     aarch64-linux = {
       arch = "arm64";
-      hash = "sha256-fgorz8RPrU3RllS9EmGRWALiM0vs3Jhf+ovs/p3pywE=";
+      hash = "sha256-wR1tT887WexeNNcjheQyE/T2voimahHPVuiH0jsMJtI=";
     };
   };
   system = stdenvNoCC.hostPlatform.system;

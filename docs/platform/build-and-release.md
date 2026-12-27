@@ -62,7 +62,7 @@ The daily run rebuilds images behind `main` and skips unreadable pins. It applie
 
 ## Renovate
 
-Renovate groups stable npm minor and patch updates weekly and Chainguard Node base digests twice a week. Majors and 0.x updates get separate PRs. The owner reviews weekly kthx CLI and verifier updates. Keylime image pins change by hand.
+Renovate groups stable npm minor and patch updates weekly and Chainguard Node base digests weekly. Majors and 0.x updates get separate PRs. The owner reviews weekly kthx CLI and verifier updates. Keylime image pins change by hand.
 
 Keep Cosign on 2.x. The KMS signer in `.github/workflows/kthx-engine-build.yml` uses `--tlog-upload=false`, which Cosign 3 rejects.
 

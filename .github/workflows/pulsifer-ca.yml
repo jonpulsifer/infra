@@ -2,34 +2,28 @@ name: pulsifer.ca
 
 on:
   push:
-    branches:
-      - main
-    paths:
+    branches: [main]
+    paths: &paths
       - 'apps/pulsifer.ca/**'
       - '.github/workflows/pulsifer-ca.yml'
   pull_request:
-    paths:
-      - 'apps/pulsifer.ca/**'
-      - '.github/workflows/pulsifer-ca.yml'
+    paths: *paths
+
+permissions:
+  contents: read
 
 concurrency:
   group: pulsifer-ca-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: true
           fetch-depth: 0
-
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
-        with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
 
       - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
@@ -40,9 +34,31 @@ jobs:
         working-directory: apps/pulsifer.ca
         run: mise run build
 
+      - name: Upload site artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: pulsifer-ca-public
+          path: apps/pulsifer.ca/public
+          retention-days: 1
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pulsifer-ca-public
+          path: public
+
       - name: Deploy
         uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453 # v4.1.0
-        if: github.ref == 'refs/heads/main'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: apps/pulsifer.ca/public
+          publish_dir: public

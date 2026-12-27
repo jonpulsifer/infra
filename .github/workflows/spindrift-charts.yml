@@ -2,19 +2,14 @@ name: kthx-charts
 
 on:
   push:
-    branches:
-      - main
-    paths:
+    branches: [main]
+    paths: &paths
       - 'packages/charts/kthx-engine/**'
       - 'packages/charts/kthx-app/**'
       - '.github/workflows/spindrift-charts.yml'
   pull_request:
-    branches:
-      - main
-    paths:
-      - 'packages/charts/kthx-engine/**'
-      - 'packages/charts/kthx-app/**'
-      - '.github/workflows/spindrift-charts.yml'
+    branches: [main]
+    paths: *paths
 
 concurrency:
   group: spindrift-charts-${{ github.ref }}
@@ -22,11 +17,11 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
+  lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -45,16 +40,48 @@ jobs:
           mkdir -p dist
           helm package packages/charts/kthx-engine -d dist
           helm package packages/charts/kthx-app -d dist
+      - name: Upload chart packages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: kthx-charts
+          path: dist/*.tgz
+          retention-days: 1
+
+  publish:
+    needs: lint
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install helm
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: helm
+      - name: Download chart packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: kthx-charts
+          path: dist
       - name: Login to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_ACTOR: ${{ github.actor }}
         run: |
-          echo "${{ secrets.GITHUB_TOKEN }}" | \
-            helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
       - name: Push charts
-        if: github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           for chart in kthx-engine kthx-app; do
             version="$(grep '^version:' "packages/charts/${chart}/Chart.yaml" | awk '{print $2}')"
+            if helm show chart "oci://ghcr.io/jonpulsifer/charts/${chart}" --version "${version}" >/dev/null 2>&1; then
+              echo "Skipping ${chart}:${version} (already published)"
+              continue
+            fi
             helm push "dist/${chart}-${version}.tgz" oci://ghcr.io/jonpulsifer/charts
           done

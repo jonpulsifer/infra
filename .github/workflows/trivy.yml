@@ -4,6 +4,11 @@ on:
     paths:
       - '**/*.tf'
       - '**/Dockerfile'
+      - 'clusters/**/*.yaml'
+      - 'clusters/**/*.yml'
+      - '.github/trivy.yaml'
+      - '.github/trivyignore.yaml'
+      - '.github/workflows/trivy.yml'
   schedule:
     - cron: "23 7 * * *"
   workflow_dispatch:
@@ -11,33 +16,47 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: trivy-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changed-config:
     name: Changed Config Dirs
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
-      directories: ${{ steps.changed.outputs.all_changed_files }}
+      directories: ${{ steps.changed.outputs.directories }}
       any_changed: ${{ steps.changed.outputs.any_changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Directories with Config Changes
         id: changed
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47
-        with:
-          files: |
-            **/*.tf
-            **/Dockerfile
-          dir_names: true
-          dir_names_exclude_current_dir: true
-          matrix: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          dirs=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" \
+            | awk '/(\.tf$|(^|\/)Dockerfile$|^clusters\/.*\.ya?ml$)/ { sub(/\/[^\/]+$/, ""); if ($0 != "" && $0 != ".") print $0 }' \
+            | sort -u \
+            | while IFS= read -r d; do [ -d "$d" ] && printf '%s\n' "$d"; done \
+            | jq -R -s -c 'split("\n")[:-1]')
+          echo "directories=$dirs" >> "$GITHUB_OUTPUT"
+          if [[ "$dirs" == '[]' ]]; then
+            echo 'any_changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'any_changed=true' >> "$GITHUB_OUTPUT"
+          fi
 
   scan-config:
     needs: [changed-config]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     if: needs.changed-config.outputs.any_changed == 'true'
     strategy:
       fail-fast: false
@@ -50,6 +69,8 @@ jobs:
         with:
           install_args: trivy
       - name: Run Trivy config scan
+        env:
+          SCAN_DIR: ${{ matrix.dir }}
         run: >-
           trivy config
           --config .github/trivy.yaml
@@ -57,7 +78,7 @@ jobs:
           --severity CRITICAL,HIGH
           --exit-code 0
           --output trivy-config.txt
-          "${{ matrix.dir }}"
+          "$SCAN_DIR"
       - name: Output Trivy config results
         if: always()
         run: |
@@ -78,6 +99,7 @@ jobs:
     name: Scan the repository
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -123,6 +145,7 @@ jobs:
     name: Deployed image digests
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       images: ${{ steps.pins.outputs.images }}
     steps:
@@ -148,6 +171,7 @@ jobs:
     needs: [deployed-images]
     if: needs.deployed-images.outputs.images != '[]'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write
@@ -158,46 +182,40 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: trivy
       - name: Run Trivy image scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}@${{ matrix.digest }}
-          trivy-config: ${{ github.workspace }}/.github/trivy.yaml
-          ignore-unfixed: true
-          output: trivy-image.txt
-          exit-code: 0
-          severity: CRITICAL,HIGH
-      - name: Write SARIF from the same database
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}@${{ matrix.digest }}
-          trivy-config: ${{ github.workspace }}/.github/trivy.yaml
-          skip-setup-trivy: true
-          ignore-unfixed: true
-          format: sarif
-          limit-severities-for-sarif: true
-          output: trivy-image.sarif
-          exit-code: 0
-          severity: CRITICAL,HIGH
+        env:
+          OWNER: ${{ github.repository_owner }}
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ matrix.digest }}
+        run: |
+          trivy image \
+            --config .github/trivy.yaml \
+            --ignorefile .github/trivyignore.yaml \
+            --ignore-unfixed \
+            --severity CRITICAL,HIGH \
+            --exit-code 0 \
+            --format sarif \
+            --output trivy-image.sarif \
+            "ghcr.io/${OWNER}/${IMAGE}@${DIGEST}"
       - name: Output Trivy image results
         if: always()
         env:
           IMAGE: ${{ matrix.image }}
           DIGEST: ${{ matrix.digest }}
         run: |
-          if [[ -s trivy-image.txt ]]; then
+          findings=$(jq -r '.runs[]?.results[]? | "- [\(.level // "note")] `\(.ruleId)`: \(.message.text | split("\n")[0])"' trivy-image.sarif 2>/dev/null || true)
+          if [[ -n "$findings" ]]; then
             {
               echo "### ${IMAGE}@${DIGEST}"
-              echo "<details><summary>Click to expand</summary>"
+              echo "<details><summary>Findings</summary>"
               echo ""
-              echo '```'
-              cat trivy-image.txt
-              echo '```'
+              printf '%s\n' "$findings"
               echo "</details>"
             } >> "$GITHUB_STEP_SUMMARY"
-            cat trivy-image.txt
+            printf '%s\n' "$findings"
           fi
       - name: Upload image results
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

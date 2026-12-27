@@ -1,21 +1,28 @@
 name: mate-profile
 
 on:
-  pull_request:
-    paths:
-      - 'apps/mate/profile/owner-agents.md'
-      - 'apps/mate/profile/skills/**'
+  push:
+    branches: [main]
+    paths: &paths
+      - '.agents/skills/**'
       - 'scripts/mate-profile.sh'
       - '.github/workflows/mate-profile.yml'
+  pull_request:
+    paths: *paths
   schedule:
     - cron: '17 6 * * *'
 
 permissions:
   contents: read
 
+concurrency:
+  group: mate-profile-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - run: bash scripts/mate-profile.sh check
