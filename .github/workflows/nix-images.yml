@@ -30,24 +30,16 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
+      - uses: ./.github/actions/setup-nix
         with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
-        with:
-          name: jonpulsifer
-          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
-          skipPush: ${{ github.ref != 'refs/heads/main' }}
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build the image
         id: build
         run: |
           set -euo pipefail
           nix build .#asterisk-image
-          # Both come from the derivation, so the tag cannot disagree with the
-          # Asterisk that is actually inside the layers.
           echo "name=$(nix eval --raw .#asterisk-image.imageName)" >>"$GITHUB_OUTPUT"
           echo "tag=$(nix eval --raw .#asterisk-image.imageTag)" >>"$GITHUB_OUTPUT"
 
@@ -57,11 +49,6 @@ jobs:
           TAG: ${{ steps.build.outputs.tag }}
         run: |
           set -euo pipefail
-
-          # Every manifest that names this image, found rather than listed: the
-          # sidecar lives in a cluster overlay, and the first version of this
-          # guard checked only the base Deployment — so a stale pin in the
-          # overlay would have passed.
           mapfile -t manifests < <(grep -rl "image: ${IMAGE}:" clusters/ || true)
           if [ ${#manifests[@]} -eq 0 ]; then
             echo "::error::built ${IMAGE}:${TAG} but no manifest references it" >&2
@@ -81,7 +68,7 @@ jobs:
           printf 'pinned at %s in: %s\n' "${TAG}" "${manifests[*]}"
 
       - name: Login to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
@@ -96,9 +83,6 @@ jobs:
           TAG: ${{ steps.build.outputs.tag }}
         run: |
           set -euo pipefail
-          # `nix build` on a streamLayeredImage writes a script that streams the
-          # archive, rather than a multi-hundred-megabyte tarball into the store
-          # and then into the cache.
           ./result | docker load
           docker push "${IMAGE}:${TAG}"
           digest=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE}:${TAG}" | cut -d@ -f2)
@@ -107,11 +91,18 @@ jobs:
 
       - name: Scan the pushed image with Trivy
         if: steps.push.outputs.digest != ''
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: ./.github/actions/setup-mise
         with:
-          scan-type: image
-          image-ref: ${{ steps.build.outputs.name }}@${{ steps.push.outputs.digest }}
-          trivy-config: ${{ github.workspace }}/.github/trivy.yaml
-          ignore-unfixed: true
-          exit-code: 0
-          severity: CRITICAL,HIGH
+          tools: trivy
+      - if: steps.push.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.build.outputs.name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          trivy image \
+            --config .github/trivy.yaml \
+            --ignorefile .github/trivyignore.yaml \
+            --ignore-unfixed \
+            --severity CRITICAL,HIGH \
+            --exit-code 0 \
+            "${IMAGE}@${DIGEST}"

@@ -50,14 +50,24 @@ func TestCutoverDocMatchesTheCheckedPlan(t *testing.T) {
 }
 
 func TestCertChangesRouteToThisWorkflow(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "go.yml"))
+	ciRaw, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	yml := string(raw)
-	for _, want := range []string{"terraform/pki/certs/**", "apps/fml-ceremony/**", "apps/fml-attest/**"} {
-		if strings.Count(yml, want) < 2 {
-			t.Errorf(".github/workflows/go.yml does not route %q on both push and pull_request; a certificate change would run no jobs and go green", want)
+	planRaw, err := os.ReadFile(filepath.Join(repoRoot, "scripts", "ci-plan.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ci := string(ciRaw)
+	plan := string(planRaw)
+	for _, want := range []string{"pull_request:", "push:", "scripts/ci-plan.ts"} {
+		if !strings.Contains(ci, want) {
+			t.Errorf(".github/workflows/ci.yml is missing %q", want)
+		}
+	}
+	for _, want := range []string{"terraform/pki/certs/", "apps/fml-ceremony", "apps/fml-attest", "apps/fml-pki"} {
+		if !strings.Contains(plan, want) {
+			t.Errorf("scripts/ci-plan.ts does not route %q; a certificate change would run no jobs and go green", want)
 		}
 	}
 }

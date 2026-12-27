@@ -13,7 +13,7 @@ OpenTofu (`tofu`) declares the network, [cloud accounts](cloud.md), [PKI](pki.md
 | Module | Shared code that roots call | `terraform/modules/`, and a `modules/` directory in some roots |
 | State | One object for each root in the `homelab-ng` bucket | The `prefix` in the root's `backend` block, which often differs from the root's path |
 | Atlantis | Plans, applies and merges PRs | `clusters/offsite/apps/atlantis/` |
-| CI | Runs `tofu validate` and `tofu test` in each directory with a changed `.tf` or `.tftest.hcl` file, and `tofu fmt -check` | `.github/workflows/terraform.yml` |
+| CI | Runs `tofu fmt -check`, `tofu validate` and `tofu test` in each affected root, resolving shared module callers | `.github/workflows/ci.yml` |
 
 ## Atlantis
 

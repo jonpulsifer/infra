@@ -140,4 +140,4 @@ filter that drops those lines.
   route changes. On Old School, it fails when a caller stops reaching the agent
   with its headers, when a miss or a cap answers the caller, or when the held
   count changes.
-  `.github/workflows/pbx.yml` runs it on every PBX change.
+  `.github/workflows/ci.yml` (`pbx`) runs it on every PBX change.

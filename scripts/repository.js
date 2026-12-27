@@ -1,5 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import {
+  loadRepoGraph,
+  planForFiles,
+  suggestedTasksForPlan,
+} from './ci-plan.ts';
 
 function run(cmd, args, input) {
   return execFileSync(cmd, args, {
@@ -123,18 +128,10 @@ function preflight() {
   const files = [...new Set([...changed, ...local, ...staged, ...untracked])];
   if (files.some((p) => p.startsWith('.agent/')))
     issues.push('private workspace files in diff');
-  const checks = ['format:check', 'lint'];
-  const skills = files.some((p) => p.startsWith('.agents/skills/'));
-  if (skills || files.some((p) => p.startsWith('docs/')))
-    checks.push('docs:check');
-  if (skills) checks.push('mate:profile:check');
-  if (
-    files.some(
-      (p) => p.startsWith('clusters/') || p.startsWith('packages/charts/'),
-    )
-  )
-    checks.push('k8s:render-apps');
-  if (files.some((p) => /\.[jt]sx?$/.test(p))) checks.push('ts:check');
+  const rootDir = git('rev-parse', '--show-toplevel');
+  const checks = suggestedTasksForPlan(
+    planForFiles(loadRepoGraph(rootDir), files),
+  );
   return {
     branch,
     head,

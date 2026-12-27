@@ -29,7 +29,7 @@ mise run pki:crosscheck   # this crate against the Go implementation, byte for b
 `cargo test` works where a C linker is on `PATH`. The mise tasks run through
 `nix develop`, which supplies one. `pki:crosscheck` builds the CLI and runs the
 differential test in `apps/fml-ceremony/derive/` over the spec vectors and
-several hundred generated cases. `.github/workflows/rust.yml` runs both on each
+several hundred generated cases. `.github/workflows/ci.yml` runs both on each
 change to either implementation.
 
 ## CLI

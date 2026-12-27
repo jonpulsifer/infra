@@ -9,7 +9,7 @@ GitHub Actions builds NixOS hosts and images. Hosts pull available store paths f
 
 | Part | Job | Where it runs |
 | --- | --- | --- |
-| `nix-ci` | Evaluates the fleet on pull requests and builds selected hosts and images on `main` | GitHub Actions |
+| `ci.yml` / `nix-build.yml` | Evaluates the fleet on pull requests and builds selected hosts and images on `main` | GitHub Actions |
 | `nix-image-builder` | Builds one selected image | GitHub Actions |
 | `nixos-deploy` | Builds on arm64 and deploys Pi 4 hosts over Tailscale | GitHub Actions |
 | `services.buildHost` | Accepts four Nix jobs at a time | forge |
@@ -39,7 +39,7 @@ No host lists forge as a substituter. Its firewall blocks TCP 80, so nginx serve
 
 ## Where it lives
 
-- `.github/workflows/nix-ci.yaml`, `nix-image-builder.yaml` and `nixos-deploy.yaml`: builds
+- `.github/workflows/ci.yml`, `.github/workflows/nix-build.yml`, `.github/workflows/nix-image-builder.yaml` and `.github/workflows/nixos-deploy.yaml`: checks and builds
 - `nix/services/build-host.nix`: build host role and harmonia
 - `nix/hosts/forge.nix`: cache signing key, nginx and Tailscale
 - `nix/profiles/pi-zero.nix`: Pi Zero build limits

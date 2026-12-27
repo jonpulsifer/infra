@@ -57,7 +57,7 @@ puts Prometheus behind the `promSource` interface, so the tests in
 go test -race ./...
 ```
 
-`.github/workflows/rackstat.yml` runs `go vet` and `go test -race` on each Go
+`.github/workflows/ci.yml` runs `go vet` and `go test -race` on each Go
 change, and `.github/workflows/pixlet-preview.yml` renders a changed `.star`
 file on the pull request.
 

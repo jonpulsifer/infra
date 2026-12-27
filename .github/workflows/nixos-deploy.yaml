@@ -33,17 +33,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: NixOS/nix-installer-action@75af1fc5b66a9ecebda607e803467346ab50bc63 # main
+      - uses: ./.github/actions/setup-nix
         with:
-          extra-conf: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18
-        with:
-          name: jonpulsifer
-          authToken: "${{ secrets.CACHIX_AUTH_TOKEN }}"
-          skipPush: ${{ github.ref != 'refs/heads/main' }}
+          cachix-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          skip-push: ${{ github.ref != 'refs/heads/main' }}
 
       - name: Build ${{ inputs.host }}
         run: nix build .#nixosConfigurations.${{ inputs.host }}.config.system.build.toplevel

@@ -70,14 +70,12 @@ Renovate rebases a PR only when it conflicts with `main`. Terraform and Talos PR
 
 ## CI checks
 
-A path that no workflow lists runs no checks, and its PR still passes. `.github/scripts/validation-impact.sh` routes paths to [OpenTofu roots](opentofu.md) and `nix flake check`.
+`.github/workflows/ci.yml` routes every pull request and push through `scripts/ci-plan.ts`, runs only the affected domain checks via `mise` and native toolchains, and reports one final `ci` gate. `.github/scripts/validation-impact.sh` mirrors the [OpenTofu](opentofu.md) and Nix impact rules for local CLI use.
 
 | Workflow | Checks |
 | --- | --- |
-| `nix-ci.yaml` | `nix flake check` on PRs, and host and image builds on `main` |
-| `typescript.yml` | The Bun workspace, when a path on its list changes. A change that only moves a first-party image digest in a `deploy` target of `.github/containers.json` skips it. |
-| `kustomize.yml` | Renders each Flux Kustomization path, and templates in-repo charts with their HelmRelease values. It skips charts from a HelmRepository or OCIRepository. |
-| `go.yml`, `rust.yml` | The Go and Rust modules on their lists |
+| `ci.yml` | Routes changed files through `scripts/ci-plan.ts` to TypeScript (skipping digest-only CD updates), Nix `flake check`, auto-discovered Go modules, Rust differential checks, shell and PowerShell checks, comment ratchet, docs and skills, Kubernetes renders and Prometheus rules, topology contract, OpenTofu roots (including module callers), Python, .NET, PBX and Talos render parity |
+| `nix-build.yml` | Post-merge Nix host and image builds pushed to Cachix |
 
 ## Rules
 
@@ -85,7 +83,7 @@ A path that no workflow lists runs no checks, and its PR still passes. `.github/
 - Give a deployed image `deploy` targets. Keep the GHCR image name and `@sha256` digest together so delivery can match the pin.
 - Keep the `CD_APP_ID` variable and `CD_APP_PRIVATE_KEY` secret set, or `GITHUB_TOKEN` opens the digest PR, which runs no checks and never merges.
 - Keep the CD App's `<slug>[bot]` login in [`only-me.rego`](opentofu.md#rules), or Atlantis blocks every digest PR.
-- Test each new Go module in `go.yml` or its own workflow, or no CI runs its tests. `apps/orgpolicyauditor` has none.
+- Add a `go.mod` under `apps/`, `packages/` or `images/` and `scripts/ci-plan.ts` discovers and tests it automatically in `ci.yml`.
 - Bump an OCI chart's `version` and its OCIRepository `ref.tag` together, or the tests in `apps/kthx-engine/test/conformance/` fail.
 - Make a new OCI chart public on GHCR after its first push, or its OCIRepository fails to pull.
 

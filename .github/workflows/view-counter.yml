@@ -1,11 +1,14 @@
 name: view-counter
+
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - 'apps/view-counter/**'
       - '.github/workflows/view-counter.yml'
+
+permissions:
+  contents: read
 
 env:
   PROJECT_ID: homelab-ng
@@ -16,26 +19,29 @@ env:
 
 concurrency:
   group: view-counter-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: apps/view-counter/go.mod
+          cache: true
           cache-dependency-path: apps/view-counter/go.sum
 
-      - name: Test
+      - name: Vet and test
         working-directory: apps/view-counter
-        run: go test ./...
+        run: |
+          go vet ./...
+          go test -race ./...
 
       - name: Build deploy artifact
         working-directory: apps/view-counter

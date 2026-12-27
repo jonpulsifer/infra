@@ -22,7 +22,7 @@ assert_targets 'every path routes when changed-files escapes the separators' \
   $'nix:flake-check\nterraform:clusters/folly/talos\nterraform:terraform/netbox/folly\nterraform:terraform/network/tailscale\nterraform:terraform/network/unifi/offsite'
 
 assert_targets 'the Nix workflow validates its routing target' \
-  '.github/workflows/nix-ci.yaml' \
+  '.github/workflows/nix-build.yml' \
   'nix:flake-check'
 
 assert_targets 'the Talos version and UKI cert that spore reads validate Nix' \
@@ -53,9 +53,17 @@ assert_targets 'the nodes file validates Nix and every root that reads it' \
   'clusters/folly/inventory/nodes.yaml' \
   $'nix:flake-check\nterraform:clusters/folly/talos\nterraform:terraform/netbox/folly\nterraform:terraform/network/unifi/folly'
 
-assert_targets 'the removed Terraform JSON has no stale route' \
-  'terraform/network/unifi/folly/lab.tf.json' \
-  ''
+assert_targets 'fleet class-inputs validates Nix' \
+  'clusters/folly/fleet/class-inputs.json' \
+  'nix:flake-check'
+
+assert_targets 'a Terraform JSON file validates its owning root and Talos callers' \
+  'terraform/network/tailscale/fleet.tf.json' \
+  $'terraform:clusters/folly/talos\nterraform:clusters/offsite/talos\nterraform:terraform/network/tailscale'
+
+assert_targets 'a shared Terraform module validates its calling roots rather than the module dir' \
+  'terraform/modules/talos-cluster/main.tf' \
+  $'terraform:clusters/folly/talos\nterraform:clusters/offsite/talos'
 
 assert_targets 'a Terraform lockfile validates its owning root' \
   'terraform/network/unifi/offsite/.terraform.lock.hcl' \

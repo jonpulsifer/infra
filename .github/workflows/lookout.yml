@@ -2,14 +2,12 @@ name: lookout
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - 'apps/lookout/**'
       - '.github/workflows/lookout.yml'
   push:
     branches: [main]
-    paths:
-      - 'apps/lookout/**'
-      - '.github/workflows/lookout.yml'
+    paths: *paths
 
 permissions:
   contents: read
@@ -25,6 +23,7 @@ env:
 jobs:
   package:
     runs-on: windows-latest
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -60,6 +59,7 @@ jobs:
     if: github.event_name == 'push'
     needs: package
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     env:

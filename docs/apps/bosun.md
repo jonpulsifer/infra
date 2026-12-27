@@ -24,7 +24,7 @@ With `services.bosun.kthxEngine` set, Bosun also claims [kthx](kthx/built-apps.m
 
 ## What is in the tree
 
-- `apps/bosun/`: the daemon and its NixOS module. `.github/workflows/go.yml` runs its tests.
+- `apps/bosun/`: the daemon and its NixOS module. `.github/workflows/ci.yml` runs its tests.
 - To run Bosun, a host imports `apps/bosun/module.nix` and sets `services.bosun.enable` and `repo`. It sets `github.appId`, points `github.privateKeyFile` at the key in `nix/secrets/bosun.sops.yaml`, and declares a class. Add the host as a recipient of that file in `.sops.yaml` first.
 - `nix/images/hull-*.nix`: the hulls, registered in `nix/hosts/default.nix`.
 - `nix/secrets/bosun.sops.yaml`: Bosun's key on the GitHub App that Bosun shares with kthx.

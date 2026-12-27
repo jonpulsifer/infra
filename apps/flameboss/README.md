@@ -127,7 +127,7 @@ pull request.
 go test -race ./...
 ```
 
-`-race` needs a C toolchain. `.github/workflows/go.yml` runs `go build`,
+`-race` needs a C toolchain. `.github/workflows/ci.yml` runs `go build`,
 `go vet` and `go test -race` on each change under `apps/flameboss/`.
 
 `.github/workflows/containers.yml` publishes `ghcr.io/jonpulsifer/flameboss`.
