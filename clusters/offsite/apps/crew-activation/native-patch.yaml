@@ -26,6 +26,10 @@ spec:
               value: /etc/crew-oidc/client-id
             - name: CREW_OIDC_CLIENT_SECRET_FILE
               value: /etc/crew-oidc/client-secret
+            - name: KTHX_UPSTREAM
+              value: http://kthx.kthx.svc.cluster.local:8080
+            - name: KTHX_TOKEN_FILE
+              value: /var/run/crew/tokens/kthx-token
             - name: MATE_UPSTREAM
               value: http://mate.mate.svc.cluster.local:8081
             - name: CREW_SESSION_UPSTREAM
@@ -65,3 +69,7 @@ spec:
                   audience: crew-engine
                   expirationSeconds: 3600
                   path: engine-token
+              - serviceAccountToken:
+                  audience: crew-kthx
+                  expirationSeconds: 3600
+                  path: kthx-token

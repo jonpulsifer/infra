@@ -117,6 +117,7 @@ function bearerFrom(request: Request): string | null {
 export async function verifyInternalCaller(
   request: Request,
   ctx: Ctx,
+  segments?: readonly string[],
 ): Promise<boolean> {
   if (ctx.engine === null) return false;
   const bearer = bearerFrom(request);
@@ -126,7 +127,18 @@ export async function verifyInternalCaller(
         (subject) => subject === 'system:serviceaccount:mate:mate',
       )
     : ctx.config.internalSubjects;
-  const verdict = await ctx.engine.verify(bearer, subjects);
+  const allowCrewConsole =
+    request.headers.has('x-kthx-proxy-auth') &&
+    request.headers.get('x-kthx-principal-kind') === 'human' &&
+    !request.headers.has('x-kthx-private-preview') &&
+    !request.headers.has('x-kthx-created-by') &&
+    segments?.[1] === 'api' &&
+    segments[2] === 'internal' &&
+    ((segments[3] === 'sites' && segments[5] !== 'preview-files') ||
+      (segments[3] === 'grants' &&
+        segments.length === 4 &&
+        request.method === 'GET'));
+  const verdict = await ctx.engine.verify(bearer, subjects, allowCrewConsole);
   return verdict.ok;
 }
 
@@ -422,7 +434,7 @@ export async function internalSitesApi(
   ctx: Ctx,
   segments: readonly string[],
 ): Promise<Response> {
-  if (!(await verifyInternalCaller(request, ctx))) {
+  if (!(await verifyInternalCaller(request, ctx, segments))) {
     return refuse('FORBIDDEN', ctx.id);
   }
   const login = actingOwner(request);
