@@ -136,6 +136,7 @@ git -C "$seed" config user.email cd@example.com
 git -C "$seed" config user.name cd
 mkdir -p "$seed/.github/scripts"
 cp "$here/cd-digest-update.sh" "$seed/.github/scripts/cd-digest-update.sh"
+cp "$here/cd-deliver.sh" "$seed/.github/scripts/cd-deliver.sh"
 
 declare -A manifest=(
   [hub]=clusters/folly/apps/hub/deployment.yaml

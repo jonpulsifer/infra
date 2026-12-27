@@ -373,7 +373,10 @@
     },
     {
       description: 'mate sandbox toolset: one weekly pull request for the whole image',
-      matchFileNames: ['images/mate-sandbox/Dockerfile'],
+      matchFileNames: [
+        'images/mate-sandbox/Dockerfile',
+        'images/mate-sandbox/tools.toml',
+      ],
       groupName: 'mate sandbox toolset',
       groupSlug: 'mate-sandbox-toolset',
       schedule: ['before 6am on monday'],

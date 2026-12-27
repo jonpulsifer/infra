@@ -49,7 +49,8 @@ The daily run rebuilds images behind `main` and skips unreadable pins. It applie
 
 | Change or request | Result |
 | --- | --- |
-| PR changes `containers.yml`, `detect-containers.sh`, `image-affected.sh` or `.github/containers.json` | Build every image without publishing. |
+| PR changes how `containers.yml`'s `build` job builds images | Build every image without publishing. |
+| PR changes `.github/containers.json` | Build only images whose `build` entries or `deploy` targets change. |
 | `main` changes how the build job builds images | Rebuild every image. |
 | `main` changes `.github/containers.json` | Build images whose `build` entries or `deploy` targets change. |
 | `main` changes only `detect-containers.sh` or `image-affected.sh` | Build nothing. |

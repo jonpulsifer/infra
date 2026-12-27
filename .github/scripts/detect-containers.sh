@@ -48,9 +48,8 @@ shape_changed() {
 }
 
 rebuild_all=false
-if changed "$workflow" || changed .github/scripts/detect-containers.sh \
-  || changed .github/scripts/image-affected.sh || changed "$manifest"; then
-  if [[ "${EVENT_NAME:-pull_request}" == pull_request ]] || ! base_ready; then
+if changed "$workflow" || changed "$manifest"; then
+  if ! base_ready; then
     rebuild_all=true
   else
     if changed "$workflow" && shape_changed; then
