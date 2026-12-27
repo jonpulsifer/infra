@@ -2,9 +2,9 @@
   "schema": 1,
   "intervalMinutes": 360,
   "windowsExporter": {
-    "version": "0.31.8",
-    "url": "https://github.com/prometheus-community/windows_exporter/releases/download/v0.31.8/windows_exporter-0.31.8-amd64.msi",
-    "sha256": "0aadce6afb20182b678bfca9e8f2e8464ef48c469b28b4cf02e99d82158f5d40",
+    "version": "0.32.2",
+    "url": "https://github.com/prometheus-community/windows_exporter/releases/download/v0.32.2/windows_exporter-0.32.2-amd64.msi",
+    "sha256": "03978be4ba62fcc3577e8c30e7dedc6f97fdae0dc2d65cd09aba5b1db8b26719",
     "collectors": "[defaults],gpu,cpu_info,diskdrive,textfile",
     "port": 9182
   },
