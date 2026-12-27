@@ -555,7 +555,7 @@ describe('the trust rule', () => {
       '/api/chat-identity',
       '/api/admin/new-user-template',
     ]) {
-      for (const method of ['GET', 'PUT'])
+      for (const method of ['GET', 'PUT', 'POST'])
         expect(
           (await call(method, undefined, kidHeaders(first), path)).status,
         ).toBe(403);
@@ -567,8 +567,20 @@ describe('the trust rule', () => {
       profiles: ['operator', 'notes'],
       profileDescriptions: { notes: 'Summarizes meeting notes' },
     });
+    const direct: boolean[] = [];
+    const prompt = r.brain.prompt.bind(r.brain);
+    r.brain.prompt = (session, text, sink, turn) => {
+      direct.push(!!turn.directPersonal);
+      return prompt(session, text, sink, turn);
+    };
     const started = await opened(r, 'Hello', KID);
     expect(started.profile).toBe('operator');
+    expect(
+      (await call('POST', { text: 'Hello' }, kidHeaders(first), '/api/threads'))
+        .status,
+    ).toBe(201);
+    await settle();
+    expect(direct).toEqual([true, false]);
     expect(await r.rows.get(threadKey(webRef(started.id)))).toMatchObject({
       person: 'kid',
       profile: 'operator',

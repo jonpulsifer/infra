@@ -38,7 +38,7 @@ import { loadPromptSource } from '../src/profile.ts';
 import type { Profile } from '../src/profiles.ts';
 import type { PromptSink, Update } from '../src/sandbox.ts';
 import type { SubagentStreamView } from '../src/session-stream.ts';
-import { MemoryThreadStore } from '../src/store.ts';
+import { MemoryMemberStore, MemoryThreadStore } from '../src/store.ts';
 import {
   admitMessage,
   confirmWhenIdle,
@@ -60,6 +60,7 @@ import { RecordingInstruments, RecordingLog } from './support.ts';
 
 const price = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
 const ASKER = { asker: 'u1', message: { chat: 'c1', id: 'm1' } };
+const DIRECT_OWNER = { ...ASKER, directPersonal: true } as const;
 const tempDirs: string[] = [];
 
 afterEach(() => {
@@ -329,6 +330,7 @@ function createTestBrain(options: {
     activePerson: (_, id) => id,
     ...(options.personal
       ? {
+          members: new MemoryMemberStore(),
           resolvePerson: (id: string) => {
             const profile = options.personal?.(id);
             return profile
@@ -1522,7 +1524,7 @@ describe('durable Pi subagents and orchestration', () => {
 
     const row = await store.open(nextRef(), 'operator', ASKER.asker);
     const session = await brain.open(row);
-    await brain.prompt(session, 'Run audit', new Recorder(), ASKER);
+    await brain.prompt(session, 'Run audit', new Recorder(), DIRECT_OWNER);
 
     expect(rootCall).not.toBeNull();
     expect(childCall).not.toBeNull();
@@ -2319,7 +2321,7 @@ test('web turn context reflects the root model input without private text', asyn
   const sink = new Recorder();
   try {
     await brain.prompt(session, 'Inspect', sink, {
-      ...ASKER,
+      ...DIRECT_OWNER,
       requester: 'Private speaker',
     });
     expect(calls[0]?.systemPrompt).toContain('user memory for u1');
@@ -2355,7 +2357,7 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
   const row = await store.open(nextRef(), 'operator', ASKER.asker);
   const session = await brain.open(row);
   try {
-    await brain.prompt(session, 'First', new Recorder(), ASKER);
+    await brain.prompt(session, 'First', new Recorder(), DIRECT_OWNER);
     expect(calls.at(-1)?.toolNames).toContain('rex_run');
     assigned = 'investigator';
     const peer = profiles.get(assigned)!;
@@ -2367,7 +2369,7 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
       },
     });
     const sink = new Recorder();
-    await brain.prompt(session, 'After reassignment', sink, ASKER);
+    await brain.prompt(session, 'After reassignment', sink, DIRECT_OWNER);
     const card = sink.cards.find((c) => c.id === 'context')!;
     expect(liveTool(card, ASKER.asker)).toMatchObject({
       snapshotDetails: {
@@ -2378,12 +2380,15 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
     expect(calls.at(-1)?.systemPrompt).toContain('user memory for u1');
     for (const asker of ['other', 'unknown']) {
       await expect(
-        brain.prompt(session, 'Denied', new Recorder(), { ...ASKER, asker }),
+        brain.prompt(session, 'Denied', new Recorder(), {
+          ...DIRECT_OWNER,
+          asker,
+        }),
       ).rejects.toThrow('Personal chat can run only for its owner');
     }
     assigned = 'retired';
     await expect(
-      brain.prompt(session, 'Denied', new Recorder(), ASKER),
+      brain.prompt(session, 'Denied', new Recorder(), DIRECT_OWNER),
     ).rejects.toThrow('Chat permissions are unavailable');
     expect(calls).toHaveLength(2);
   } finally {
