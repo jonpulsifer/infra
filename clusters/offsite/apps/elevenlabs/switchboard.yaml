@@ -31,7 +31,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: switchboard
-          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:c7125bb3a3fb7b6fae0d8ade71cce34e9d3a52d4d6ee069604b972000b2c50ad
+          image: ghcr.io/jonpulsifer/switchboard:latest@sha256:e8149ebd24177fc83c641fb7ca3ae8c15a1d4ea0b42deb97ad314f1658ea36b9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
