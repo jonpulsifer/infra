@@ -67,6 +67,7 @@ import {
   personalChatFor,
   profilesFor,
 } from './people.ts';
+import { AccessChangeSchema } from './people-access.ts';
 import { PersonalGithubChange } from './personal-github.ts';
 import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
@@ -1684,6 +1685,35 @@ export class WebApi {
         headers: { 'Cache-Control': 'no-store' },
       });
     }
+    if (
+      pathname === '/api/admin/people' ||
+      pathname.startsWith('/api/admin/people/')
+    ) {
+      if (request.headers.has('x-mate-member-view'))
+        return failed(403, 'Admin view required');
+      const directOwner = this.directOwner(person, request);
+      const headers = { 'Cache-Control': 'no-store' };
+      if (method === 'GET' && pathname === '/api/admin/people' && admin.people)
+        return Response.json(await admin.people(person, directOwner), {
+          headers,
+        });
+      const id = /^\/api\/admin\/people\/([a-z][a-z0-9-]{0,30})$/.exec(
+        pathname,
+      )?.[1];
+      if (method === 'PUT' && id && admin.changeAccess) {
+        if (!directOwner || !admin.isSuperAdmin?.(person))
+          return failed(
+            403,
+            'Sign in as the installation owner to change access.',
+          );
+        const change = await this.body(request, AccessChangeSchema);
+        if (this.stopped) return failed(503, 'Crew is restarting');
+        return Response.json(await admin.changeAccess(person, id, change), {
+          headers,
+        });
+      }
+      return failed(404, 'Unknown access target.');
+    }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
     }
@@ -1777,16 +1807,7 @@ export class WebApi {
     }
     if (pathname === '/api/admin/settings' && method === 'PATCH') {
       const patch = await this.body(request, EditableSettingsSchema);
-      if (
-        (patch.principalLimits !== undefined ||
-          patch.agentGrants !== undefined) &&
-        request.headers.has('x-mate-member-view')
-      )
-        return failed(
-          403,
-          'Agent assignments cannot be changed in member view.',
-        );
-      return json(await admin.updateSettings(patch, person));
+      return json(await admin.updateSettings(patch));
     }
     if (
       pathname === '/api/admin/agents' ||

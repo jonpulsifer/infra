@@ -15,6 +15,13 @@ import { AperturePolicy } from './aperture-budget.ts';
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
+import {
+  type AccessCommit,
+  type AccessHistory,
+  AccessHistorySchema,
+  type AccessState,
+  editAccess,
+} from './people-access.ts';
 import { PersonalGithub } from './personal-github.ts';
 import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
@@ -60,6 +67,7 @@ export interface CrewSettings extends VoicePolicy {
   readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
   readonly agentGrants: Record<string, string[]> | null;
+  readonly accessHistory: AccessHistory;
   readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
   readonly principalSprites: Readonly<Record<string, SpriteRecipe>>;
@@ -74,7 +82,10 @@ type ReadSettingKey = Exclude<
   keyof CrewSettings,
   'agentGuardrails' | 'agentPolicy'
 >;
-export type SettingKey = Exclude<ReadSettingKey, 'personalGithub'>;
+export type SettingKey = Exclude<
+  ReadSettingKey,
+  'personalGithub' | 'accessHistory'
+>;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const DiscordVoiceName = z
@@ -95,6 +106,7 @@ const ProfileLimitOverrideSchema = z.strictObject({
   turnsPerThread: PositiveLimitSchema.optional(),
   turnsPerDay: DailyLimitSchema.optional(),
 });
+const AgentGrantsSchema = z.record(z.string(), z.array(z.string()));
 const PrincipalLimitsMapSchema = z.record(
   z.string(),
   PrincipalLimitOverrideSchema,
@@ -198,7 +210,8 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   maxTurnsPerThread: PositiveLimitSchema,
   maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
-  agentGrants: z.record(z.string(), z.array(z.string())).nullable(),
+  agentGrants: AgentGrantsSchema.nullable(),
+  accessHistory: AccessHistorySchema,
   personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
   principalSprites: z.record(z.string(), SpriteRecipeSchema),
@@ -232,8 +245,6 @@ export const EditableSettingsSchema = z.strictObject({
   maxTurnsPerThread: PositiveLimitSchema.optional(),
   apertureBudget: AperturePolicy.optional(),
   maxTurnsPerDay: DailyLimitSchema.optional(),
-  principalLimits: PrincipalLimitsMapSchema.optional(),
-  agentGrants: z.record(z.string(), z.array(z.string())).optional(),
   profileLimits: ProfileLimitsMapSchema.optional(),
   sandboxShape: SandboxShapeSchema.optional(),
   sandboxPool: z
@@ -358,6 +369,9 @@ function matchesAgentVersion(
 
 const ROSTER_KEY = 'agentRosterV4';
 export interface SettingsStore {
+  commitAccess(
+    change: AccessCommit,
+  ): Promise<{ saved: boolean; state: AccessState }>;
   initializeGrants?(
     grants: Record<string, string[]>,
   ): Promise<Record<string, string[]>>;
@@ -390,15 +404,51 @@ function parseValue<K extends ReadSettingKey>(
   return { ok: true, value: parsed.data };
 }
 
+function accessState(
+  values: Pick<ReadonlyMap<keyof AccessState, unknown>, 'get' | 'has'>,
+): AccessState {
+  return {
+    agentGrants: values.has('agentGrants')
+      ? AgentGrantsSchema.parse(values.get('agentGrants'))
+      : null,
+    principalLimits: PrincipalLimitsMapSchema.default({}).parse(
+      values.get('principalLimits'),
+    ),
+    accessHistory: AccessHistorySchema.default({}).parse(
+      values.get('accessHistory'),
+    ),
+  };
+}
+
 export class PostgresSettingsStore implements SettingsStore {
+  async commitAccess(change: AccessCommit) {
+    return this.sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext('mate:peopleAccess')::bigint)`;
+      const rows = await tx<
+        { key: keyof AccessState; value: string }[]
+      >`SELECT key, value FROM mate_settings
+        WHERE key IN ('principalLimits','agentGrants','accessHistory') FOR UPDATE`;
+      const state = accessState(
+        new Map(rows.map(({ key, value }) => [key, JSON.parse(value)])),
+      );
+      const now = this.clock.now();
+      const next = editAccess(state, change, now);
+      if (next && next !== state) {
+        for (const [key, value] of Object.entries(next)) {
+          await tx`INSERT INTO mate_settings (key, value, updated_at) VALUES (${key}, ${JSON.stringify(value)}, ${now})
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`;
+        }
+      }
+      return { saved: !!next, state: next ?? state };
+    });
+  }
+
   async initializeGrants(grants: Record<string, string[]>) {
     await this
       .sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('agentGrants',${JSON.stringify(grants)},${this.clock.now()}) ON CONFLICT (key) DO NOTHING`;
     const [row] = await this
       .sql`SELECT value FROM mate_settings WHERE key='agentGrants'`;
-    return z
-      .record(z.string(), z.array(z.string()))
-      .parse(JSON.parse(row.value));
+    return AgentGrantsSchema.parse(JSON.parse(row.value));
   }
   constructor(
     private readonly sql: SQL,
@@ -425,7 +475,10 @@ export class PostgresSettingsStore implements SettingsStore {
       }
       if (key === 'personalGithub' && !parsed.ok)
         throw new Error('Invalid saved Personal chat GitHub access');
-      if (key === 'agentGrants' && (!parsed.ok || parsed.value === null))
+      if (
+        (key === 'agentGrants' && (!parsed.ok || parsed.value === null)) ||
+        ((key === 'accessHistory' || key === 'principalLimits') && !parsed.ok)
+      )
         throw new Error('Invalid saved agent access');
       if (parsed.ok) result[key] = parsed.value;
       else if (Object.hasOwn(voiceDefaults, key)) result[key] = true;
@@ -564,6 +617,17 @@ export class MemorySettingsStore implements SettingsStore {
 
   constructor(private readonly clock: Clock = systemClock) {}
 
+  async commitAccess(change: AccessCommit) {
+    const state = accessState(this.values);
+    const next = editAccess(state, change, this.clock.now());
+    if (next && next !== state) {
+      this.values.set('agentGrants', next.agentGrants);
+      this.values.set('principalLimits', next.principalLimits);
+      this.values.set('accessHistory', next.accessHistory);
+    }
+    return { saved: !!next, state: next ?? state };
+  }
+
   async readAgentVersions(id: string): Promise<AgentVersions> {
     return structuredClone(this.versions.get(id) ?? emptyAgentVersions());
   }
@@ -634,6 +698,7 @@ export class MemorySettingsStore implements SettingsStore {
 export class RuntimeSettings {
   private current: CrewSettings;
   private rawRoster: AgentRoster | null = null;
+  private accessWrites = Promise.resolve();
   private modelWrites = Promise.resolve();
   private spriteWrites = Promise.resolve();
   private readonly listeners = new Set<(settings: CrewSettings) => void>();
@@ -650,6 +715,7 @@ export class RuntimeSettings {
       | 'personalGithub'
       | 'agentGuardrails'
       | 'agentGrants'
+      | 'accessHistory'
       | 'personProfiles'
       | 'principalSprites'
       | 'rexHosts'
@@ -669,6 +735,7 @@ export class RuntimeSettings {
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
       agentGrants: null,
+      accessHistory: {},
       personProfiles: {},
       principalSprites: {},
       titleModel: null,
@@ -751,6 +818,33 @@ export class RuntimeSettings {
     this.current = { ...this.current, personalGithub: saved };
     this.emit();
     return true;
+  }
+
+  commitAccess(input: Omit<AccessCommit, 'previous'>) {
+    const previous = this.current;
+    const write = this.accessWrites.then(async () => {
+      const { saved, state } = await this.store.commitAccess({
+        ...input,
+        previous,
+      });
+      if (
+        !isDeepStrictEqual(this.current.agentGrants, state.agentGrants) ||
+        !isDeepStrictEqual(
+          this.current.principalLimits,
+          state.principalLimits,
+        ) ||
+        !isDeepStrictEqual(this.current.accessHistory, state.accessHistory)
+      ) {
+        this.current = { ...this.current, ...state };
+        this.emit();
+      }
+      return saved;
+    });
+    this.accessWrites = write.then(
+      () => {},
+      () => {},
+    );
+    return write;
   }
 
   async initializeGrants(grants: Record<string, string[]>) {
