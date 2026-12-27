@@ -28,7 +28,7 @@ rust = { version = "1.100.1", lazy = true }
 shellcheck = { version = "0.12.0", lazy = true }
 shfmt = { version = "latest", lazy = true }
 sops = { version = "latest", lazy = true }
-talosctl = { version = "1.14.8", lazy = true }
+talosctl = { version = "1.15.0", lazy = true }
 yq = { version = "latest", lazy = true }
 uv = { version = "latest", lazy = true }
 opentofu = { version = "1.13.11", lazy = true }
