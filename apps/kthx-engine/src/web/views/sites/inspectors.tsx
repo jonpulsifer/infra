@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { isCrewHost } from '../../crew.ts';
 import {
   CodeBlock,
   CodeBlockActions,
@@ -341,7 +342,19 @@ function SiteFiles({
   );
 }
 
-export function SiteDatabase({ site, version }: InspectorProps) {
+export function SiteDatabase(props: InspectorProps) {
+  if (isCrewHost()) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        To browse collections, open Datastores in the kthx console on Tailscale
+        and select {props.site}.
+      </p>
+    );
+  }
+  return <SiteCollections {...props} />;
+}
+
+function SiteCollections({ site, version }: InspectorProps) {
   const [choice, choose] = useState<string | null>(null);
   const list = useInspection(() => api.siteDbQuery(site, {}), [site, version]);
   const collections = collectionsFrom(list.value);

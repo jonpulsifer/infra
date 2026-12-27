@@ -17,6 +17,7 @@ import {
   DatastoresScreen,
   SiteDatabaseInspector,
 } from '../../src/web/views/operations/datastores.tsx';
+import { SiteDatabase } from '../../src/web/views/sites/inspectors.tsx';
 import { APP_ROWS, SITE_VIEW } from '../fixtures/scenarios.ts';
 import { type FakeNode, installDomShim } from '../harness/dom.ts';
 
@@ -324,6 +325,30 @@ test('a sites-only inventory pages past unprovisioned sites without opening any 
     });
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+test('Crew directs collection browsing to the console without querying the blocked route', async () => {
+  const location = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const original = globalThis.fetch;
+  let calls = 0;
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: new URL('https://crew.kthx.dev/datastores'),
+  });
+  globalThis.fetch = (async (_url: string) => {
+    calls++;
+    return new Response(null, { status: 404 });
+  }) as typeof fetch;
+  try {
+    await mounted(<SiteDatabase site="acme" version={1} />, async (node) => {
+      expect(node.textContent).toContain('Tailscale and select acme');
+      expect(calls).toBe(0);
+    });
+  } finally {
+    globalThis.fetch = original;
+    if (location) Object.defineProperty(globalThis, 'location', location);
+    else Reflect.deleteProperty(globalThis, 'location');
   }
 });
 
