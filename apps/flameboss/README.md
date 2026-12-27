@@ -87,7 +87,7 @@ the present, and a quiet controller shows trailing nulls. The endpoint answers
 ![flameboss @2x](./flameboss@2x.webp)
 
 Render the app against `sample_results.json`, a cook five hours in with two meat
-probes. `mise install` at the repo root supplies `pixlet`.
+probes. `mise install github:tronbyt/pixlet` at the repo root supplies `pixlet`.
 
 ```bash
 python3 -m http.server 8000 &

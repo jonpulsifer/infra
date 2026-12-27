@@ -11,7 +11,7 @@ from [wishin.app](https://wishin.app). See
 ## Run
 
 Render the app against `sample_results.json` in place of the live API.
-`mise install` at the repo root supplies `pixlet`.
+`mise install github:tronbyt/pixlet` at the repo root supplies `pixlet`.
 
 ```bash
 python3 -m http.server 8080 &

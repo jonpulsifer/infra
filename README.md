@@ -20,7 +20,7 @@ and each merge to `main` publishes it.
 ## Get started
 
 ```bash
-mise install        # OpenTofu, kubectl, flux, sops, helm and the other tools
+mise reshim         # make lazy tools available on first use
 mise tasks ls       # every task in this repo
 mise run devshell   # the Nix dev shell, for nixos-rebuild and host builds
 bun install         # the Bun workspace in apps/ and packages/

@@ -10,7 +10,7 @@ Use this runbook before you open a pull request. It gives the local command for 
 
 ## Before you start
 
-- On a workstation, run `mise install` and `bun install --frozen-lockfile` from the repository root. A Crew worker already has the tools for `mise run ts:ci`.
+- On a workstation, run `mise reshim` and `bun install --frozen-lockfile` from the repository root. A Crew worker already has the tools for `mise run ts:ci`.
 - For a Nix change, run `mise run devshell`.
 - `mise tasks ls` lists every task. If a task exists for a check, use the task.
 

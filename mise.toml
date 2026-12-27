@@ -2,43 +2,43 @@
 _.file = '.env'
 
 [tools]
-1password-cli = "latest"
-age = "latest"
-bat = "latest"
-cilium-cli = "latest"
-conftest = "latest"
-delta = "latest"
-eza = "latest"
-flux2 = "latest"
-fzf = "latest"
-gcloud = "latest"
-"github:tronbyt/pixlet" = "v0.56.0"
-go = "latest"
-grpcurl = "latest"
-helm = "latest"
-jq = "latest"
-k9s = "latest"
-kubectl = "latest"
-kubelogin = "latest"
-kustomize = "latest"
-powershell = "latest"
-promtool = "latest"
-rclone = "latest"
-rust = "1.100.1"
-shellcheck = "0.12.0"
-shfmt = "latest"
-sops = "latest"
-talosctl = "1.14.8"
-yq = "latest"
-uv = "latest"
-opentofu = "1.13.11"
-terraform = "latest"
-terraform-docs = "latest"
-trivy = "latest"
-velero = "latest"
-vim = "latest"
-d2 = "0.12.0"
-dotnet = "10"
+1password-cli = { version = "latest", lazy = true }
+age = { version = "latest", lazy = true }
+bat = { version = "latest", lazy = true }
+cilium-cli = { version = "latest", lazy = true }
+conftest = { version = "latest", lazy = true }
+delta = { version = "latest", lazy = true }
+eza = { version = "latest", lazy = true }
+flux2 = { version = "latest", lazy = true }
+fzf = { version = "latest", lazy = true }
+gcloud = { version = "latest", lazy = true }
+"github:tronbyt/pixlet" = { version = "v0.56.0", lazy = true, lazy_bins = ["pixlet"] }
+go = { version = "latest", lazy = true }
+grpcurl = { version = "latest", lazy = true }
+helm = { version = "latest", lazy = true }
+jq = { version = "latest", lazy = true }
+k9s = { version = "latest", lazy = true }
+kubectl = { version = "latest", lazy = true }
+kubelogin = { version = "latest", lazy = true }
+kustomize = { version = "latest", lazy = true }
+powershell = { version = "latest", lazy = true }
+promtool = { version = "latest", lazy = true }
+rclone = { version = "latest", lazy = true }
+rust = { version = "1.100.1", lazy = true }
+shellcheck = { version = "0.12.0", lazy = true }
+shfmt = { version = "latest", lazy = true }
+sops = { version = "latest", lazy = true }
+talosctl = { version = "1.14.8", lazy = true }
+yq = { version = "latest", lazy = true }
+uv = { version = "latest", lazy = true }
+opentofu = { version = "1.13.11", lazy = true }
+terraform = { version = "latest", lazy = true }
+terraform-docs = { version = "latest", lazy = true }
+trivy = { version = "latest", lazy = true }
+velero = { version = "latest", lazy = true }
+vim = { version = "latest", lazy = true }
+d2 = { version = "0.12.0", lazy = true }
+dotnet = { version = "10", lazy = true, lazy_bins = ["dotnet"] }
 
 [tasks."claude:auto"]
 description = "Start Claude in auto mode for this repository"
