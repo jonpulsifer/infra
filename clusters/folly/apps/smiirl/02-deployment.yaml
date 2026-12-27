@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: smiirl
-          image: ghcr.io/jonpulsifer/smiirl:latest@sha256:14f37424c9c8aa8f1e59b17f4f9bfe0352f1742f9c49dda14ae1edc4a9aa66b5
+          image: ghcr.io/jonpulsifer/smiirl:latest@sha256:4fe8df30015e8d29e227f282959c52de99327050ba00251ea018971d085332d3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
