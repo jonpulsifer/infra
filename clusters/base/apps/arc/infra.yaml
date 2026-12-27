@@ -35,6 +35,6 @@ spec:
       spec:
         containers:
           - name: runner
-            image: ghcr.io/jonpulsifer/actions-runner:latest@sha256:f13e2df4696a80bc147d0be29fe83b3a64892986e2f0800a871ad2bfcebc97b8
+            image: ghcr.io/jonpulsifer/actions-runner:latest@sha256:07c1b3b97b9f709ddb6902d594b0b7272b4d526a143fb2978fb5bcf5ba8de622
             command: ["/home/runner/run.sh"]
 
