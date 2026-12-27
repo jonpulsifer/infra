@@ -171,9 +171,16 @@ export function useDefaultSprite() {
   );
 }
 
-export function patchPersonalAgent(
+export function patchMateSettings(
   me: Me,
-  patch: Pick<Me, 'personalProfile' | 'defaultSprite' | 'defaultModel'>,
+  patch: Pick<
+    Me,
+    | 'personalProfile'
+    | 'defaultSprite'
+    | 'defaultModel'
+    | 'spaces'
+    | 'rexRegistry'
+  >,
 ) {
   setState((prev) =>
     prev.me?.person.id === me.person.id

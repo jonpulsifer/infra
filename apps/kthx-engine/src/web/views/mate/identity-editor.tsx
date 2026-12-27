@@ -38,6 +38,12 @@ export function IdentityEditor({
         template,
         save && value ? value : undefined,
       );
+      if (!next.revision) {
+        setMessage(
+          'The server cannot confirm this version. Reload when the update is complete.',
+        );
+        return;
+      }
       setConflict(false);
       setValue(next);
       setOriginal(next);
@@ -55,8 +61,7 @@ export function IdentityEditor({
         setMessage(
           'Changed elsewhere. Your draft is still here. Copy any edits you want to keep before reloading.',
         );
-      } else
-        setMessage('Could not ' + (save ? 'save' : 'load') + '. Try again.');
+      } else setMessage(`Could not ${save ? 'save' : 'load'}. Try again.`);
     } finally {
       setBusy(false);
     }

@@ -31,7 +31,7 @@ import {
 import { ApiError, api } from './lib/api.ts';
 import { formatBytes } from './lib/format-bytes.ts';
 import {
-  patchPersonalAgent,
+  patchMateSettings,
   publishMateMe,
   useSessionSnapshot,
 } from './lib/sessions-store.ts';
@@ -101,11 +101,11 @@ export function MateSettingsPanel({
   readonly onNavigate: (path: string) => void;
 }) {
   const [loadedMe, setMe] = useState<Me | null>(null);
-  const { me: snapshot } = useSessionSnapshot();
-  const me =
-    loadedMe && snapshot?.person.id === loadedMe.person.id
-      ? snapshot
-      : loadedMe;
+  const { me: snapshot, web } = useSessionSnapshot();
+  const invalidSession =
+    web === 'refused' ||
+    (loadedMe && snapshot && snapshot.person.id !== loadedMe.person.id);
+  const me = invalidSession || !loadedMe ? null : (snapshot ?? loadedMe);
   const [loadError, setLoadError] = useState<{
     forbidden: boolean;
     message: string;
@@ -125,11 +125,16 @@ export function MateSettingsPanel({
       setMe(data);
       setLoadError(null);
     } catch (error) {
-      const forbidden = error instanceof ApiError && error.status === 403;
+      const forbidden =
+        error instanceof ApiError && [401, 403].includes(error.status);
+      if (forbidden) {
+        setMe(null);
+        setOverview(null);
+      }
       setLoadError({
         forbidden,
         message: forbidden
-          ? 'You are not on mate’s household list.'
+          ? 'This account does not have Crew access.'
           : error instanceof Error
             ? error.message
             : String(error),
@@ -262,12 +267,19 @@ export function MateSettingsPanel({
           onNavigate={onNavigate}
         />
       )}
-      {denied ? (
+      {loadError && me && (
+        <ErrorState
+          title="Could not refresh settings"
+          message={loadError.message}
+          onRetry={() => void loadMe()}
+        />
+      )}
+      {denied || invalidSession ? (
         <ErrorState
           title="No access"
           message="You don’t have access to this settings page."
         />
-      ) : loadError ? (
+      ) : loadError && !me ? (
         <ErrorState
           title={
             page === 'account'
@@ -295,7 +307,7 @@ export function MateSettingsPanel({
                     onDirtyChange={setAssistantDirty}
                     onSaved={(name) => {
                       if (me.personalProfile)
-                        patchPersonalAgent(me, {
+                        patchMateSettings(me, {
                           personalProfile: { ...me.personalProfile, name },
                         });
                     }}
@@ -318,7 +330,7 @@ export function MateSettingsPanel({
               <PersonalAvatar
                 me={me}
                 onSaved={(next) =>
-                  patchPersonalAgent(me, { defaultSprite: next.defaultSprite })
+                  patchMateSettings(me, { defaultSprite: next.defaultSprite })
                 }
               />
             )}
@@ -451,34 +463,26 @@ export function MateSettingsPanel({
                       registry={me.rexRegistry}
                       onSave={(rows) => {
                         if (!me.rexRegistry) return;
-                        const next = {
-                          ...me,
+                        patchMateSettings(me, {
                           rexRegistry: { ...me.rexRegistry, rows },
-                        };
-                        setMe(next);
-                        publishMateMe(next);
+                        });
                       }}
                     />
                   )}
                 </div>
               </VisitedPage>
               {overview && (
-                <>
-                  <VisitedPage active={page === 'spaces'}>
-                    <SpacesTab
-                      saved={overview.settings.spaces ?? defaultSpaces}
-                      onSave={(next) => {
-                        setOverview(next);
-                        const updated = {
-                          ...me,
-                          spaces: next.settings.spaces ?? defaultSpaces,
-                        };
-                        setMe(updated);
-                        publishMateMe(updated);
-                      }}
-                    />
-                  </VisitedPage>
-                </>
+                <VisitedPage active={page === 'spaces'}>
+                  <SpacesTab
+                    saved={overview.settings.spaces ?? defaultSpaces}
+                    onSave={(next) => {
+                      setOverview(next);
+                      patchMateSettings(me, {
+                        spaces: next.settings.spaces ?? defaultSpaces,
+                      });
+                    }}
+                  />
+                </VisitedPage>
               )}
             </>
           )}
@@ -511,7 +515,7 @@ function PersonalModel({ me }: { me: Me }) {
             setSaving(true);
             setStatus('Saving…');
             try {
-              patchPersonalAgent(me, await api.setDefaultModel(model));
+              patchMateSettings(me, await api.setDefaultModel(model));
               setStatus('Default model saved.');
             } catch {
               setStatus('The default model was not saved. Try again.');

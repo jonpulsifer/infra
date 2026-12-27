@@ -798,7 +798,11 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
       case '/api/mate/me':
         return Response.json(makeMe({ canManageAgents: true }));
       case '/api/mate/admin/new-user-template':
-        return Response.json({ name: 'Starter', soul: 'Hello' });
+        return Response.json({
+          name: 'Starter',
+          soul: 'Hello',
+          revision: 'r1',
+        });
       case '/api/mate/admin/agents':
         return Response.json({
           agents: [

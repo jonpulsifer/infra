@@ -1,6 +1,6 @@
 ---
 title: Add a person to Crew
-description: Give someone Crew's workspace in the kthx console, with their own profile, voice and daily turns.
+description: Give someone Crew's workspace in the kthx console, with their own profile, voice and agent access.
 ---
 
 This runbook adds a person to Crew's people registry, so that they can use the web app and browser calls of [Crew](../apps/mate.md) at `https://kthx.<tailnet>.ts.net/mate`. The kthx console proxy reads the login from its Tailscale Ingress and passes the person's identity to Crew. The registry maps that login to a person, and the person's `profile` is the most that any of their threads can run as.

@@ -1,6 +1,7 @@
 import {
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -34,14 +35,14 @@ export function SettingsDrafts({
   children: ReactNode;
 }) {
   const [entries, setEntries] = useState<Record<string, Page>>({});
-  const [update] = useState(() => (id: string, page: Page | null) => {
+  const update = useCallback((id: string, page: Page | null) => {
     setEntries((prev) => {
       const next = { ...prev };
       if (page) next[id] = page;
       else delete next[id];
       return next;
     });
-  });
+  }, []);
   const unsaved = pages.filter((page) =>
     Object.values(entries).includes(page.id),
   );

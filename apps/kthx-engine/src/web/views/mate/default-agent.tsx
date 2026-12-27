@@ -6,10 +6,7 @@ import { Button } from '../../ui/button.tsx';
 import { AgentMark } from './agent-mark.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
-import {
-  patchPersonalAgent,
-  useSessionSnapshot,
-} from './lib/sessions-store.ts';
+import { patchMateSettings, useSessionSnapshot } from './lib/sessions-store.ts';
 import type { Me } from './lib/types.ts';
 import { SpritePicker } from './sprite-picker.tsx';
 
@@ -64,7 +61,7 @@ function Editor({ me, id }: { me: Me; id: string }) {
                   const result = await api.setDefaultSprite(
                     sprite ? resolveSprite(sprite) : null,
                   );
-                  patchPersonalAgent(me, result);
+                  patchMateSettings(me, result);
                 })
               }
             />
@@ -96,7 +93,7 @@ function Editor({ me, id }: { me: Me; id: string }) {
                 });
                 setOriginal(result.name);
                 setName(result.name);
-                patchPersonalAgent(me, {
+                patchMateSettings(me, {
                   personalProfile: { ...personal, name: result.name },
                 });
               })
