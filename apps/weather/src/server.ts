@@ -61,10 +61,11 @@ function status(error: unknown): 400 | 404 | 502 {
 
 function fromQuery(
   op: Operation,
-  query: Record<string, string>,
+  query: Record<string, string | undefined>,
 ): Record<string, unknown> {
   const args: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(query)) {
+    if (value === undefined) continue;
     let schema = op.input[key];
     while (schema instanceof z.ZodOptional) schema = schema.unwrap();
     args[key] =
