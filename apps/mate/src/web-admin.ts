@@ -29,11 +29,7 @@ import type { DiscoveredRepo } from './github-app.ts';
 import { isPermissionsWithin, permissionsForEntry } from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
-import {
-  cleanProfileOverrides,
-  isDefaultSuperAdmin,
-  resolvePrincipalLimits,
-} from './limits.ts';
+import { isDefaultSuperAdmin, resolvePrincipalLimits } from './limits.ts';
 import { CHATGPT_PROVIDER } from './model.ts';
 import { grantKey, type People, type PersonEntry } from './people.ts';
 import {
@@ -134,17 +130,6 @@ export interface AdminOverview {
     readonly defaultVoicePrompt: string;
     readonly spaces: string[];
     readonly dreamMemory: string;
-    readonly maxTurnsPerThread: number | null;
-    readonly apertureBudget?: EditableSettings['apertureBudget'];
-    readonly apertureSpend?: {
-      day: string;
-      billedUsd: number;
-      estimatedUsd: number;
-      heldUsd: number;
-    } | null;
-    readonly maxTurnsPerDay: number | null;
-    readonly defaultMaxTurnsPerThread: number;
-    readonly defaultMaxTurnsPerDay: number;
     readonly sandboxShape: SandboxShape;
     readonly defaultSandboxShape: SandboxShape;
     readonly sandboxPool: string | null;
@@ -225,7 +210,6 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
       .nullable()
       .optional(),
     turnMinutes: z.number().int().positive().nullable().optional(),
-    turnsPerThread: z.number().int().positive().nullable().optional(),
   });
 export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
 
@@ -309,7 +293,6 @@ export interface AdminControl {
     sandboxPools: readonly string[];
     readonlySubagents: boolean;
     maxTurnMinutes: number;
-    maxTurnsPerThread: number | null;
   };
   scopedSettings?(id: string): ScopedAgentSettings;
   saveScopedAgent?(
@@ -366,12 +349,6 @@ export interface AdminControlDeps {
   readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
-  apertureStatus?(): Promise<{
-    day: string;
-    billedUsd: number;
-    estimatedUsd: number;
-    heldUsd: number;
-  }>;
   readonly settings: RuntimeSettings;
   readonly agents?: AgentRegistry;
   readonly chatProfiles?: ReadonlyMap<string, Profile>;
@@ -537,7 +514,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       ),
       readonlySubagents: !!operator.tools.subagents,
       maxTurnMinutes: Math.floor(deps.config.sandbox.turnTimeoutMs / 60000),
-      maxTurnsPerThread: deps.settings.get().maxTurnsPerThread,
     };
   };
   const isScopedAgent = (id: string) => {
@@ -794,12 +770,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
         spaces: current.spaces,
         dreamMemory: current.dreamMemory,
-        maxTurnsPerThread: current.maxTurnsPerThread,
-        apertureBudget: current.apertureBudget ?? null,
-        apertureSpend: await deps.apertureStatus?.().catch(() => null),
-        maxTurnsPerDay: current.maxTurnsPerDay,
-        defaultMaxTurnsPerThread: deps.config.maxTurnsPerThread,
-        defaultMaxTurnsPerDay: deps.config.maxTurnsPerDay,
         sandboxShape: current.sandboxShape,
         defaultSandboxShape: DEFAULT_SHAPE,
         sandboxPool: current.sandboxPool,
@@ -1139,7 +1109,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               readonlySubagents: definition.tools!.includes('subagent_*'),
               sourceSite: definition.siteAccess?.allowedSites?.[0] ?? null,
               turnMinutes: budget.turnMinutes,
-              turnsPerThread: budget.turnsPerThread,
             });
           },
           async saveScopedAgent(
@@ -1166,7 +1135,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 sourceSite,
                 readonlySubagents,
                 turnMinutes,
-                turnsPerThread,
                 ...fields
               } = parsed.data;
               const old = existing?.definition;
@@ -1206,14 +1174,12 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const budget = {
                 ...(existing?.capabilities.budget ?? capabilities.budget),
                 ...(turnMinutes !== undefined ? { turnMinutes } : {}),
-                ...(turnsPerThread !== undefined ? { turnsPerThread } : {}),
               };
-              if (
-                (budget.turnMinutes ?? 0) > options.maxTurnMinutes ||
-                (options.maxTurnsPerThread !== null &&
-                  (budget.turnsPerThread ?? 0) > options.maxTurnsPerThread)
-              )
-                throw new AdminError(400, 'Budget exceeds process limits.');
+              if ((budget.turnMinutes ?? 0) > options.maxTurnMinutes)
+                throw new AdminError(
+                  400,
+                  'Turn timeout exceeds the process limit.',
+                );
               const definition: AgentDefinition = {
                 prompt: '',
                 teammates: [],
@@ -1562,15 +1528,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       if (patch.realtimeVoiceModel && !deps.config.voice.realtime) {
         throw new AdminError(400, 'Realtime voice is not configured.');
       }
-      let profileLimits = patch.profileLimits;
-      if (profileLimits !== undefined) {
-        for (const id of Object.keys(profileLimits)) {
-          if (!agentProfiles.has(id)) {
-            throw new AdminError(400, `unknown agent id: ${id}`);
-          }
-        }
-        profileLimits = cleanProfileOverrides(profileLimits);
-      }
       const runtimes = runtimesFor(deps.config.sandbox);
       if (
         patch.sandboxShape &&
@@ -1599,7 +1556,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               voicePrompt: patch.voicePrompt.trim() || DEFAULT_VOICE_PERSONA,
             }
           : {}),
-        ...(profileLimits !== undefined ? { profileLimits } : {}),
       };
       const next = await deps.settings.update(normalized);
 

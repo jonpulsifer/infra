@@ -11,9 +11,8 @@ import {
   initialRoster,
   SpriteRecipeSchema,
 } from './agents.ts';
-import { AperturePolicy } from './aperture-budget.ts';
 import { type Clock, systemClock } from './clock.ts';
-import type { PrincipalLimitOverride, ProfileLimitOverride } from './limits.ts';
+import type { PrincipalLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
 import {
   type AccessCommit,
@@ -61,17 +60,13 @@ export interface CrewSettings extends VoicePolicy {
   readonly voicePrompt: string;
   readonly spaces: string[];
   readonly dreamMemory: string;
-  readonly apertureBudget?: z.infer<typeof AperturePolicy>;
   readonly chatgptPausedUntil: number | null;
-  readonly maxTurnsPerThread: number | null;
-  readonly maxTurnsPerDay: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
   readonly agentGrants: Record<string, string[]> | null;
   readonly accessHistory: AccessHistory;
   readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
   readonly principalSprites: Readonly<Record<string, SpriteRecipe>>;
-  readonly profileLimits: Readonly<Record<string, ProfileLimitOverride>>;
   readonly sandboxShape: SandboxShape;
   readonly sandboxPool: string | null;
   readonly turnCap: number | null;
@@ -102,10 +97,6 @@ const PrincipalLimitOverrideSchema = z.strictObject({
   dailyTurns: DailyLimitSchema.optional(),
   turnsPerThread: PositiveLimitSchema.optional(),
 });
-const ProfileLimitOverrideSchema = z.strictObject({
-  turnsPerThread: PositiveLimitSchema.optional(),
-  turnsPerDay: DailyLimitSchema.optional(),
-});
 const AgentGrantsSchema = z.record(z.string(), z.array(z.string()));
 const PrincipalLimitsMapSchema = z.record(
   z.string(),
@@ -115,18 +106,8 @@ const PersonProfilesMapSchema = z.record(
   z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
   z.string().regex(/^[a-z][a-z0-9-]{0,30}$/),
 );
-const ProfileLimitsMapSchema = z.record(z.string(), ProfileLimitOverrideSchema);
 const PrincipalModelsMapSchema = z.record(z.string(), z.string());
 
-export const DEFAULT_LIMIT_SETTINGS = {
-  maxTurnsPerThread: 30,
-  maxTurnsPerDay: 120,
-  principalLimits: {},
-  profileLimits: {},
-} as const satisfies Pick<
-  CrewSettings,
-  'maxTurnsPerThread' | 'maxTurnsPerDay' | 'principalLimits' | 'profileLimits'
->;
 const CapSchema = z.number().int().min(1).max(1000).nullable();
 
 const ModelOverrideSchema = z.string().min(1).max(200).nullable();
@@ -205,17 +186,13 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   voicePrompt: VoicePromptSchema,
   spaces: SpacesSchema,
   dreamMemory: DreamMemorySchema,
-  apertureBudget: AperturePolicy,
   chatgptPausedUntil: z.number().int().positive().nullable(),
-  maxTurnsPerThread: PositiveLimitSchema,
-  maxTurnsPerDay: DailyLimitSchema,
   principalLimits: PrincipalLimitsMapSchema,
   agentGrants: AgentGrantsSchema.nullable(),
   accessHistory: AccessHistorySchema,
   personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
   principalSprites: z.record(z.string(), SpriteRecipeSchema),
-  profileLimits: ProfileLimitsMapSchema,
   sandboxShape: SandboxShapeSchema,
   sandboxPool: z
     .string()
@@ -242,10 +219,6 @@ export const EditableSettingsSchema = z.strictObject({
   voicePrompt: VoicePromptSchema.optional(),
   spaces: SpacesSchema.optional(),
   dreamMemory: DreamMemorySchema.optional(),
-  maxTurnsPerThread: PositiveLimitSchema.optional(),
-  apertureBudget: AperturePolicy.optional(),
-  maxTurnsPerDay: DailyLimitSchema.optional(),
-  profileLimits: ProfileLimitsMapSchema.optional(),
   sandboxShape: SandboxShapeSchema.optional(),
   sandboxPool: z
     .string()
@@ -456,8 +429,9 @@ export class PostgresSettingsStore implements SettingsStore {
   ) {}
 
   async readAll(): Promise<Partial<CrewSettings>> {
+    const keys = [...Object.keys(SCHEMAS), ROSTER_KEY, GUARDRAILS_KEY];
     const rows: { key: string; value: string }[] = await this
-      .sql`SELECT key, value FROM mate_settings WHERE key NOT LIKE 'aperture-spend:%' AND key NOT LIKE ${`${AGENT_VERSIONS_PREFIX}%`}`;
+      .sql`SELECT key, value FROM mate_settings WHERE key IN ${this.sql(keys)}`;
     const result: Partial<Record<keyof CrewSettings, unknown>> = {};
     for (const row of rows) {
       if (row.key === 'agentRoster') continue;

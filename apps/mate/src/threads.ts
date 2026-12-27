@@ -32,13 +32,6 @@ import {
 import { resolveTurnIdentity } from './identity.ts';
 import type { PersonalInstructions } from './instructions.ts';
 import type { TeardownReason, TurnIdentityContext } from './lease.ts';
-import {
-  type EffectivePrincipalLimits,
-  effectiveProfileTurnsPerDay,
-  effectiveTurnsPerThread,
-  resolvePrincipalLimits,
-  type SessionLimitsSettings,
-} from './limits.ts';
 import { type Log, plain } from './log.ts';
 import {
   type Instruments,
@@ -47,13 +40,11 @@ import {
   type StoreOp,
 } from './metrics.ts';
 import {
-  DAY_SPENT,
   GAVE_UP_WAITING,
   HARNESS_FAILED,
   NEVER_STARTED,
   NOT_A_PERSON,
   NOTHING_TO_STOP,
-  PERSON_DAY_SPENT,
   PROFILE_CEILING,
   PROFILE_GONE,
   PROFILE_PLACE,
@@ -69,7 +60,6 @@ import {
   SESSION_PAUSED,
   STORE_DOWN,
   THREAD_CLOSED,
-  THREAD_SPENT,
   TURN_WAITING,
   UNDELIVERED,
   UNRUN,
@@ -189,7 +179,6 @@ export const RESTORE_ATTEMPTS = 10;
 export const DRAIN_MS = 20_000;
 export const ABANDON_MS = 8_000;
 export const ABANDON_WAIT_MS = 3_000;
-const DAY_MS = 86_400_000;
 
 function holdsSlot(thread: Thread): boolean {
   return (
@@ -213,10 +202,7 @@ export interface Commands {
   parse(text: string): Command | null;
 }
 
-export type ThreadsConfig = Pick<
-  Config,
-  'quietMs' | 'maxTurnsPerThread' | 'maxTurnsPerDay' | 'maxConcurrent'
->;
+export type ThreadsConfig = Pick<Config, 'quietMs' | 'maxConcurrent'>;
 
 export interface ThreadsDeps {
   opencodeRetired?: boolean;
@@ -247,7 +233,6 @@ export interface ThreadsDeps {
     channel: ChannelName,
     authorId: string,
   ) => PersonEntry | undefined;
-  limits?: () => SessionLimitsSettings;
   identityDomain?: string;
 }
 
@@ -357,7 +342,6 @@ export class Threads {
     interactive: [],
     automation: [],
   };
-  private readonly dayTurns: number[] = [];
   private readonly backlog: (() => Promise<void>)[] = [];
   private readonly inheritedTold = new Set<string>();
   private readonly recalling = new Map<
@@ -1695,16 +1679,10 @@ export class Threads {
   }
 
   private async runTurn(thread: Thread): Promise<void> {
-    const { clock } = this.deps;
     if (this.draining) return;
     const prompt = thread.pending.shift();
     if (!prompt || !thread.session) return;
     thread.unrun = false;
-    const limits = this.currentLimits();
-    const personEntry = this.authorEntry(thread, prompt.authorId);
-    const effective = personEntry
-      ? resolvePrincipalLimits(personEntry, limits)
-      : null;
     const accessRefusal = this.refreshAccess(thread, prompt.authorId);
     const refusal =
       !this.profiles.has(thread.profile.id) ||
@@ -1712,8 +1690,7 @@ export class Threads {
         ? `${PROFILE_GONE} ${thread.profile.id}`
         : prompt.asked && prompt.asked !== thread.profile.id
           ? keeps(thread.profile.id, prompt.asked)
-          : (accessRefusal ??
-            this.budgetRefusal(thread, personEntry, effective, limits));
+          : accessRefusal;
     if (refusal) {
       this.mark(thread, [prompt.message], 'failed');
       this.drop(thread, prompt);
@@ -1726,9 +1703,6 @@ export class Threads {
     }
     thread.turns += 1;
     thread.stopRequested = false;
-    if (thread.profile.mode === 'interactive' && !effective?.unlimited) {
-      this.dayTurns.push(clock.now());
-    }
     this.to(thread, 'turn');
     this.disarmQuiet(thread);
     const task = this.turn(thread, prompt);
@@ -1741,50 +1715,12 @@ export class Threads {
     const session = thread.session;
     if (!session) return;
     const { profile } = thread;
-    const limits = this.currentLimits();
     const personEntry = this.authorEntry(thread, prompt.authorId);
-    const channelPerson = thread.channel.person?.(prompt.authorId);
-    const person = personEntry ?? channelPerson;
-    const effective = personEntry
-      ? resolvePrincipalLimits(personEntry, limits)
-      : null;
-    const personCap = effective
-      ? effective.dailyTurns
-      : channelPerson
-        ? channelPerson.dailyTurns
-        : undefined;
-    const profileCap = effectiveProfileTurnsPerDay(
-      profile,
-      personEntry,
-      limits,
-    );
-    const day = utcDay(clock.now());
-    if (person && personCap === null) {
+    const person = personEntry ?? thread.channel.person?.(prompt.authorId);
+    if (person) {
       await store
-        .claimPersonTurn(person.id, day, null)
+        .recordPersonTurn(person.id, utcDay(clock.now()))
         .catch((error) => this.storeFailed(thread, 'rows', error));
-    }
-    const boundedPerson =
-      person && typeof personCap === 'number'
-        ? { id: person.id, dailyTurns: personCap }
-        : undefined;
-    if (profileCap !== null || boundedPerson) {
-      let refusal: string | null = null;
-      try {
-        refusal = await this.claimDay(profile, boundedPerson, profileCap, day);
-      } catch (error) {
-        this.storeFailed(thread, 'rows', error);
-        refusal = STORE_DOWN;
-      }
-      if (refusal) {
-        thread.turns -= 1;
-        this.mark(thread, [prompt.message], 'failed');
-        this.drop(thread, prompt);
-        await this.tell(thread, refusal);
-        prompt.onResult?.(refusal);
-        await this.turnDone(thread);
-        return;
-      }
     }
     this.metrics.turnStarted(profile.id, profile.mode);
     const team = teamTurn(profile, this.deps.identityDomain);
@@ -1874,33 +1810,6 @@ export class Threads {
     await this.ended(thread, reply, [prompt.message], result);
     prompt.onResult?.(reply.result);
     await this.turnDone(thread);
-  }
-
-  private async claimDay(
-    profile: Profile,
-    person: { readonly id: string; readonly dailyTurns: number } | undefined,
-    profileCap: number | null,
-    day: string,
-  ): Promise<string | null> {
-    const { store } = this.deps;
-    if (
-      person &&
-      !(await store.claimPersonTurn(person.id, day, person.dailyTurns))
-    ) {
-      this.metrics.personCapped(person.id);
-      return `${PERSON_DAY_SPENT} ${person.dailyTurns} turns is spent — it resets at 00:00 UTC`;
-    }
-    if (
-      profileCap !== null &&
-      !(await store.claimTurn(
-        profile.team?.coordinator ?? profile.id,
-        day,
-        profileCap,
-      ))
-    ) {
-      return `${DAY_SPENT} ${profileCap} ${profile.id} turns is spent — it resets at 00:00 UTC`;
-    }
-    return null;
   }
 
   private person(channel: Channel, asker: string): Person | undefined {
@@ -2229,48 +2138,11 @@ export class Threads {
     });
   }
 
-  private currentLimits(): SessionLimitsSettings {
-    if (this.deps.limits) return this.deps.limits();
-    const { config } = this.deps;
-    return {
-      maxTurnsPerThread: config.maxTurnsPerThread,
-      maxTurnsPerDay: config.maxTurnsPerDay,
-      principalLimits: {},
-      profileLimits: {},
-    };
-  }
-
   private authorEntry(
     thread: Thread,
     authorId: string,
   ): PersonEntry | undefined {
     return this.deps.resolveAuthor?.(thread.ref.channel, authorId);
-  }
-
-  private budgetRefusal(
-    thread: Thread,
-    person: PersonEntry | undefined,
-    effective: EffectivePrincipalLimits | null,
-    limits: SessionLimitsSettings,
-  ): string | null {
-    const { clock } = this.deps;
-    if (effective?.unlimited) return null;
-    const perThread = effectiveTurnsPerThread(thread.profile, person, limits);
-    if (perThread !== null && thread.turns >= perThread) {
-      return `${THREAD_SPENT} ${perThread} turns — start a new thread`;
-    }
-    if (thread.profile.mode !== 'interactive') return null;
-    const floor = clock.now() - DAY_MS;
-    while (this.dayTurns.length > 0 && (this.dayTurns[0] ?? 0) < floor) {
-      this.dayTurns.shift();
-    }
-    if (
-      limits.maxTurnsPerDay !== null &&
-      this.dayTurns.length >= limits.maxTurnsPerDay
-    ) {
-      return `${DAY_SPENT} ${limits.maxTurnsPerDay} turns is spent — try again later`;
-    }
-    return null;
   }
 
   private rest(thread: Thread): void {

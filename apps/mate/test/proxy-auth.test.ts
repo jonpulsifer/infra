@@ -90,7 +90,6 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           profile: 'operator',
           voiceId: null,
           admin: true,
-          dailyTurns: 50,
         },
         {
           id: 'kid',
@@ -99,7 +98,6 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           profile: 'investigator',
           voiceId: null,
           admin: false,
-          dailyTurns: 10,
         },
       ],
     });
@@ -122,8 +120,6 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       log,
       config: {
         quietMs: 60_000,
-        maxTurnsPerThread: 10,
-        maxTurnsPerDay: 50,
         maxConcurrent: 2,
       },
       editCadenceMs: 1_000,

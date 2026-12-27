@@ -3,6 +3,7 @@ import { InMemoryCredentialStore } from '@earendil-works/pi-ai';
 import { apertureProvider } from '../src/aperture.ts';
 import {
   createModelSetup,
+  defaultProviders,
   pickerModels,
   profileModel,
   refreshAperture,
@@ -304,4 +305,59 @@ test('Aperture refresh lists only versioned Responses tiers and retains last goo
     'aperture/gpt-6-luna',
     'aperture/gpt-7-luna',
   ]);
+});
+
+test('direct and fallback Aperture streams preserve token usage and cost estimates', async () => {
+  const catalog = Object.assign(
+    async () =>
+      Response.json({
+        data: [
+          {
+            id: 'gpt-6-luna',
+            supported_endpoints: ['/v1/responses'],
+            pricing: {
+              input: '0.000001',
+              output: '0.000002',
+              input_cache_read: '0',
+              input_cache_write: '0',
+            },
+          },
+        ],
+      }),
+    { preconnect: fetch.preconnect },
+  );
+  const setup = createModelSetup({
+    spec: 'openai-codex/gpt-6.2-sol',
+    thinking: 'medium',
+    fallbackSpec: 'aperture/gpt-6-luna',
+    credentials: new InMemoryCredentialStore(),
+    log: new RecordingLog(),
+    providers: defaultProviders().map((p) =>
+      p.id === 'aperture' ? apertureProvider(catalog) : p,
+    ),
+  });
+  expect(await refreshAperture(setup, new AbortController().signal)).toBeTrue();
+  const transport = Object.assign(
+    async () =>
+      new Response(
+        'data: {"type":"response.completed","response":{"status":"completed","output":[],"usage":{"input_tokens":100,"output_tokens":50,"total_tokens":150}}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      ),
+    { preconnect: fetch.preconnect },
+  );
+  const direct = setup.direct.getModel('aperture', 'gpt-6-luna')!;
+  for (const model of [direct, setup.model]) {
+    const result = await setup.models
+      .streamSimple(
+        model,
+        { messages: [{ role: 'user', content: 'hello', timestamp: 1 }] },
+        { fetch: transport },
+      )
+      .result();
+    expect(result.provider).toBe('aperture');
+    expect(result.stopReason).toBe('stop');
+    expect(result.usage.totalTokens).toBe(150);
+    expect(result.usage.cost.total).toBeCloseTo(0.0002, 8);
+  }
+  expect(setup.router?.status().requests.fallback).toBe(1);
 });

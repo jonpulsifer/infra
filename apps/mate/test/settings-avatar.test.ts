@@ -1,10 +1,6 @@
 import { expect, test } from 'bun:test';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
-import {
-  DEFAULT_LIMIT_SETTINGS,
-  PostgresSettingsStore,
-  RuntimeSettings,
-} from '../src/settings.ts';
+import { PostgresSettingsStore, RuntimeSettings } from '../src/settings.ts';
 import { withDatabase } from './db.ts';
 import { RecordingLog } from './support.ts';
 
@@ -14,7 +10,7 @@ function runtime() {
   return new RuntimeSettings(
     new PostgresSettingsStore(database().sql),
     {
-      ...DEFAULT_LIMIT_SETTINGS,
+      principalLimits: {},
       principalModels: {},
       voiceTranscripts: false,
       discordVoiceName: '',

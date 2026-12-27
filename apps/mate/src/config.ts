@@ -55,8 +55,6 @@ export interface Config {
   readonly allowedUserIds: ReadonlySet<string>;
   readonly allowedChannelIds: ReadonlySet<string>;
   readonly quietMs: number;
-  readonly maxTurnsPerThread: number;
-  readonly maxTurnsPerDay: number;
   readonly maxConcurrent: number | null;
   readonly maxSandboxes: number | null;
   readonly port: number;
@@ -1219,8 +1217,6 @@ export function readConfig(env: Env): Config {
     allowedUserIds: ids(env, 'MATE_ALLOWED_USER_IDS'),
     allowedChannelIds: ids(env, 'MATE_ALLOWED_CHANNEL_IDS'),
     quietMs: integer(env, 'MATE_QUIET_MINUTES', 30) * 60_000,
-    maxTurnsPerThread: integer(env, 'MATE_MAX_TURNS_PER_THREAD', 30),
-    maxTurnsPerDay: integer(env, 'MATE_MAX_TURNS_PER_DAY', 120),
     maxConcurrent: cap(env, 'MATE_MAX_CONCURRENT'),
     maxSandboxes: cap(env, 'MATE_MAX_SANDBOXES'),
     port: integer(env, 'MATE_PORT', 8080),

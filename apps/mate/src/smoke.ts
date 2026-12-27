@@ -104,8 +104,6 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     allowedUserIds: new Set([OWNER]),
     allowedChannelIds: new Set([CHANNEL]),
     quietMs: 30 * 60_000,
-    maxTurnsPerThread: 1,
-    maxTurnsPerDay: 1,
     maxConcurrent: 1,
     maxSandboxes: 1,
     port: 0,

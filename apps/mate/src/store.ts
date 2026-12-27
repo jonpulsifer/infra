@@ -924,42 +924,13 @@ export class PostgresThreadStore implements ThreadStore {
     return rows.map(toRow);
   }
 
-  async claimTurn(profile: string, day: string, cap: number): Promise<boolean> {
-    const rows = await this.sql`
-      INSERT INTO mate_profile_turns (profile, day, turns)
-      VALUES (${profile}, ${day}, 1)
-      ON CONFLICT (profile, day) DO UPDATE
-        SET turns = mate_profile_turns.turns + 1
-        WHERE mate_profile_turns.turns < ${cap}
-      RETURNING turns
-    `;
-    return rows.length > 0;
-  }
-
-  async claimPersonTurn(
-    person: string,
-    day: string,
-    cap: number | null,
-  ): Promise<boolean> {
-    if (cap === null) {
-      await this.sql`
-        INSERT INTO mate_person_turns (person, day, turns)
-        VALUES (${person}, ${day}, 1)
-        ON CONFLICT (person, day) DO UPDATE
-          SET turns = mate_person_turns.turns + 1
-        RETURNING turns
-      `;
-      return true;
-    }
-    const rows = await this.sql`
+  async recordPersonTurn(person: string, day: string): Promise<void> {
+    await this.sql`
       INSERT INTO mate_person_turns (person, day, turns)
-      SELECT ${person}, ${day}, 1 WHERE ${cap} > 0
+      VALUES (${person}, ${day}, 1)
       ON CONFLICT (person, day) DO UPDATE
         SET turns = mate_person_turns.turns + 1
-        WHERE mate_person_turns.turns < ${cap}
-      RETURNING turns
     `;
-    return rows.length > 0;
   }
 
   async personTurns(person: string, day: string): Promise<number> {
@@ -1005,7 +976,7 @@ export class PostgresThreadStore implements ThreadStore {
 
 export class MemoryThreadStore implements ThreadStore {
   private readonly rows = new Map<string, ThreadRow>();
-  private readonly claimTurns = new Map<string, number>();
+  private readonly dailyCounts = new Map<string, number>();
 
   constructor(private readonly clock: Clock = systemClock) {}
 
@@ -1155,29 +1126,13 @@ export class MemoryThreadStore implements ThreadStore {
     );
   }
 
-  async claimTurn(profile: string, day: string, cap: number): Promise<boolean> {
-    const key = `${profile}\n${day}`;
-    const turns = this.claimTurns.get(key) ?? 0;
-    if (turns >= cap) return false;
-    this.claimTurns.set(key, turns + 1);
-    return true;
-  }
-
-  async claimPersonTurn(
-    person: string,
-    day: string,
-    cap: number | null,
-  ): Promise<boolean> {
-    if (cap === null) {
-      const key = `person:${person}\n${day}`;
-      this.claimTurns.set(key, (this.claimTurns.get(key) ?? 0) + 1);
-      return true;
-    }
-    return this.claimTurn(`person:${person}`, day, cap);
+  async recordPersonTurn(person: string, day: string): Promise<void> {
+    const key = `${person}\n${day}`;
+    this.dailyCounts.set(key, (this.dailyCounts.get(key) ?? 0) + 1);
   }
 
   async personTurns(person: string, day: string): Promise<number> {
-    return this.claimTurns.get(`person:${person}\n${day}`) ?? 0;
+    return this.dailyCounts.get(`${person}\n${day}`) ?? 0;
   }
 
   async closedBefore(

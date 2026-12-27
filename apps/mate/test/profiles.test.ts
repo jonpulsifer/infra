@@ -138,24 +138,10 @@ describe('validateProfiles', () => {
     );
   });
 
-  test('refuses an interactive profile with turnsPerDay', () => {
-    refused(
-      declared({
-        ...investigator,
-        budget: { ...investigator.budget, turnsPerDay: 5 },
-      }),
-      'investigator',
-    );
-  });
-
-  test('refuses a job profile without turnsPerDay', () => {
-    refused(
-      declared({
-        ...responder,
-        budget: { ...responder.budget, turnsPerDay: null },
-      }),
-      'responder',
-    );
+  test('requires a positive whole-minute timeout for jobs when set', () => {
+    for (const turnMinutes of [0, 1.5, 46]) {
+      refused(declared({ ...responder, budget: { turnMinutes } }), 'responder');
+    }
   });
 
   test('refuses a network no policy selects', () => {
@@ -485,8 +471,6 @@ describe('responder', () => {
     );
     expect(responder.budget).toEqual({
       turnMinutes: 20,
-      turnsPerThread: 10,
-      turnsPerDay: 30,
     });
     expect(lists(responder, 'wake')).toBe(false);
     expect(sweepable(PROFILES, 'operator')).not.toContain('responder');
@@ -507,7 +491,7 @@ describe('responder', () => {
 describe('dreamer', () => {
   const dreamer = PROFILES.get('dreamer') as Profile;
 
-  test('is a read-only job with recall tools and its own budget', () => {
+  test('is a read-only job with recall tools and its own timeout', () => {
     expect(dreamer.mode).toBe('job');
     expect(dreamer.grants).toEqual({
       kube: null,
@@ -530,8 +514,6 @@ describe('dreamer', () => {
     });
     expect(dreamer.budget).toEqual({
       turnMinutes: 30,
-      turnsPerThread: 5,
-      turnsPerDay: 5,
     });
     expect(lists(dreamer, 'recall_threads')).toBe(true);
     expect(lists(dreamer, 'recall_thread')).toBe(true);

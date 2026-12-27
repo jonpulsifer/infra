@@ -292,11 +292,8 @@ describe('web admin API', () => {
         voicePrompt: DEFAULT_VOICE_PERSONA,
         dreamMemory: '# Seed memory',
         chatgptPausedUntil: null,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         principalLimits: {},
         principalModels: {},
-        profileLimits: {},
         sandboxShape: DEFAULT_SHAPE,
         turnCap: null,
         sandboxCap: null,
@@ -436,8 +433,6 @@ describe('web admin API', () => {
       log,
       config: {
         quietMs: 30 * 60_000,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         maxConcurrent: 3,
       },
       metrics,
@@ -1327,7 +1322,6 @@ describe('web admin API', () => {
       defaultModel: FALLBACK,
       teammates: ['helper'],
       turnMinutes: 1,
-      turnsPerThread: 1,
     };
     await create('disco', patch);
     await create('disco', { prompt: 'Next' });
@@ -1336,7 +1330,7 @@ describe('web admin API', () => {
       privateMcp: voice,
       teammates: ['helper'],
       specialists,
-      budget: { turnMinutes: 1, turnsPerThread: 1 },
+      budget: { turnMinutes: 1 },
       sandbox: { pool: 'primary' },
       tools: { mcp: [], subagents: 'readonly' },
     });
@@ -1390,6 +1384,7 @@ describe('web admin API', () => {
         specialists: { bad: { baseRole: 'implementer', description: 'Write' } },
       },
       { turnMinutes: 99999 },
+      { turnsPerThread: 1 },
       { sandboxPool: 'admin' },
       { siteAccess: {} },
       { tools: ['site_read_files'] },
@@ -2381,6 +2376,36 @@ describe('web admin API', () => {
     expect(await settingsStore.readAll()).toMatchObject(policy);
   });
 
+  test('/me keeps owner and usage information without quota fields', async () => {
+    const { call } = await mount({ owner: true });
+    const response = await call('/api/me');
+    expect(response.status).toBe(200);
+    const me = await response.json();
+    expect(me).toMatchObject({
+      person: { admin: true, owner: true, superAdmin: true },
+      turnsToday: 0,
+    });
+    for (const key of ['dailyTurns', 'turnsPerThread', 'unlimited'])
+      expect(me).not.toHaveProperty(key);
+  });
+
+  test('rejects retired turn and spend controls without writing other fields', async () => {
+    const { call, settingsStore } = await mount();
+    for (const retired of [
+      { maxTurnsPerThread: 1 },
+      { maxTurnsPerDay: null },
+      { profileLimits: { operator: { turnsPerThread: 1 } } },
+      { apertureBudget: { dailyUsd: 1, alertPercent: 75 } },
+    ]) {
+      const res = await call('/api/admin/settings', {
+        method: 'PATCH',
+        body: { ...retired, voiceTranscripts: true },
+      });
+      expect(res.status).toBe(400);
+    }
+    expect((await settingsStore.readAll()).voiceTranscripts).toBeUndefined();
+  });
+
   test('persists runtime settings to Postgres and updates live handlers', async () => {
     const { call, settingsStore, getVoiceTranscripts } = await mount();
     const res = await call('/api/admin/settings', {
@@ -2392,7 +2417,6 @@ describe('web admin API', () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       settings: VoicePolicy & {
-        apertureBudget: import('../src/settings.ts').CrewSettings['apertureBudget'];
         voiceTranscripts: boolean;
         discordVoiceName: string;
         voiceTuning: import('../src/voice-tuning.ts').VoiceTuning;
@@ -2400,10 +2424,6 @@ describe('web admin API', () => {
         defaultVoicePrompt: string;
         spaces: string[];
         dreamMemory: string;
-        maxTurnsPerThread: number | null;
-        maxTurnsPerDay: number | null;
-        defaultMaxTurnsPerThread: number;
-        defaultMaxTurnsPerDay: number;
         sandboxShape: unknown;
         defaultSandboxShape: unknown;
         sandboxPool: string | null;
@@ -2412,7 +2432,6 @@ describe('web admin API', () => {
       };
     };
     expect(body.settings).toEqual({
-      apertureBudget: null,
       spaces: ['ops', 'household'],
       voiceTranscripts: true,
       discordVoiceName: '',
@@ -2431,10 +2450,6 @@ describe('web admin API', () => {
       voicePrompt: DEFAULT_VOICE_PERSONA,
       defaultVoicePrompt: DEFAULT_VOICE_PERSONA,
       dreamMemory: '# Seed memory',
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 120,
-      defaultMaxTurnsPerThread: 30,
-      defaultMaxTurnsPerDay: 120,
       sandboxShape: DEFAULT_SHAPE,
       defaultSandboxShape: DEFAULT_SHAPE,
       sandboxPool: null,
@@ -2889,20 +2904,10 @@ describe('web admin API', () => {
         },
       },
     });
-    expect(savedLimits.status).toBe(200);
-    const savedLimitsBody = (await savedLimits.json()) as {
-      settings: {
-        maxTurnsPerThread: number | null;
-        maxTurnsPerDay: number | null;
-      };
-    };
-    expect(savedLimitsBody.settings.maxTurnsPerThread).toBeNull();
-    expect(savedLimitsBody.settings.maxTurnsPerDay).toBe(500);
-    expect(await settingsStore.readAll()).toMatchObject({
-      maxTurnsPerThread: null,
-      maxTurnsPerDay: 500,
-      profileLimits: { notes: { turnsPerThread: 40 } },
-    });
+    expect(savedLimits.status).toBe(400);
+    const saved = await settingsStore.readAll();
+    for (const key of ['profileLimits', 'maxTurnsPerDay', 'maxTurnsPerThread'])
+      expect(saved).not.toHaveProperty(key);
   });
 
   test('an admin can save and run a schedule, while other callers cannot edit it', async () => {

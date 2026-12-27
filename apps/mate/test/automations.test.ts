@@ -18,7 +18,6 @@ const OWNER: PersonEntry = {
   id: 'jo',
   name: 'Jo',
   profile: 'operator',
-  dailyTurns: 20,
   logins: ['jo@example.test'],
   voiceId: null,
 };

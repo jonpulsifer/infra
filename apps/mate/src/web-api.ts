@@ -2390,9 +2390,6 @@ export class WebApi {
           }
         : {}),
       turnsToday: await rows.personTurns(person.id, utcDay(clock.now())),
-      dailyTurns: effective ? effective.dailyTurns : person.dailyTurns,
-      ...(effective?.unlimited ? { unlimited: true } : {}),
-      ...(effective ? { turnsPerThread: effective.turnsPerThread } : {}),
       fallback: this.deps.fallback(),
     });
     me.headers.set('Cache-Control', 'no-store');

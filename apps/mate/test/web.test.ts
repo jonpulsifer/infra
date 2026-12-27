@@ -6,7 +6,7 @@ import { readConfig } from '../src/config.ts';
 import { discordCallRef } from '../src/discord-call.ts';
 import { attachImageTool } from '../src/image-tool.ts';
 import { PersonalInstructions } from '../src/instructions.ts';
-import { PERSON_DAY_SPENT, PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
+import { PROFILE_CEILING, RUNS_AS } from '../src/notices.ts';
 import { type People, parsePeople, WEB_ME } from '../src/people.ts';
 import { rememberInspector } from '../src/private-inspector.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
@@ -73,7 +73,6 @@ function registry(joProfile = 'operator'): People {
         admin: true,
         voiceId: 'voice-jo',
         discordId: '123456789012345678',
-        dailyTurns: 50,
       },
       {
         id: 'kid',
@@ -194,11 +193,8 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       voicePrompt: '',
       dreamMemory: '',
       chatgptPausedUntil: null,
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 120,
       principalLimits: {},
       principalModels: {},
-      profileLimits: {},
       sandboxShape: DEFAULT_SHAPE,
       turnCap: null,
       sandboxCap: null,
@@ -223,8 +219,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     log,
     config: {
       quietMs: 30 * 60_000,
-      maxTurnsPerThread: 30,
-      maxTurnsPerDay: 120,
       maxConcurrent: 3,
     },
     editCadenceMs: 1_000,
@@ -776,7 +770,6 @@ describe('GET /api/me', () => {
       modelEfforts: {},
       defaultModel: null,
       turnsToday: 1,
-      dailyTurns: 50,
       fallback: true,
     });
     const kid = await (await r.call('/api/me', { login: KID })).json();
@@ -1794,28 +1787,28 @@ test.each([
   expect(r.brain.prompts).toEqual(['first']);
 });
 
-describe('the daily cap', () => {
-  test("a person past their day's turns gets a notice, and nothing runs", async () => {
-    const r = await rig();
-    const thread = await opened(r, 'one', KID);
-    const res = await r.call(`/api/threads/${thread.id}/messages`, {
-      body: { text: 'two' },
-      login: KID,
-    });
-    expect(res.status).toBe(202);
-    await settle();
-    expect(r.brain.prompts).toEqual(['one']);
-    const last = (await messagesOf(r, thread.id, '', KID)).at(-1);
-    expect(last).toMatchObject({ role: 'notice' });
-    expect(last?.text).toBe(
-      `${PERSON_DAY_SPENT} 1 turns is spent — it resets at 00:00 UTC`,
-    );
-    expect(r.metrics.personCaps).toEqual(['kid']);
-    const me = await (await r.call('/api/me', { login: KID })).json();
-    expect(me).toMatchObject({ turnsToday: 1, dailyTurns: 1 });
-    await opened(r, 'jo too');
-    expect(r.brain.prompts).toEqual(['one', 'jo too']);
+test('legacy daily turns neither block messages nor appear on /me', async () => {
+  const r = await rig();
+  const thread = await opened(r, 'one', KID);
+  const res = await r.call(`/api/threads/${thread.id}/messages`, {
+    body: { text: 'two' },
+    login: KID,
   });
+  expect(res.status).toBe(202);
+  await settle();
+  expect(r.brain.prompts).toEqual(['one', 'two']);
+  expect((await messagesOf(r, thread.id, '', KID)).at(-1)).toMatchObject({
+    role: 'assistant',
+    text: 'heard: two',
+  });
+  const me = await (await r.call('/api/me', { login: KID })).json();
+  expect(me.turnsToday).toBe(2);
+  for (const key of ['dailyTurns', 'turnsPerThread', 'unlimited'])
+    expect(me).not.toHaveProperty(key);
+  await clock.advance(24 * 60 * 60_000);
+  expect(
+    (await (await r.call('/api/me', { login: KID })).json()).turnsToday,
+  ).toBe(0);
 });
 
 test('accepts follow-ups while busy and processes them in order after the current turn', async () => {
@@ -3217,8 +3210,6 @@ describe('the web listener', () => {
       log,
       config: {
         quietMs: 60_000,
-        maxTurnsPerThread: 30,
-        maxTurnsPerDay: 120,
         maxConcurrent: 3,
       },
     });

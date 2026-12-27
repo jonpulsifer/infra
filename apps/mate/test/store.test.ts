@@ -457,27 +457,6 @@ for (const [kind, storeOf] of stores) {
       expect(reopened.model).toBe(model);
     });
 
-    test('a daily cap grants its turns and then refuses, apart for each profile and day', async () => {
-      const store = storeOf(new FakeClock());
-      const profile = `p${++serial}`;
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(true);
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(true);
-      expect(await store.claimTurn(profile, '2026-10-01', 2)).toBe(false);
-      expect(await store.claimTurn(profile, '2026-10-02', 2)).toBe(true);
-      expect(await store.claimTurn(`${profile}-b`, '2026-10-01', 2)).toBe(true);
-    });
-
-    test('claims racing at the cap grant exactly the cap', async () => {
-      const store = storeOf(new FakeClock());
-      const profile = `p${++serial}`;
-      const granted = await Promise.all(
-        Array.from({ length: 10 }, () =>
-          store.claimTurn(profile, '2026-10-01', 3),
-        ),
-      );
-      expect(granted.filter(Boolean)).toHaveLength(3);
-    });
-
     test('retention finds closed rows of the profiles it is given only', async () => {
       const clock = new FakeClock();
       const store = storeOf(clock);
@@ -563,22 +542,20 @@ for (const [kind, storeOf] of stores) {
       );
     });
 
-    test("a person's day grants its turns, counts them, and refuses past the cap", async () => {
+    test('counts every concurrent turn independently by person and UTC day', async () => {
       const store = storeOf(new FakeClock());
       const person = `jo${++serial}`;
       expect(await store.personTurns(person, '2026-10-01')).toBe(0);
-      const granted = await Promise.all(
-        Array.from({ length: 5 }, () =>
-          store.claimPersonTurn(person, '2026-10-01', 3),
+      await Promise.all([
+        ...Array.from({ length: 10 }, () =>
+          store.recordPersonTurn(person, '2026-10-01'),
         ),
-      );
-      expect(granted.filter(Boolean)).toHaveLength(3);
-      expect(await store.personTurns(person, '2026-10-01')).toBe(3);
-      expect(await store.claimPersonTurn(person, '2026-10-02', 3)).toBe(true);
-      expect(await store.claimPersonTurn(`${person}-b`, '2026-10-01', 0)).toBe(
-        false,
-      );
-      expect(await store.claimTurn(person, '2026-10-01', 1)).toBe(true);
+        store.recordPersonTurn(person, '2026-10-02'),
+        store.recordPersonTurn(`${person}-b`, '2026-10-01'),
+      ]);
+      expect(await store.personTurns(person, '2026-10-01')).toBe(10);
+      expect(await store.personTurns(person, '2026-10-02')).toBe(1);
+      expect(await store.personTurns(`${person}-b`, '2026-10-01')).toBe(1);
     });
   });
 }

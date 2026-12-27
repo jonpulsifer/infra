@@ -250,10 +250,6 @@ export class RecordingInstruments implements Instruments {
   webMessage(person: string, kind: WebMessageKind): void {
     this.webMessages.push({ person, kind });
   }
-  readonly personCaps: string[] = [];
-  personCapped(person: string): void {
-    this.personCaps.push(person);
-  }
   readonly voiceEvents: Parameters<Instruments['discordVoice']>[] = [];
   discordVoice(...args: Parameters<Instruments['discordVoice']>) {
     this.voiceEvents.push(args);

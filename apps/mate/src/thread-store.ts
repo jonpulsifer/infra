@@ -152,12 +152,7 @@ export interface ThreadStore {
       readonly spaceId?: SpaceId | null;
     },
   ): Promise<boolean>;
-  claimTurn(profile: string, day: string, cap: number): Promise<boolean>;
-  claimPersonTurn(
-    person: string,
-    day: string,
-    cap: number | null,
-  ): Promise<boolean>;
+  recordPersonTurn(person: string, day: string): Promise<void>;
   personTurns(person: string, day: string): Promise<number>;
   rename(key: string, title: string): Promise<void>;
   setTopic(key: string, topic: ThreadTopic): Promise<void>;
