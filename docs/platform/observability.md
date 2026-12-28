@@ -10,7 +10,7 @@ Each [Kubernetes](kubernetes.md) cluster runs a monitoring stack in `monitoring`
 | Part | Job | Where it runs |
 | --- | --- | --- |
 | Prometheus, Alertmanager, Grafana | Metrics for 30 days or 16 GB, alerts, dashboards | The `prom-stack` HelmRelease |
-| Vector, VictoriaLogs | Ship pod logs and the nodes' logs, and store them for one month | Each node, each cluster |
+| Vector, VictoriaLogs | Collect pod, node and UniFi logs and store them for one month | Each node, each cluster |
 | OpenTelemetry Collector, Tempo | Receive traces over OTLP, the OpenTelemetry protocol, and store them | Each cluster |
 | node exporter | Host metrics | Each node, and NixOS hosts with `homelab.fleet.metrics` |
 | Zeek, Suricata | Log and inspect the traffic that crosses folly's uplink, from a switch mirror port | none, while the capture NIC has no node; [Network sensor](observability/network-sensor.md) |
@@ -30,7 +30,11 @@ Clients that route to a cluster's load-balancer range reach its addresses.
 
 Neither cluster sends general notifications. On Old School, Switchboard calls the owner for firing `critical` alerts. [Alerting](observability/alerting.md) has the routes, the selector rules and who can post an alert.
 
-Filter logs by `cluster` and `job` (`kubernetes`, `talos`, `talos-kernel` or `windows-eventlog`). Vector receives Talos logs on each node’s loopback. It redacts credentials from `pbx` and `elevenlabs` pod logs.
+Filter logs by `cluster` and `job`. Vector receives Talos logs on each node’s loopback. It redacts credentials from `pbx` and `elevenlabs` pod logs.
+
+In Grafana Explore, select VictoriaLogs and search `job:="unifi"`. To find firewall entries for a client, add `(src:="192.0.2.1" OR dst:="192.0.2.1")` with its address.
+
+Each site's `unifi-syslog` receiver accepts UDP 514 at `UNIFI_SYSLOG_VIP` from `ROUTER_IP` only. Syslog packets can be lost and carry plaintext. Treat client activity and debug logs as private.
 
 Query VictoriaLogs in Grafana or send `AccountID: 1` directly. Without that header, queries read an empty tenant. In Grafana, keep the header value a string and increase the data source `version` on each change.
 

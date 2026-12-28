@@ -1,0 +1,139 @@
+sources:
+  gateway:
+    type: socket
+    mode: udp
+    address: 0.0.0.0:5514
+    framing:
+      method: bytes
+    decoding:
+      codec: bytes
+transforms:
+  event:
+    type: remap
+    inputs: [gateway]
+    drop_on_error: true
+    source: |
+      raw = strip_whitespace(string!(.message))
+      sys, err = parse_syslog(raw)
+      . = {"timestamp": .timestamp}
+      if err == null {
+        .level = sys.severity
+        .service = sys.appname
+        if is_timestamp(sys.timestamp) { .timestamp = sys.timestamp }
+        raw = string(sys.message) ?? raw
+      }
+      cef, err = parse_cef(raw)
+      if err == null {
+        .event = cef.name
+        .level = cef.severity
+        .category = cef.UNIFIcategory
+        .action = cef.act
+        .src = cef.src
+        .dst = cef.dst
+        .spt = cef.spt
+        .dpt = cef.dpt
+        .proto = cef.proto
+        .device = cef.UNIFIdeviceName
+        .client = cef.UNIFIclientHostname
+        raw = string(cef.msg) ?? string(cef.name) ?? "UniFi event"
+      } else if contains(raw, "SRC=") && contains(raw, "DST=") {
+        fields = parse_key_value(raw) ?? {}
+        .src = fields.SRC
+        .dst = fields.DST
+        .spt = fields.SPT
+        .dpt = fields.DPT
+        .proto = fields.PROTO
+      }
+      if match(encode_json([.event, raw]), r'(?i)(authorization|bearer\s|password|passwd|passphrase|token|api[-_]?key|secret|cookie|private[ _-]key|\bpsk\b|://[^/\s]+:[^/\s]+@)') {
+        del(.event)
+        raw = "<redacted>"
+      }
+      ._msg = raw
+      . = compact(.)
+sinks:
+  victoria_logs:
+    type: loki
+    inputs: [event]
+    endpoint: http://victoria-logs-server.monitoring.svc.cluster.local:9428/insert
+    tenant_id: "1"
+    encoding:
+      codec: json
+    labels:
+      job: unifi
+      cluster: "${CLUSTER_NAME}"
+tests:
+  - name: extracts a UniFi event without retaining unknown extensions
+    input:
+      insert_at: event
+      type: log
+      log_fields:
+        message: 'CEF:0|Ubiquiti|UniFi Network|10|500|Device Offline|7|UNIFIcategory=Devices extra=unwanted msg=AP offline'
+    outputs:
+      - extract_from: event
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.event, "Device Offline")
+              assert_eq!(.category, "Devices")
+              assert_eq!(._msg, "AP offline")
+              assert!(!contains(encode_json(.), "unwanted"))
+  - name: preserves syslog time and redacts credentials
+    input:
+      insert_at: event
+      type: log
+      log_fields:
+        message: '<13>1 2026-01-01T00:01:02Z gateway wan - - - uplink down token=example'
+    outputs:
+      - extract_from: event
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.timestamp, t'2026-01-01T00:01:02Z')
+              assert_eq!(.service, "wan")
+              assert_eq!(._msg, "<redacted>")
+              assert!(!exists(.message))
+  - name: keeps traffic details from syslog-wrapped CEF
+    input:
+      insert_at: event
+      type: log
+      log_fields:
+        message: '<14>1 2026-01-01T00:01:02Z gateway network - - - CEF:0|Ubiquiti|UniFi Network|10|510|Blocked|4|src=192.0.2.1 dst=198.51.100.2 proto=TCP dpt=443 act=block'
+    outputs:
+      - extract_from: event
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(._msg, "Blocked")
+              assert_eq!(.src, "192.0.2.1")
+              assert_eq!(.dst, "198.51.100.2")
+              assert_eq!(.proto, "TCP")
+              assert_eq!(.action, "block")
+  - name: keeps debug events without indexing raw datagrams
+    input:
+      insert_at: event
+      type: log
+      log_fields:
+        message: '<15>1 2026-01-01T00:01:02Z gateway wan - - - renew lease'
+    outputs:
+      - extract_from: event
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.level, "debug")
+              assert_eq!(._msg, "renew lease")
+              assert!(!exists(.message))
+  - name: exposes the same client fields in kernel firewall logs
+    input:
+      insert_at: event
+      type: log
+      log_fields:
+        message: '<4>Dec 10 12:00:00 gateway kernel: [LAN_IN] IN=br0 OUT=eth1 SRC=192.0.2.1 DST=198.51.100.2 LEN=60 PROTO=TCP SPT=50000 DPT=443 SYN'
+    outputs:
+      - extract_from: event
+        conditions:
+          - type: vrl
+            source: |
+              assert_eq!(.src, "192.0.2.1")
+              assert_eq!(.dst, "198.51.100.2")
+              assert_eq!(.dpt, "443")
+              assert_eq!(.proto, "TCP")
