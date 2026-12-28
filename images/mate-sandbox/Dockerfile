@@ -11,7 +11,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       xz-utils
 
 # renovate: datasource=github-releases depName=jdx/mise
-ARG MISE_VERSION=2026.12.16
+ARG MISE_VERSION=2026.12.17
 # renovate: datasource=custom.cnpg-operator depName=cloudnative-pg/cloudnative-pg
 ARG CNPG_VERSION=1.31.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
