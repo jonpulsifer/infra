@@ -1,4 +1,3 @@
-# UniFi can send bare CEF as well as syslog-wrapped messages. Keep one event per datagram.
 sources:
   gateway:
     type: socket
@@ -23,7 +22,6 @@ transforms:
         if is_timestamp(sys.timestamp) { .timestamp = sys.timestamp }
         raw = string(sys.message) ?? raw
       }
-      # Keep useful traffic fields without indexing the entire CEF extension map.
       cef, err = parse_cef(raw)
       if err == null {
         .event = cef.name
@@ -46,7 +44,6 @@ transforms:
         .dpt = fields.DPT
         .proto = fields.PROTO
       }
-      # Drop credential-bearing messages, including quoted JSON and debug headers.
       if match(encode_json([.event, raw]), r'(?i)(authorization|bearer\s|password|passwd|passphrase|token|api[-_]?key|secret|cookie|private[ _-]key|\bpsk\b|://[^/\s]+:[^/\s]+@)') {
         del(.event)
         raw = "<redacted>"
