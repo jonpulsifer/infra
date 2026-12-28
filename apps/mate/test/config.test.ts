@@ -476,6 +476,12 @@ describe('config from the environment', () => {
 
   test('a sandbox reaches its vault only once a Secret names one', () => {
     expect(readSandboxConfig(minimal).vault).toBeNull();
+    const mounted = { ...minimal, MATE_CONNECT_TOKEN_FILE: '/run/connect' };
+    expect(readSandboxConfig(mounted).vault).toBeNull();
+    expect(
+      readSandboxConfig({ ...mounted, MATE_CONNECT_SECRET: 'mate-onepassword' })
+        .vault?.connectTokenFile,
+    ).toBe('/run/connect');
     expect(
       readSandboxConfig({ ...minimal, MATE_CONNECT_SECRET: 'mate-onepassword' })
         .vault,

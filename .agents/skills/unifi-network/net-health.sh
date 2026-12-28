@@ -33,7 +33,10 @@ TZ_OFF=$(TZ="$LAB_TZ" date -d "$DAY 12:00" +%z | awk '{s=substr($1,1,1)=="-"?-1:
 
 hhmm() { TZ="$LAB_TZ" date -d "@$1" +%H:%M; }
 
-login() { "$UNIFI" sysinfo >/dev/null; }
+login() {
+  [[ -z ${MATE_HANDS_SOCKET:-} ]] || die 'The Wi-Fi report does not issue a login session.'
+  "$UNIFI" sysinfo >/dev/null
+}
 get() { "$UNIFI" raw "$1"; }
 post() {
   login

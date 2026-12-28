@@ -47,7 +47,7 @@ assert_targets 'the DHCP reservation source validates its Terraform root' \
 
 assert_targets 'the lab topology ConfigMap validates Terraform and Nix consumers' \
   'clusters/folly/config/anchor-topology.json' \
-  $'nix:flake-check\nterraform:terraform/netbox/folly\nterraform:terraform/network/unifi/folly'
+  $'nix:flake-check\nterraform:terraform/netbox/folly\nterraform:terraform/network/unifi/folly\nterraform:terraform/network/unifi/offsite'
 
 assert_targets 'the nodes file validates Nix and every root that reads it' \
   'clusters/folly/inventory/nodes.yaml' \

@@ -509,6 +509,7 @@ export function planForFiles(
       plan.terraformRouting = true;
     }
     if (path === 'clusters/folly/config/anchor-topology.json') {
+      addTf('terraform/network/unifi/offsite');
       addTf('terraform/network/unifi/folly');
       addTf('terraform/netbox/folly');
     }

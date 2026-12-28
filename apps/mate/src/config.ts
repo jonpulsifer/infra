@@ -248,6 +248,7 @@ export interface SwitchboardConfig {
 export interface VaultConfig {
   readonly connectHost: string;
   readonly connectSecret: string;
+  readonly connectTokenFile?: string;
 }
 
 export interface GithubAppConfig {
@@ -560,6 +561,7 @@ function vault(env: Env): VaultConfig | null {
       'http://onepassword-connect.external-secrets.svc.cluster.local:8080',
     ),
     connectSecret,
+    connectTokenFile: env.MATE_CONNECT_TOKEN_FILE?.trim() || undefined,
   };
 }
 

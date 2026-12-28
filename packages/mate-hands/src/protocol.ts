@@ -187,10 +187,11 @@ export interface Hello {
   credSocket?: string;
 }
 
-export type CredKind = 'git' | 'github' | 'kthx';
+export type CredKind = 'git' | 'github' | 'kthx' | 'unifi';
 
 export interface CredRequest {
   kind: CredKind;
+  item?: string;
   repo?: string;
   host?: string;
   site?: string;
@@ -198,6 +199,7 @@ export interface CredRequest {
 }
 
 export interface CredResponse {
+  report?: Record<string, unknown>;
   ok: boolean;
   token?: string;
   username?: string;

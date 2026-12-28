@@ -164,6 +164,11 @@ function parseCredRequest(raw: unknown): CredRequest | null {
   }
   const obj = raw as Record<string, unknown>;
   const kind = obj.kind;
+  if (kind === 'unifi') {
+    return typeof obj.item === 'string' && /^[a-z2-7]{26}$/.test(obj.item)
+      ? { kind, item: obj.item }
+      : null;
+  }
   if (kind !== 'git' && kind !== 'github' && kind !== 'kthx') return null;
   const role =
     obj.role === 'viewer' || obj.role === 'editor' || obj.role === 'admin'
@@ -246,6 +251,22 @@ export async function runCredCli(
   }
 
   const kind = args[0];
+  if (kind === 'unifi') {
+    const item = env.OP_UNIFI_ITEM;
+    if (args.length !== 1 || !item || !/^[a-z2-7]{26}$/.test(item)) {
+      process.stderr.write(
+        'Set OP_UNIFI_ITEM to the Agent Sandbox login item ID.\n',
+      );
+      return 1;
+    }
+    const res = await requestCredOverSocket(socketPath, { kind, item });
+    if (!res.ok || !res.report) {
+      process.stderr.write(`UniFi: ${res.error ?? 'report unavailable'}\n`);
+      return 1;
+    }
+    process.stdout.write(`${JSON.stringify(res.report)}\n`);
+    return 0;
+  }
   if (kind === 'git') {
     const action = args[1] ?? 'get';
     const raw = stdinText ?? (await readStdinText());
@@ -358,6 +379,6 @@ export async function runCredCli(
     return 0;
   }
 
-  process.stderr.write('usage: mate-hands cred <git|github|kthx>\n');
+  process.stderr.write('usage: mate-hands cred <git|github|kthx|unifi>\n');
   return 64;
 }

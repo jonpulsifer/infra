@@ -86,6 +86,17 @@ describe('ci-plan', () => {
     expect(plan.talosParity).toBe(true);
   });
 
+  test('the Folly gateway address validates the Old School DNS record too', () => {
+    const plan = planForFiles(graph, [
+      'clusters/folly/config/anchor-topology.json',
+    ]);
+    expect(plan.terraformRoots).toEqual([
+      'terraform/netbox/folly',
+      'terraform/network/unifi/folly',
+      'terraform/network/unifi/offsite',
+    ]);
+  });
+
   test('routes tf.json and fleet JSON files to Terraform and Nix', () => {
     const fleetJson = planForFiles(graph, [
       'terraform/network/tailscale/fleet.tf.json',

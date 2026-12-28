@@ -4,6 +4,8 @@ OpenTofu root for the offsite UniFi gateway: networks, WANs, WLANs, the Kubernet
 
 `topology.tf` reads `clusters/offsite/config/cluster-topology.json`. `k8s.tf` reserves each node's `NODE_ADDRESSES` value on the MAC that `clients.yaml` holds for it. `bgp.conf` is the FRR config for the gateway. This root declares no firewall policies, because the offsite Kubernetes network is in the built-in `Internal` zone. If that network moves to a custom zone, copy folly's cross-site policies from `terraform/network/unifi/folly/firewall.tf`.
 
+The gateway answers `unifi.fml.pulsifer.ca` locally for the [Folly Wi-Fi report](../../../../docs/runbooks/inspect-the-unifi-network.md#check-folly-from-crew). The A record uses the first host of `FUTURE_CIDR` from Folly's `anchor-topology.json`.
+
 The gateway forwards all syslog categories and debug output to `UNIFI_SYSLOG_VIP` in the site's `cluster-settings.yaml`. The receiver must be ready before forwarding starts. The syslog setting does not enable logging on individual firewall policies.
 
 ## Develop
@@ -38,6 +40,7 @@ A local plan needs Google credentials for the state bucket and `OP_SERVICE_ACCOU
 
 | Name | Source | Version |
 | ---- | ------ | ------- |
+| <a name="module_folly_anchor"></a> [folly\_anchor](#module\_folly\_anchor) | ../../../modules/cluster-topology | n/a |
 | <a name="module_topology"></a> [topology](#module\_topology) | ../../../modules/cluster-topology | n/a |
 
 ## Resources
@@ -46,6 +49,7 @@ A local plan needs Google credentials for the state bucket and `OP_SERVICE_ACCOU
 | ---- | ---- |
 | [unifi_bgp.offsite](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/bgp) | resource |
 | [unifi_client.k8s_nodes](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/client) | resource |
+| [unifi_dns_record.folly_console](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/dns_record) | resource |
 | [unifi_network.default](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/network) | resource |
 | [unifi_network.k8s](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/network) | resource |
 | [unifi_setting.syslog](https://registry.terraform.io/providers/ubiquiti-community/unifi/latest/docs/resources/setting) | resource |

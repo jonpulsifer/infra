@@ -102,6 +102,35 @@ describe('mate-hands credential broker', () => {
     expect(existsSync(dirname(socketPath))).toBe(false);
   });
 
+  test('UniFi CLI forwards only an item ID and prints only the report', async () => {
+    const hands = new Hands();
+    const seen: CredRequest[] = [];
+    hands.onHostRequest = (req) => {
+      seen.push(req);
+      return {
+        ok: true,
+        token: 'fixture-must-not-print',
+        report: { activeClients: 7 },
+      };
+    };
+    const hello = await hands.result<Hello>('hello');
+    const bad = await requestCredOverSocket(hello.credSocket as string, {
+      kind: 'unifi',
+      item: '../all',
+    });
+    expect(bad.ok).toBe(false);
+    const item = 'a'.repeat(26);
+    const result = await runExecWithOutput(
+      hands,
+      `OP_UNIFI_ITEM=${item} ${process.execPath} ${MAIN} cred unifi`,
+    );
+    expect(result.settled).toMatchObject({ result: { exitCode: 0 } });
+    expect(JSON.parse(result.text)).toEqual({ activeClients: 7 });
+    expect(seen).toEqual([{ kind: 'unifi', item }]);
+    hands.end();
+    await hands.exited;
+  });
+
   test('denies gracefully when host broker denies or disconnects', async () => {
     const hands = new Hands();
     hands.onHostRequest = () => ({ ok: false, error: 'repo not allowed' });

@@ -320,6 +320,7 @@ describe('TurnCredentials credential broker', () => {
       clock,
       pair,
       turn,
+      creds,
       client,
       target,
       makeTurn,
@@ -332,6 +333,88 @@ describe('TurnCredentials credential broker', () => {
       mintedKthx,
     };
   }
+  test('only a current private owner lease with vault access can request a Wi-Fi report', async () => {
+    const { pair, client, target, turn, creds: base } = await setup();
+    const req = { kind: 'unifi', item: 'a'.repeat(26) };
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    turn.seal();
+    const config = {
+      ...base.deps.config,
+      vault: { connectHost: 'https://connect.invalid', connectSecret: 'test' },
+    };
+    let requests = 0;
+    const creds = new Credentials({
+      ...base.deps,
+      config,
+      wifi: async () => {
+        requests++;
+        return {
+          controller: { model: 'test', version: '1', uptime: 1 },
+          health: [],
+          wlans: [],
+          devices: [],
+          activeClients: 3,
+        };
+      },
+    });
+    const profile = { ...OPERATOR, personalChat: true as const };
+    const lease = {
+      signal: new AbortController().signal,
+      privateOwner: async () => true,
+    };
+    for (const restricted of [
+      { ...profile, personalChat: undefined },
+      { ...profile, mode: 'job' as const },
+      { ...profile, grants: { ...profile.grants, vault: false } },
+      {
+        ...profile,
+        sandbox: {
+          ...profile.sandbox,
+          network: 'mate-sandbox-reader' as const,
+        },
+      },
+      { ...profile, installationAuthority: false },
+    ]) {
+      const active = creds.turn(restricted, undefined, lease);
+      await active.stamp(target, client);
+      expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+      active.seal();
+    }
+    const delegated = creds.turn(profile);
+    await delegated.stamp(target, client);
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    delegated.seal();
+    let privateNow = false;
+    const active = creds.turn(profile, undefined, {
+      ...lease,
+      privateOwner: async () => privateNow,
+    });
+    await active.stamp(target, client);
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    privateNow = true;
+    expect(await pair.askFromWorker({ ...req, item: '../bad' })).toMatchObject({
+      ok: false,
+    });
+    expect(requests).toBe(0);
+    expect(await pair.askFromWorker(req)).toMatchObject({
+      ok: true,
+      report: { activeClients: 3 },
+    });
+    expect(await pair.askFromWorker(req)).toMatchObject({
+      ok: true,
+      report: { activeClients: 3 },
+    });
+    expect(
+      await pair.askFromWorker({ ...req, item: 'b'.repeat(26) }),
+    ).toMatchObject({ ok: false });
+    privateNow = false;
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    active.seal();
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    expect(requests).toBe(1);
+    client.close();
+  });
+
   test('skips GitHub disk writes when credSocket is present and revokes short-TTL tokens actively', async () => {
     const {
       clock,
