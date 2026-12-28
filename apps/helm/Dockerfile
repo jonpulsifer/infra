@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM cgr.dev/chainguard/node:latest-dev@sha256:dac7583fb16c685e4ab38946fcf69efbc9f0ff1042c69a661f319a0a502fa631 AS base
+FROM cgr.dev/chainguard/node:latest-dev@sha256:0d097149e1a5bd8f2e2e2297c6497bb5dd716dee5d1018f3920977ba495b37d8 AS base
 # renovate: datasource=npm depName=bun
 ARG BUN_VERSION=1.4.3
 ENV BUN_INSTALL=/usr/local
@@ -19,7 +19,7 @@ RUN dotnet run -c Release --project checks/Checks.csproj \
   && dotnet publish Deckhand.csproj -c Release -r win-x64 --self-contained true -o /out \
   && cd /out && sha256sum Deckhand.exe > Deckhand.exe.sha256
 
-FROM cgr.dev/chainguard/node:latest@sha256:002595199e4edacc1e5d4a8d5cdd926308e54194714b2675bd5ca542de6441fe
+FROM cgr.dev/chainguard/node:latest@sha256:707831aeb4f176a0acc04436a846375386fed235be646d51828ba1cce53afa52
 WORKDIR /app
 ENV PORT=8080
 COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
