@@ -196,6 +196,32 @@ test('unrelated login, redirects and membership loss never send a password', asy
   expect(calls).toHaveLength(2);
 });
 
+test('a partial login or a revoked lease triggers logout without a Network read', async () => {
+  for (const partial of [true, false]) {
+    const { run, calls } = mock(
+      partial
+        ? {
+            [signIn]: new Response(null, {
+              headers: {
+                'set-cookie': 'TOKEN=fixture-cookie; Secure; HttpOnly',
+              },
+            }),
+          }
+        : {},
+    );
+    await expect(
+      run(item, async () => partial || calls.length < 3, signal),
+    ).rejects.toThrow(/^Folly HTTPS login failed$/);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual([
+      first,
+      lookup,
+      signIn,
+      signOut,
+    ]);
+    expect(new Headers(calls.at(-1)?.init.headers).has('Cookie')).toBe(true);
+  }
+});
+
 test('failed logins and controller errors never forward a response, retry or leak tokens', async () => {
   for (const auth of [
     new Response('fixture-error', { status: 401 }),

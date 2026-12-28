@@ -56,6 +56,8 @@ jq -e '.wifi[0].retry == 25 and .wifi[0].sig == null and .wifi[0].sat == null an
   .dishEvents[0].dur == 5 and .dishEvents[0].t == "12:00" and .health == {}' <<<"${report%;}" >/dev/null
 
 export MATE_HANDS_SOCKET="$work/broker"
+if message=$(bash net-health.sh help 2>&1); then exit 1; fi
+[[ $message == *'mise run unifi -- summary'* ]]
 mate-hands() {
   [[ $* == 'cred unifi' && $OP_UNIFI_ITEM == aaaaaaaaaaaaaaaaaaaaaaaaaa ]] || return 1
   echo broker >>"$TMPDIR/calls"

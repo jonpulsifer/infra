@@ -343,11 +343,15 @@ describe('TurnCredentials credential broker', () => {
       vault: { connectHost: 'https://connect.invalid', connectSecret: 'test' },
     };
     let requests = 0;
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
     const creds = new Credentials({
       ...base.deps,
       config,
       wifi: async () => {
         requests++;
+        entered.resolve();
+        await release.promise;
         return {
           controller: { model: 'test', version: '1', uptime: 1 },
           health: [],
@@ -396,7 +400,11 @@ describe('TurnCredentials credential broker', () => {
       ok: false,
     });
     expect(requests).toBe(0);
-    expect(await pair.askFromWorker(req)).toMatchObject({
+    const first = pair.askFromWorker(req);
+    await entered.promise;
+    expect(await pair.askFromWorker(req)).toMatchObject({ ok: false });
+    release.resolve();
+    expect(await first).toMatchObject({
       ok: true,
       report: { activeClients: 3 },
     });

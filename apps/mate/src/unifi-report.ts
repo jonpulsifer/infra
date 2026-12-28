@@ -137,6 +137,7 @@ export function follyWifi(
             headers: { Authorization: `Bearer ${token}` },
           })
         ).json();
+      await check();
       stage = 'Agent Sandbox vault scope';
       const [vault] = vaults.parse(await connect(''));
       await check();
@@ -167,14 +168,18 @@ export function follyWifi(
         .map((v) => v.split(';', 1)[0])
         .find((v) => v?.startsWith('TOKEN='));
       const csrf = auth.headers.get('x-csrf-token');
-      await auth.body?.cancel();
-      if (!cookie || cookie === 'TOKEN=' || !csrf) throw new Error();
+      if (!cookie || cookie === 'TOKEN=') {
+        await auth.body?.cancel();
+        throw new Error();
+      }
       const headers = {
         Cookie: cookie,
-        'X-CSRF-Token': csrf,
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
         Accept: 'application/json',
       };
       try {
+        await auth.body?.cancel();
+        if (!csrf) throw new Error();
         await check();
         stage = 'Folly Network read';
         const data = await Promise.all(

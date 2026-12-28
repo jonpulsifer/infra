@@ -3,6 +3,11 @@ set +x
 umask 077
 set -euo pipefail
 
+if [[ -n ${MATE_HANDS_SOCKET:-} ]]; then
+  echo 'Use the Folly Wi-Fi report (mise run unifi -- summary) in Crew.' >&2
+  exit 1
+fi
+
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 UNIFI="${UNIFI_SH:-$HERE/unifi.sh}"
 HOST="${UNIFI_HOST:-https://unifi.fml.pulsifer.ca}"
@@ -33,10 +38,7 @@ TZ_OFF=$(TZ="$LAB_TZ" date -d "$DAY 12:00" +%z | awk '{s=substr($1,1,1)=="-"?-1:
 
 hhmm() { TZ="$LAB_TZ" date -d "@$1" +%H:%M; }
 
-login() {
-  [[ -z ${MATE_HANDS_SOCKET:-} ]] || die 'The Wi-Fi report does not issue a login session.'
-  "$UNIFI" sysinfo >/dev/null
-}
+login() { "$UNIFI" sysinfo >/dev/null; }
 get() { "$UNIFI" raw "$1"; }
 post() {
   login

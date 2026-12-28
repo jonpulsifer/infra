@@ -1274,7 +1274,14 @@ Continue only the interrupted request from the saved conversation. Check the act
   private leaseOptions(tb: ThreadBrain, turn: Turn) {
     return {
       ...(turn.crewOwner && tb.ref.channel === 'web'
-        ? { privateOwner: () => this.privateAudience(tb.row, turn.asker) }
+        ? {
+            privateOwner: async () =>
+              (await this.privateAudience(tb.row, turn.asker)) &&
+              tb.turn === turn &&
+              !turn.abandoned &&
+              !turn.stopped &&
+              !turn.cancelRequested,
+          }
         : {}),
       onEvent: (event: Parameters<TurnTranslator['lease']>[0]) =>
         turn.translator.lease(event),

@@ -318,7 +318,8 @@ export class TurnCredentials {
     client: ExecutorClient;
     current: () => boolean;
   };
-  private wifiSnapshot?: { item: string; result: Promise<CredResponse> };
+  private wifiBusy = false;
+  private wifiSnapshot?: { item: string; result: CredResponse };
   private sealed = false;
   private probeStarted = false;
   private cancelProbe?: () => void;
@@ -593,6 +594,7 @@ export class TurnCredentials {
       profile.team ||
       this.workspace ||
       !lease?.privateOwner ||
+      this.wifiBusy ||
       this.sealed ||
       typeof req.item !== 'string' ||
       !/^[a-z2-7]{26}$/.test(req.item)
@@ -603,23 +605,29 @@ export class TurnCredentials {
       current() &&
       !this.sealed &&
       !lease.signal.aborted;
+    this.wifiBusy = true;
     try {
       if (!(await allowed())) return denied;
-      this.wifiSnapshot ??= {
+      if (this.wifiSnapshot)
+        return this.wifiSnapshot.item === req.item
+          ? this.wifiSnapshot.result
+          : denied;
+      const result = await wifi(req.item, allowed, lease.signal)
+        .then((report) => ({ ok: true, report }))
+        .catch((error: unknown) =>
+          error instanceof WifiError
+            ? { ok: false, error: error.message }
+            : denied,
+        );
+      this.wifiSnapshot = {
         item: req.item,
-        result: wifi(req.item, allowed, lease.signal)
-          .then((report) => ({ ok: true, report }))
-          .catch((error: unknown) =>
-            error instanceof WifiError
-              ? { ok: false, error: error.message }
-              : denied,
-          ),
+        result: (await allowed()) ? result : denied,
       };
-      if (this.wifiSnapshot.item !== req.item) return denied;
-      const response = await this.wifiSnapshot.result;
-      return (await allowed()) ? response : denied;
+      return this.wifiSnapshot.result;
     } catch {
       return denied;
+    } finally {
+      this.wifiBusy = false;
     }
   }
 
