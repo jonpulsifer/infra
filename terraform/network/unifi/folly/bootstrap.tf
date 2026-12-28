@@ -80,6 +80,24 @@ resource "unifi_setting" "global_switch" {
     dot1x_portctrl_enabled = false
   }
 
+  syslog = {
+    enabled          = true
+    ip               = local.folly_settings.data.UNIFI_SYSLOG_VIP
+    port             = 514
+    log_all_contents = true
+    debug            = true
+    this_controller = {
+      enabled = true
+    }
+  }
+
+  lifecycle {
+    precondition {
+      condition     = cidrcontains(local.lb_range, local.folly_settings.data.UNIFI_SYSLOG_VIP)
+      error_message = "The UniFi syslog destination must be in the local cluster's load-balancer range."
+    }
+  }
+
   depends_on = [unifi_device.usw_24_poe]
 }
 
