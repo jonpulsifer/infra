@@ -46,11 +46,3 @@ resource "unifi_network" "k8s" {
 data "unifi_network" "folly" {
   name = "fml.pulsifer.ca"
 }
-
-resource "unifi_dns_record" "folly_console" {
-  name        = "unifi.fml.pulsifer.ca"
-  record_type = "A"
-  value       = cidrhost(module.folly_anchor.data.FUTURE_CIDR, 1)
-  ttl         = "5m0s"
-  enabled     = true
-}

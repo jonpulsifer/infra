@@ -36,7 +36,6 @@ projects:
         - "clients.yaml"
         - "network-catalog.json"
         - "../../../modules/cluster-topology/**/*.tf*"
-        - "../../../../clusters/folly/config/anchor-topology.json"
         - "../../../../clusters/offsite/config/cluster-settings.yaml"
         - "../../../../clusters/offsite/config/cluster-topology.json"
   - dir: clusters/folly/talos

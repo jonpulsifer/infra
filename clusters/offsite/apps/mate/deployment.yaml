@@ -163,8 +163,6 @@ spec:
               value: "true"
             - name: MATE_CONNECT_SECRET
               value: mate-onepassword
-            - name: MATE_CONNECT_TOKEN_FILE
-              value: /var/run/mate/connect/token
             - name: MATE_SANDBOX_KUBE_SA
               value: mate-sandbox-admin
             - name: MATE_SANDBOX_KUBE_READER_SA
@@ -226,9 +224,6 @@ spec:
               mountPath: /tmp
             - name: github-app
               mountPath: /var/run/mate/github-app
-              readOnly: true
-            - name: sandbox-connect
-              mountPath: /var/run/mate/connect
               readOnly: true
             - name: sandbox-ssh
               mountPath: /var/run/mate/ssh
@@ -299,13 +294,6 @@ spec:
           secret:
             secretName: mate-github-app
             optional: true
-        - name: sandbox-connect
-          secret:
-            secretName: mate-onepassword
-            optional: true
-            items:
-              - key: OP_CONNECT_TOKEN
-                path: token
         - name: sandbox-ssh
           secret:
             secretName: mate-sandbox-ssh-rsa

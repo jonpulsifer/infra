@@ -29,12 +29,10 @@ import {
   type GitAuthor,
   type TokenSource,
   type TurnIdentityContext,
-  type TurnLeaseOptions,
 } from './lease.ts';
 import { type Log, plain } from './log.ts';
 import { type Grants, type Profile, turnTimeoutMs } from './profiles.ts';
 import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
-import { type follyWifi, WifiError } from './unifi-report.ts';
 
 export const STAMP_TIMEOUT_MS = 15_000;
 const FILE_MODE = 0o600;
@@ -173,10 +171,7 @@ export function kubeAccount(
   return null;
 }
 
-type PrivateLease = Pick<TurnLeaseOptions, 'privateOwner' | 'signal'>;
-
 export interface CredentialDeps {
-  readonly wifi?: ReturnType<typeof follyWifi>;
   readonly kube: Kube;
   readonly tokenKube?: Kube;
   readonly namespace: string;
@@ -219,11 +214,7 @@ export class Credentials {
     );
   }
 
-  turn(
-    profile: Profile,
-    turnContext?: TurnIdentityContext,
-    lease?: PrivateLease,
-  ): TurnCredentials {
+  turn(profile: Profile, turnContext?: TurnIdentityContext): TurnCredentials {
     return new TurnCredentials(
       this,
       profile.grants,
@@ -231,7 +222,6 @@ export class Credentials {
       profile.workspace,
       profile,
       turnContext,
-      lease,
     );
   }
 
@@ -318,8 +308,6 @@ export class TurnCredentials {
     client: ExecutorClient;
     current: () => boolean;
   };
-  private wifiBusy = false;
-  private wifiSnapshot?: { item: string; result: CredResponse };
   private sealed = false;
   private probeStarted = false;
   private cancelProbe?: () => void;
@@ -331,7 +319,6 @@ export class TurnCredentials {
     private readonly workspace?: AgentWorkspace,
     private readonly profile?: Profile,
     private readonly turnContext?: TurnIdentityContext,
-    private readonly lease?: PrivateLease,
   ) {}
 
   get isSealed(): boolean {
@@ -560,7 +547,6 @@ export class TurnCredentials {
     if (!current()) {
       return { ok: false, error: 'credential lease has ended' };
     }
-    if (req.kind === 'unifi') return this.wifiReport(req, current);
     if (req.kind === 'git' || req.kind === 'github') {
       return this.brokerGithubToken(current, req.repo);
     }
@@ -571,64 +557,6 @@ export class TurnCredentials {
       ok: false,
       error: `unsupported credential kind: ${String(req.kind)}`,
     };
-  }
-
-  private async wifiReport(
-    req: CredRequest,
-    current: () => boolean,
-  ): Promise<CredResponse> {
-    const { config, wifi } = this.creds.deps;
-    const { profile, lease } = this;
-    const denied = {
-      ok: false,
-      error: 'UniFi report unavailable for this turn',
-    };
-    if (
-      !wifi ||
-      !config.vault ||
-      !this.grants.vault ||
-      !profile?.personalChat ||
-      !profile.installationAuthority ||
-      profile.mode !== 'interactive' ||
-      profile.sandbox.network !== 'mate-sandbox' ||
-      profile.team ||
-      this.workspace ||
-      !lease?.privateOwner ||
-      this.wifiBusy ||
-      this.sealed ||
-      typeof req.item !== 'string' ||
-      !/^[a-z2-7]{26}$/.test(req.item)
-    )
-      return denied;
-    const allowed = async () =>
-      !!(await lease.privateOwner?.()) &&
-      current() &&
-      !this.sealed &&
-      !lease.signal.aborted;
-    this.wifiBusy = true;
-    try {
-      if (!(await allowed())) return denied;
-      if (this.wifiSnapshot)
-        return this.wifiSnapshot.item === req.item
-          ? this.wifiSnapshot.result
-          : denied;
-      const result = await wifi(req.item, allowed, lease.signal)
-        .then((report) => ({ ok: true, report }))
-        .catch((error: unknown) =>
-          error instanceof WifiError
-            ? { ok: false, error: error.message }
-            : denied,
-        );
-      this.wifiSnapshot = {
-        item: req.item,
-        result: (await allowed()) ? result : denied,
-      };
-      return this.wifiSnapshot.result;
-    } catch {
-      return denied;
-    } finally {
-      this.wifiBusy = false;
-    }
   }
 
   async withCheckoutCredentials(

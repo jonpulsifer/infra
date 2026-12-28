@@ -2,7 +2,7 @@
 set +x
 set -eu
 cd "$(dirname "$0")"
-unset OP_CONNECT_HOST OP_CONNECT_TOKEN MATE_HANDS_SOCKET UNIFI_HOST UNIFI_SITE UNIFI_SSH_HOST OP_UNIFI_ITEM
+unset OP_CONNECT_HOST OP_CONNECT_TOKEN UNIFI_HOST
 export OP_VAULT="Test Vault" OP_SERVICE_ACCOUNT_TOKEN=canary
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -17,6 +17,8 @@ timeout() {
   return 1
 }
 curl() {
+  [[ " $* " == *" ${UNIFI_HOST:-https://fml.pulsifer.ca}/"* ]] || return 1
+  [[ ! " $* " =~ [[:space:]]-([a-zA-Z]*k|-insecure) ]] || return 1
   [[ $* != *canary* && $(cat) == *canary* ]] || return 1
   if [[ $* == *api/auth/login* ]]; then
     touch "$TMPDIR/.unifi-cookies-$(id -u)"
@@ -42,7 +44,7 @@ request
 [[ $(cat "$work/calls") == $'item\nitem' ]]
 rm "$work"/.unifi-cookies-*
 unset OP_SERVICE_ACCOUNT_TOKEN
-request
+UNIFI_HOST=https://nest.pulsifer.ca request
 [[ $(cat "$work/calls") == $'item\nitem\nitem\nitem' ]]
 rm "$work"/.unifi-cookies-*
 if result=$(OP_SERVICE_ACCOUNT_TOKEN=canary DENY=1 request 2>&1); then exit 1; fi
@@ -54,26 +56,3 @@ report=$(cat "$work/site/data.js")
 report=${report#window.NETDATA = }
 jq -e '.wifi[0].retry == 25 and .wifi[0].sig == null and .wifi[0].sat == null and
   .dishEvents[0].dur == 5 and .dishEvents[0].t == "12:00" and .health == {}' <<<"${report%;}" >/dev/null
-
-export MATE_HANDS_SOCKET="$work/broker"
-if message=$(bash net-health.sh help 2>&1); then exit 1; fi
-[[ $message == *'mise run unifi -- summary'* ]]
-mate-hands() {
-  [[ $* == 'cred unifi' && $OP_UNIFI_ITEM == aaaaaaaaaaaaaaaaaaaaaaaaaa ]] || return 1
-  echo broker >>"$TMPDIR/calls"
-  [[ -z ${DENY:-} ]] || return 1
-  echo '{"controller":{"model":"UDMPRO"},"devices":[{"state":1}]}'
-}
-export -f mate-hands
-: >"$work/calls"
-if bash unifi.sh summary >/dev/null 2>&1; then exit 1; fi
-export OP_UNIFI_ITEM=aaaaaaaaaaaaaaaaaaaaaaaaaa
-for verb in raw ssh bgp integ; do
-  if bash unifi.sh "$verb" /test >/dev/null 2>&1; then exit 1; fi
-done
-if UNIFI_HOST=https://other.invalid bash unifi.sh summary >/dev/null 2>&1; then exit 1; fi
-if UNIFI_SITE=other bash unifi.sh summary >/dev/null 2>&1; then exit 1; fi
-if DENY=1 bash unifi.sh summary >/dev/null 2>&1; then exit 1; fi
-bash unifi.sh summary | jq -e '.controller.model == "UDMPRO"' >/dev/null
-bash unifi.sh devices | jq -e '.[0].state == 1' >/dev/null
-[[ $(cat "$work/calls") == $'broker\nbroker\nbroker' ]]

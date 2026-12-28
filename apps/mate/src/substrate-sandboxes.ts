@@ -74,7 +74,6 @@ import {
   type SubstrateTunnelOptions,
 } from './substrate-tunnel.ts';
 import type { ThreadStore } from './thread-store.ts';
-import { follyWifi } from './unifi-report.ts';
 
 const CHECKOUT_DEPTH = 50;
 const CHECKOUT_TIMEOUT_MS = 120_000;
@@ -195,6 +194,7 @@ export function buildEgressRules(
     for (const raw of [
       config.kthx.origin,
       config.kthx.apiUrl,
+      config.vault?.connectHost,
       config.switchboard?.url,
     ]) {
       const ep = urlEndpoint(raw);
@@ -405,13 +405,7 @@ export class SubstrateExecutor implements PoolExecutor {
       metrics: deps.metrics,
       evict: (key, wanted) => this.evict(key, wanted),
     });
-    const { vault } = deps.config;
-    const tokenFile = vault?.connectTokenFile;
     this.credentials = new Credentials({
-      wifi:
-        vault && tokenFile
-          ? follyWifi(vault, () => Bun.file(tokenFile).text())
-          : undefined,
       kube: deps.kube,
       namespace: deps.config.namespace ?? deps.kube.namespace,
       blank: async () => {},

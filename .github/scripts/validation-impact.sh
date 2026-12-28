@@ -55,7 +55,6 @@ emit_targets() {
         done < <(terraform_roots)
         ;;
       clusters/folly/config/anchor-topology.json)
-        printf 'terraform:terraform/network/unifi/offsite\n'
         printf 'terraform:terraform/network/unifi/folly\n'
         printf 'terraform:terraform/netbox/folly\n'
         ;;

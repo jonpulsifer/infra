@@ -150,7 +150,7 @@ The model key, GitHub App key and database credentials stay in Crew's pod. The [
 | Kubernetes | Both clusters accept the Old School token with audience `api`. A copy can outlive the turn until expiry. |
 | SSH | `rowbutt` has passwordless sudo. Anchor hosts use `MATE_SANDBOX_LAB_JUMP`, normally capsule. |
 | Talos | `/home/agent/.talos/config` must carry only `os:reader`. See [Issue a talosconfig](../../runbooks/issue-a-talosconfig.md). |
-| 1Password Connect | Restrict the token to Agent Sandbox. On Substrate, only Crew mounts the token for the [Folly Wi-Fi report](../../runbooks/inspect-the-unifi-network.md#check-folly-from-crew). The worker receives the report over the turn's credential socket. |
+| 1Password Connect | Restrict the token to Agent Sandbox. Commands can read anything the vault permits. |
 
 Limit `serviceaccounts/token` in `clusters/offsite/apps/mate/rbac.yaml` to the two sandbox accounts. Keep admin and reader accounts distinct. The reader receives no SSH, Talos, GitHub or vault credentials.
 

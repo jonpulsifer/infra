@@ -3,23 +3,11 @@ title: Inspect the UniFi network
 description: Read the live state of a UniFi console with the read-only unifi.sh helper, and compare it with terraform/network/unifi/.
 ---
 
-The [Crew](../apps/mate.md) Wi-Fi report checks Folly through the UniFi Network API. The local helper also reads Old School. Change the network through [OpenTofu](apply-an-opentofu-change.md).
+Use this runbook to read the live networks, devices, clients and BGP of a site before you change `terraform/network/unifi/`. `.agents/skills/unifi-network/unifi.sh` reads a UniFi console, the web app on each site's gateway, through its Network API. The gateway is a UDM Pro at Folly and a UCG Max at Old School. The helper reads the Folly console by default, and environment variables select the Old School console.
 
-## Check Folly from Crew
+The API commands only read. `ssh` runs any command as `root` on the gateway. Change the network through OpenTofu, as [Apply an OpenTofu change](apply-an-opentofu-change.md) describes.
 
-1. In Agent Sandbox, give the read-only Folly Login item the website `https://unifi.fml.pulsifer.ca/`. Copy its item ID, not a share link. The Connect identity must have access to this vault alone.
-2. In the owner's private Personal chat with the vault grant, use the ID in place of `<id>`.
-
-   ```bash
-   OP_UNIFI_ITEM='<id>' mise run unifi -- summary
-   ```
-
-   Result: JSON with controller, health, WLANs, devices, radio statistics and a client count. `devices` selects access points and uplinks. The report excludes client identifiers. Each turn uses one snapshot and one item ID.
-3. For a vault error, check `mate-onepassword` sync and the item ID and website. For an HTTPS error, check Old School's `folly_console` DNS record, Site Magic and the console certificate. Keep TLS verification on.
-
-Crew reads the mounted Connect token on demand. It checks `/v1/vaults` before the item lookup, queries only Folly and requests logout. The worker receives no session or vault credential. Use a fresh worker after a helper upgrade.
-
-## Before local use
+## Before you start
 
 - Run `mise install 1password-cli jq`. It installs `op`, the 1Password CLI, and `jq`.
 - The owner can use a signed-in `op` CLI. Automation uses the [task credentials](../platform/secrets.md#task-credentials) for the target vault.
@@ -28,15 +16,11 @@ Crew reads the mounted Connect token on demand. It checks `/v1/vaults` before th
 
 `<udm>` is the first host address in `FUTURE_CIDR` in `clusters/folly/config/anchor-topology.json`.
 
-## Read the Folly console
+## Read the folly console
 
-1. Use the default vault or set `OP_VAULT` to its name or ID.
+1. Use the default vault or set `OP_VAULT` to its name or ID. The helper checks metadata only after an automation lookup fails. An item-only grant needs no metadata access.
 
-2. If `unifi.fml.pulsifer.ca` does not resolve, set the console address.
-
-   ```bash
-   export UNIFI_HOST=https://<udm> UNIFI_SSH_HOST=<udm>
-   ```
+2. Check that `https://fml.pulsifer.ca` is reachable. The helper verifies the gateway certificate. If DNS or TLS fails, check the [Folly gateway record](../../clusters/folly/networking/external-dns/endpoints/gateway.yaml) before signing in.
 
 3. Read the summary.
 
@@ -103,11 +87,11 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
    rm -f "${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)" "${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
    ```
 
-2. Set the 1Password item and the address of the Old School console. `<item>` is the `uuid` of `ephemeral.onepassword_item.unifi` in `terraform/network/unifi/offsite/versions.tf`.
+2. Use the [Old School gateway](../../clusters/offsite/networking/external-dns/endpoints/gateway.yaml) and its matching read-only Login item. Replace `<item>` with the item ID.
 
    ```bash
-   export OP_UNIFI_ITEM=<item>
-   export UNIFI_HOST=$(op item get "$OP_UNIFI_ITEM" --vault homelab --format json | jq -r '.urls[0].href')
+   export OP_UNIFI_ITEM='<item>'
+   export UNIFI_HOST=https://nest.pulsifer.ca
    ```
 
 3. Read the summary.
@@ -130,7 +114,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| `summary` prints `## controller` and stops. | The console name does not resolve. | Do step 2 of [Read the folly console](#read-the-folly-console). |
+| `summary` prints `## controller` and stops. | The console name does not resolve or its certificate fails verification. | Check the gateway name and certificate for the selected site. |
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
 | The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Read the diagnostic and ask the owner to check the vault, item and field. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |

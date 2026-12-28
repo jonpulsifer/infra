@@ -85,7 +85,6 @@ export interface TurnIdentityContext {
 }
 
 export interface TurnLeaseOptions {
-  readonly privateOwner?: () => Promise<boolean>;
   onEvent(event: LeaseEvent): void;
   signal: AbortSignal;
   turnContext?: TurnIdentityContext;

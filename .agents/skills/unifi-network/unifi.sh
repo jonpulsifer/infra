@@ -3,34 +3,11 @@ set +x
 umask 077
 set -euo pipefail
 
-if [[ -n ${MATE_HANDS_SOCKET:-} ]]; then
-  case ${1:-help} in
-    help | -h | --help)
-      echo 'Folly: set OP_UNIFI_ITEM to the Agent Sandbox login item ID. Commands: summary, devices, health, wlans, sysinfo.'
-      exit 0
-      ;;
-    summary | devices | health | wlans | sysinfo) ;;
-    *)
-      echo 'Only the Folly Wi-Fi report is available here.' >&2; exit 1
-      ;;
-  esac
-  if [[ $# != 1 || -n ${UNIFI_HOST:-}${UNIFI_SSH_HOST:-} || ${UNIFI_SITE:-default} != default ]]; then
-    echo 'The Wi-Fi report supports only the default Folly site.' >&2
-    exit 1
-  fi
-  if [[ ! ${OP_UNIFI_ITEM:-} =~ ^[a-z2-7]{26}$ ]]; then
-    echo 'Set OP_UNIFI_ITEM to the Agent Sandbox login item ID.' >&2
-    exit 1
-  fi
-  mate-hands cred unifi | jq -e --arg view "$1" 'if $view == "summary" then . elif $view == "sysinfo" then .controller else .[$view] end'
-  exit 0
-fi
-
-HOST="${UNIFI_HOST:-https://unifi.fml.pulsifer.ca}"
+HOST="${UNIFI_HOST:-https://fml.pulsifer.ca}"
 OP_VAULT="${OP_VAULT:-ib23znjeikv74p37f6mbfk7uya}"
 OP_UNIFI_ITEM="${OP_UNIFI_ITEM:-lb532zq5efzs3y3xlfbdk2kace}"
 OP_SSH_ITEM="${OP_SSH_ITEM:-kdtm4q6suztovorkisukvctfme}"
-SSH_HOST="${UNIFI_SSH_HOST:-unifi.fml.pulsifer.ca}"
+SSH_HOST="${UNIFI_SSH_HOST:-fml.pulsifer.ca}"
 SITE="${UNIFI_SITE:-default}"
 JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)"
 CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
@@ -62,7 +39,7 @@ login() {
   pass=$(op item get "$OP_UNIFI_ITEM" --vault "$OP_VAULT" --fields password --reveal 2>/dev/null) \
     || lookup_failed "UniFi password"
   local csrf
-  csrf=$(printf '%s\0%s' "$user" "$pass" | jq -Rs 'split("\u0000") | {username:.[0],password:.[1]}' | curl -q -sk -c "$JAR" -D - -o /dev/null -X POST "$HOST/api/auth/login" \
+  csrf=$(printf '%s\0%s' "$user" "$pass" | jq -Rs 'split("\u0000") | {username:.[0],password:.[1]}' | curl -q -fsS -c "$JAR" -D - -o /dev/null -X POST "$HOST/api/auth/login" \
     -H 'Content-Type: application/json' \
     -d @- \
     | awk 'tolower($1)=="x-csrf-token:"{print $2}' | tr -d '\r')
@@ -73,7 +50,7 @@ login() {
 
 get() {
   login
-  printf 'x-csrf-token: %s\n' "$(cat "$CSRF_FILE")" | curl -q -sk -b "$JAR" -H @- -H 'Accept: application/json' \
+  printf 'x-csrf-token: %s\n' "$(cat "$CSRF_FILE")" | curl -q -fsS -b "$JAR" -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/api$1"
 }
 sget() { get "/s/$SITE$1"; }
@@ -99,7 +76,7 @@ cmd_bgp() { udm_ssh "vtysh -c 'show ip bgp summary'"; }
 cmd_raw() { get "${1:?usage: raw <api-path, e.g. /s/default/stat/health>}" | jq .; }
 cmd_integ() {
   [[ -n "${UNIFI_API_KEY:-}" ]] || die "UNIFI_API_KEY not set (required for Integration API)"
-  printf 'X-API-KEY: %s\n' "$UNIFI_API_KEY" | curl -q -sk -H @- -H 'Accept: application/json' \
+  printf 'X-API-KEY: %s\n' "$UNIFI_API_KEY" | curl -q -fsS -H @- -H 'Accept: application/json' \
     "$HOST/proxy/network/integration/v1${1:-/sites}" | jq .
 }
 

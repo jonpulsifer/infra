@@ -471,11 +471,7 @@ export class TurnLeaseImpl implements TurnLease, LeaseAccess {
     private readonly deps: LeaseDeps,
   ) {
     this.busy = deps.slots.use(thread.key);
-    this.creds = deps.credentials.turn(
-      thread.profile,
-      options.turnContext,
-      options,
-    );
+    this.creds = deps.credentials.turn(thread.profile, options.turnContext);
   }
 
   client(

@@ -61,20 +61,6 @@ spec:
   egress:
     - toEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: external-secrets
-            app: onepassword-connect
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - toFQDNs:
-        - matchName: unifi.fml.pulsifer.ca
-      toPorts:
-        - ports:
-            - port: "443"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             io.kubernetes.pod.namespace: agentgateway
             app.kubernetes.io/name: agentgateway
       toPorts:

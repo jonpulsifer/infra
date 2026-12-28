@@ -271,31 +271,6 @@ function assertNoTies(rules: readonly EgressRuleSpec[]) {
 }
 
 describe('SubstrateExecutor', () => {
-  test('Connect stays out of actor templates and egress even with a vault grant', () => {
-    const config = {
-      ...SANDBOX_CONFIG,
-      vault: {
-        connectHost: 'http://connect.invalid:8080',
-        connectSecret: 'test-connect-secret',
-        connectTokenFile: '/run/mounted-file',
-      },
-    };
-    const base = makeProfile('mate-sandbox');
-    const profile = { ...base, grants: { ...base.grants, vault: true } };
-    expect(buildEgressRules(config, profile)).toEqual(
-      buildEgressRules(SANDBOX_CONFIG, profile),
-    );
-    const input = {
-      substrate: SUBSTRATE,
-      image: 'worker:test',
-      profile,
-      shape: DEFAULT_SHAPE,
-    };
-    expect(buildActorTemplate({ ...input, config })).toEqual(
-      buildActorTemplate({ ...input, config: SANDBOX_CONFIG }),
-    );
-  });
-
   test('builds disjoint egress policies for reader and full profiles', () => {
     const readerRules = buildEgressRules(
       SANDBOX_CONFIG,

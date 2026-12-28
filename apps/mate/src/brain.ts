@@ -823,7 +823,7 @@ export class PiBrain implements Brain {
         return errorResult('Chat permissions changed. Retry this turn.');
       turn.lease = tb.executor.beginTurn(
         {
-          ...this.leaseOptions(tb, turn),
+          ...this.leaseOptions(turn),
           turnContext:
             turn.turnContext ??
             this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
@@ -874,7 +874,7 @@ export class PiBrain implements Brain {
       if (turn.abandoned) throw new ClosedUnderTurn();
       turn.lease = tb.executor.beginTurn(
         {
-          ...this.leaseOptions(tb, turn),
+          ...this.leaseOptions(turn),
           turnContext:
             turn.turnContext ??
             this.defaultTurnContext(tb.profile.profile, tb.row, context.asker),
@@ -1271,18 +1271,8 @@ Continue only the interrupted request from the saved conversation. Check the act
     return turn;
   }
 
-  private leaseOptions(tb: ThreadBrain, turn: Turn) {
+  private leaseOptions(turn: Turn) {
     return {
-      ...(turn.crewOwner && tb.ref.channel === 'web'
-        ? {
-            privateOwner: async () =>
-              (await this.privateAudience(tb.row, turn.asker)) &&
-              tb.turn === turn &&
-              !turn.abandoned &&
-              !turn.stopped &&
-              !turn.cancelRequested,
-          }
-        : {}),
       onEvent: (event: Parameters<TurnTranslator['lease']>[0]) =>
         turn.translator.lease(event),
       signal: turn.leaseStop.signal,
