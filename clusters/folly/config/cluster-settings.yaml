@@ -5,6 +5,7 @@ metadata:
   name: cluster-settings
   namespace: flux-system
 data:
+  UNIFI_SYSLOG_VIP: 10.3.0.110
   OAUTH2_PROXY_ITEM: iy4vkwkvbfhvm4kd2g6slnxlca
 
   CATHY_IP: 10.1.0.151

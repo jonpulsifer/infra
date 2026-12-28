@@ -1,0 +1,36 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: unifi-syslog
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: unifi-syslog
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: ${ROUTER_IP}/32
+      ports:
+        - protocol: UDP
+          port: 5514
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: victoria-logs
+              app: server
+      ports:
+        - protocol: TCP
+          port: 9428

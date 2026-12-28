@@ -7,6 +7,7 @@ resources:
   - metrics-server.yaml
   - helm-repository-vector.yaml
   - vector.yaml
+  - unifi-syslog
   - helm-repository-open-telemetry.yaml
   - opentelemetry-collector.yaml
   - opentelemetry-collector-servicemonitor.yaml

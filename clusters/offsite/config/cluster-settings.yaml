@@ -5,6 +5,7 @@ metadata:
   name: cluster-settings
   namespace: flux-system
 data:
+  UNIFI_SYSLOG_VIP: 10.89.0.110
   OAUTH2_PROXY_ITEM: 46xuydwpk5vbw2gld2pzn5o4pq
 
   GARAGE_S3_ENDPOINT: http://oldschool.lolwtf.ca:3900

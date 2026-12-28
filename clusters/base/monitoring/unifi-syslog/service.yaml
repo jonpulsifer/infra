@@ -1,0 +1,20 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: unifi-syslog
+  annotations:
+    io.cilium/lb-ipam-ips: ${UNIFI_SYSLOG_VIP}
+spec:
+  type: LoadBalancer
+  allocateLoadBalancerNodePorts: false
+  externalTrafficPolicy: Local
+  loadBalancerSourceRanges:
+    - ${ROUTER_IP}/32
+  selector:
+    app.kubernetes.io/name: unifi-syslog
+  ports:
+    - name: syslog
+      port: 514
+      targetPort: syslog
+      protocol: UDP
