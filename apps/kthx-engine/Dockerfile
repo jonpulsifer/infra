@@ -29,7 +29,7 @@ COPY --from=pruner /app/out/json/ .
 COPY --from=pruner /app/out/bun.lock ./bun.lock
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --production
 
-FROM ghcr.io/jonpulsifer/kthx-engine-verifier:latest@sha256:92e9b26709baaefa2aa140f3e531bb655a5d27b6ea13f57e2857de236877ca70 AS supply-chain-tools
+FROM ghcr.io/jonpulsifer/kthx-engine-verifier:latest@sha256:fd79d7e15844704b262a5a2d7816875df466c91af18f0fbe8dd3d8e399e6f6ab AS supply-chain-tools
 
 FROM cgr.dev/chainguard/node:latest@sha256:707831aeb4f176a0acc04436a846375386fed235be646d51828ba1cce53afa52 AS runner
 ENV NODE_ENV=production \
