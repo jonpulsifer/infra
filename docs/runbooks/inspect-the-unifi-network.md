@@ -20,11 +20,7 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 
 1. Use the default vault or set `OP_VAULT` to its name or ID. The helper checks metadata only after an automation lookup fails. An item-only grant needs no metadata access.
 
-2. If `unifi.fml.pulsifer.ca` does not resolve, set the console address.
-
-   ```bash
-   export UNIFI_HOST=https://<udm> UNIFI_SSH_HOST=<udm>
-   ```
+2. Check that `https://fml.pulsifer.ca` is reachable. The helper verifies the gateway certificate. If DNS or TLS fails, check the [Folly gateway record](../../clusters/folly/networking/external-dns/endpoints/gateway.yaml) before signing in.
 
 3. Read the summary.
 
@@ -91,11 +87,11 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
    rm -f "${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)" "${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
    ```
 
-2. Set the 1Password item and the address of the Old School console. `<item>` is the `uuid` of `ephemeral.onepassword_item.unifi` in `terraform/network/unifi/offsite/versions.tf`.
+2. Use the [Old School gateway](../../clusters/offsite/networking/external-dns/endpoints/gateway.yaml) and its matching read-only Login item. Replace `<item>` with the item ID.
 
    ```bash
-   export OP_UNIFI_ITEM=<item>
-   export UNIFI_HOST=$(op item get "$OP_UNIFI_ITEM" --vault homelab --format json | jq -r '.urls[0].href')
+   export OP_UNIFI_ITEM='<item>'
+   export UNIFI_HOST=https://nest.pulsifer.ca
    ```
 
 3. Read the summary.
@@ -118,7 +114,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| `summary` prints `## controller` and stops. | The console name does not resolve. | Do step 2 of [Read the folly console](#read-the-folly-console). |
+| `summary` prints `## controller` and stops. | The console name does not resolve or its certificate fails verification. | Check the gateway name and certificate for the selected site. |
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
 | The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Read the diagnostic and ask the owner to check the vault, item and field. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |
