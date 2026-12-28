@@ -124,7 +124,7 @@ COPY --from=toolset /out/libexec/ /usr/local/libexec/
 
 COPY images/mate-sandbox/gh /usr/local/bin/gh
 
-COPY --from=ghcr.io/jonpulsifer/kthx:latest@sha256:585a67cb7feca1927df9c86b1badd8e9dd7a88665378c7605cceacc44ad48ea7 /app/apps/kthx/dist/kthx.tgz /tmp/kthx.tgz
+COPY --from=ghcr.io/jonpulsifer/kthx:latest@sha256:f29349d786ba218db4ab6c7669198301b63e9847d7eeb80cd01d4ea264ad9c6e /app/apps/kthx/dist/kthx.tgz /tmp/kthx.tgz
 RUN set -eux; \
     mkdir -m 0755 -p /usr/local/lib/kthx; \
     tar -xzf /tmp/kthx.tgz --no-same-owner -C /usr/local/lib/kthx --strip-components=1 \
