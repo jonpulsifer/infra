@@ -8,4 +8,4 @@ metadata:
     app.kubernetes.io/name: mate
     app.kubernetes.io/part-of: mate
 data:
-  image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:95bec400a6f8b7a97d371ce48415163718dca8f9672e66f532de0226e394f2db
+  image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:281655238a6efab119642e47d6b927b3d7df095b190cf89d5a1a7eeda9ed5216
