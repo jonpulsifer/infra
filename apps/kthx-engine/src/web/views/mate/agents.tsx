@@ -652,7 +652,17 @@ function AgentEditor({
   const [error, setError] = useState('');
   const dirty =
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
-  const tools = agent?.tools ?? catalogue.customTools;
+  const offered = agent?.tools ?? catalogue.customTools;
+  const siteTools = offered.includes('site_*');
+  const previewOnly =
+    !siteTools && previewTools.every((name) => offered.includes(name));
+  const previewTool = (name: string) =>
+    previewOnly && previewTools.includes(name);
+  const tools = offered.filter((name) => !previewTool(name));
+  const selected = draft.tools ?? tools;
+  const siteHint = siteTools
+    ? `${draft.siteAccess?.maxRole ?? 'admin'} ceiling`
+    : 'No site access';
   const privatePrefixes =
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
     [];
@@ -662,7 +672,9 @@ function AgentEditor({
   const isMcp = (name: string) => prefixes.has(mcpPrefix(name));
   const hasMcp = prefixes.size > 0;
   const localTools = tools.filter((name) => !isMcp(name));
-  const localSelected = (draft.tools ?? tools).filter((name) => !isMcp(name));
+  const localSelected = selected.filter(
+    (name) => !isMcp(name) && !previewTool(name),
+  );
   const identityPreview =
     agent?.identityEmail ??
     (id
@@ -1187,7 +1199,7 @@ function AgentEditor({
                       })
                     }
                   />
-                  {tools.includes('site_*') && (
+                  {siteTools && (
                     <label className="flex items-center gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -1295,88 +1307,113 @@ function AgentEditor({
                       open
                       icon={ShieldCheck}
                       title="Permissions"
-                      hint={`Engine: ${engineRole} · Sites: ${draft.siteAccess?.maxRole ?? 'admin'} ceiling`}
+                      hint={
+                        previewOnly
+                          ? 'No live site writes'
+                          : `Engine: ${engineRole} · Sites: ${siteHint}`
+                      }
                     >
-                      <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
-                        <legend className="mb-2 text-sm font-medium">
-                          Control-plane & site permissions
-                        </legend>
-                        <SettingSelect
-                          label="Engine role"
-                          value={engineRole}
-                          options={engineRoles}
-                          disabled={busy}
-                          onChange={(role) =>
-                            change({
-                              enginePolicy: { ...draft.enginePolicy, role },
-                            })
-                          }
+                      {previewOnly ? (
+                        <SitePreviews
+                          tools={selected}
+                          sites={data?.sites ?? []}
+                          source={draft.siteAccess?.allowedSites?.[0]}
+                          busy={busy}
+                          change={change}
+                          error={loadError || data?.error}
                         />
-                        <ScopePicker
-                          label="apps"
-                          options={data?.apps ?? []}
-                          value={draft.enginePolicy?.allowedApps ?? null}
-                          disabled={busy}
-                          onChange={(allowedApps) =>
-                            change({
-                              enginePolicy: {
-                                ...draft.enginePolicy,
-                                role: engineRole,
-                                allowedApps,
+                      ) : (
+                        <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
+                          <legend className="mb-2 text-sm font-medium">
+                            Control-plane & site permissions
+                          </legend>
+                          <SettingSelect
+                            label="Engine role"
+                            value={engineRole}
+                            options={engineRoles}
+                            disabled={busy}
+                            onChange={(role) =>
+                              change({
+                                enginePolicy: { ...draft.enginePolicy, role },
+                              })
+                            }
+                          />
+                          <ScopePicker
+                            label="apps"
+                            options={data?.apps ?? []}
+                            value={draft.enginePolicy?.allowedApps ?? null}
+                            disabled={busy}
+                            onChange={(allowedApps) =>
+                              change({
+                                enginePolicy: {
+                                  ...draft.enginePolicy,
+                                  role: engineRole,
+                                  allowedApps,
+                                },
+                              })
+                            }
+                          />
+                          <SettingSelect<SiteGrantRole>
+                            label="Site role ceiling"
+                            value={
+                              siteTools
+                                ? (draft.siteAccess?.maxRole ?? 'admin')
+                                : null
+                            }
+                            disabled={busy || !siteTools}
+                            options={[
+                              {
+                                value: 'viewer',
+                                title: 'Viewer',
+                                icon: <Globe />,
                               },
-                            })
-                          }
-                        />
-                        <SettingSelect<SiteGrantRole>
-                          label="Site role ceiling"
-                          value={draft.siteAccess?.maxRole ?? 'admin'}
-                          disabled={busy}
-                          options={[
-                            {
-                              value: 'viewer',
-                              title: 'Viewer',
-                              icon: <Globe />,
-                            },
-                            {
-                              value: 'editor',
-                              title: 'Editor',
-                              icon: <Globe />,
-                            },
-                            {
-                              value: 'admin',
-                              title: 'Admin · owned or granted',
-                              icon: <ShieldCheck />,
-                            },
-                          ]}
-                          onChange={(maxRole) =>
-                            change({
-                              siteAccess: { ...draft.siteAccess, maxRole },
-                            })
-                          }
-                        />
-                        <ScopePicker
-                          label="sites"
-                          allowNone
-                          options={data?.sites ?? []}
-                          value={draft.siteAccess?.allowedSites ?? null}
-                          disabled={busy}
-                          onChange={(allowedSites) =>
-                            change({
-                              siteAccess: {
-                                ...draft.siteAccess,
-                                allowedSites,
+                              {
+                                value: 'editor',
+                                title: 'Editor',
+                                icon: <Globe />,
                               },
-                            })
-                          }
-                        />
-                        <p className="text-xs text-muted-foreground">
-                          {loadError ||
-                            data?.error ||
-                            (!data
-                              ? 'Loading choices…'
-                              : 'Site limits only narrow access. Grant access on the site itself.')}
-                        </p>
-                      </fieldset>
+                              {
+                                value: 'admin',
+                                title: 'Admin · owned or granted',
+                                icon: <ShieldCheck />,
+                              },
+                            ]}
+                            onChange={(maxRole) =>
+                              change({
+                                siteAccess: { ...draft.siteAccess, maxRole },
+                              })
+                            }
+                          />
+                          <ScopePicker
+                            label="sites"
+                            allowNone
+                            options={data?.sites ?? []}
+                            value={
+                              siteTools
+                                ? (draft.siteAccess?.allowedSites ?? null)
+                                : []
+                            }
+                            disabled={busy || !siteTools}
+                            onChange={(allowedSites) =>
+                              change({
+                                siteAccess: {
+                                  ...draft.siteAccess,
+                                  allowedSites,
+                                },
+                              })
+                            }
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            {!siteTools
+                              ? 'Site tools are not available to this agent.'
+                              : loadError ||
+                                data?.error ||
+                                (!data
+                                  ? 'Loading choices…'
+                                  : 'Site limits only narrow access. Grant access on the site itself.')}
+                          </p>
+                        </fieldset>
+                      )}
                     </Options>
                     {hasMcp && (
                       <McpGrants
@@ -1400,15 +1437,17 @@ function AgentEditor({
                         value={draft.tools === null ? null : localSelected}
                         defaults={localTools}
                         onChange={(next) => {
-                          const mcp = (draft.tools ?? tools).filter(isMcp);
+                          const other = selected.filter(
+                            (name) => isMcp(name) || previewTool(name),
+                          );
                           change({
                             tools:
-                              next === null && !hasMcp
+                              next === null && !hasMcp && !previewOnly
                                 ? null
-                                : [...(next ?? localTools), ...mcp],
+                                : [...(next ?? localTools), ...other],
                           });
                         }}
-                        resetOnly={hasMcp}
+                        resetOnly={hasMcp || previewOnly}
                       />
                       <Picker
                         name="Skills"
@@ -1609,6 +1648,97 @@ function Workspace({
         </label>
       )}
     </>
+  );
+}
+
+const previewTools = ['site_read_files', 'site_create', 'site_write_files'];
+
+function SitePreviews({
+  tools,
+  sites,
+  source,
+  busy,
+  change,
+  error,
+}: {
+  tools: string[];
+  sites: string[];
+  source: string | undefined;
+  busy: boolean;
+  change: (patch: Partial<AgentDefinition>) => void;
+  error: string | undefined;
+}) {
+  const current = tools.includes('site_read_files') ? (source ?? '') : '';
+  const mode = !tools.includes('site_create')
+    ? 'off'
+    : tools.includes('site_write_files')
+      ? 'edit'
+      : 'create';
+  const radio = tools.includes('radio_folly');
+  return (
+    <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
+      <legend className="mb-2 text-sm font-medium">Site access</legend>
+      <div className="grid gap-1.5 text-xs font-medium">
+        Read-only source
+        <OptionSelector
+          label="Read-only source"
+          fullWidth
+          searchable
+          disabled={busy || radio}
+          value={current}
+          options={[
+            { value: '', label: 'No source' },
+            ...[...new Set([...sites, current])]
+              .filter(Boolean)
+              .sort()
+              .map((value) => ({ value, label: value })),
+          ]}
+          onValueChange={(site) =>
+            change({
+              tools: [
+                ...tools.filter((name) => name !== 'site_read_files'),
+                ...(site ? ['site_read_files'] : []),
+              ],
+              siteAccess: site
+                ? { allowedSites: [site], maxRole: 'viewer' }
+                : undefined,
+            })
+          }
+        />
+      </div>
+      <div className="grid gap-1.5 text-xs font-medium">
+        Private previews
+        <OptionSelector
+          fullWidth
+          label="Private previews"
+          value={mode}
+          disabled={busy || radio}
+          options={[
+            { value: 'off', label: 'Off' },
+            { value: 'create', label: 'Create only' },
+            { value: 'edit', label: 'Create and edit' },
+          ]}
+          onValueChange={(value) =>
+            change({
+              tools: [
+                ...tools.filter(
+                  (name) =>
+                    name !== 'site_create' && name !== 'site_write_files',
+                ),
+                ...(value === 'off' ? [] : ['site_create']),
+                ...(value === 'edit' ? ['site_write_files'] : []),
+              ],
+            })
+          }
+        />
+      </div>
+      <p className="text-xs text-muted-foreground sm:col-span-2">
+        {radio
+          ? 'The dedicated radio tool cannot be combined with site previews.'
+          : 'Only in the owner’s private chat. Edits apply to the latest preview in that session, never the live site.'}{' '}
+        {error}
+      </p>
+    </fieldset>
   );
 }
 
