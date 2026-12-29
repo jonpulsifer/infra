@@ -136,10 +136,8 @@ describe('who opens the zone', () => {
   test('is a list of people, not a credential', async () => {
     const rendered = await env({
       ...VALUES,
-      identity: {
-        host: 'kthx.example-tailnet.ts.net',
-        tag: 'tag:kthx-ingress',
-        proxies: '10.101.0.0/20',
+      control: {
+        host: 'crew.example.test',
         admins: 'someone@example.test',
       },
     });
@@ -201,113 +199,33 @@ describe('the site hosts', () => {
 });
 
 describe('the private host', () => {
-  const CONTROL = { host: 'kthx.lab.test', listener: 'lab-tls' };
+  const CONTROL = { host: 'crew.lab.test' };
 
-  test('is a second route on the named TLS listener, published to DNS', async () => {
+  test('sets KTHX_CONTROL_HOST and KTHX_CONSOLE_URL without adding a second HTTPRoute', async () => {
     const objects = await render({ ...VALUES, control: CONTROL });
     const routes = objects.filter((o) => o.kind === 'HTTPRoute');
-    expect(routes).toHaveLength(2);
-    const control = routes.find(
-      (r) => r.metadata.name === 'kthx-control',
-    ) as Rendered;
-    expect(control.spec.hostnames).toEqual([CONTROL.host]);
-    expect(control.spec.parentRefs[0].sectionName).toBe(CONTROL.listener);
-    expect((control.metadata as any).annotations).toBeUndefined();
-    const zone = routes.find((r) => r.metadata.name === 'kthx') as Rendered;
+    expect(routes).toHaveLength(1);
+    const zone = routes[0] as Rendered;
+    expect(zone.metadata.name).toBe('kthx');
     expect(Object.keys((zone.metadata as any).annotations)).not.toHaveLength(0);
 
     const env = one(objects, 'Deployment').spec.template.spec.containers[0].env;
     expect(env.find((e: any) => e.name === 'KTHX_CONTROL_HOST').value).toBe(
       CONTROL.host,
     );
+    expect(env.find((e: any) => e.name === 'KTHX_CONSOLE_URL').value).toBe(
+      `https://${CONTROL.host}`,
+    );
   });
 
-  test('is absent when unset, and refuses a host with no listener', async () => {
+  test('is absent when unset', async () => {
     const objects = await render();
     expect(objects.filter((o) => o.kind === 'HTTPRoute')).toHaveLength(1);
     const env = one(objects, 'Deployment').spec.template.spec.containers[0].env;
     expect(
       env.find((e: any) => e.name === 'KTHX_CONTROL_HOST'),
     ).toBeUndefined();
-    expect(
-      render({ ...VALUES, control: { host: CONTROL.host, listener: '' } }),
-    ).rejects.toThrow('control.listener');
-  });
-});
-
-describe('the console on the private host', () => {
-  const CONSOLE = { name: 'console', namespace: 'console-ns', port: 3000 };
-  const CONTROL = {
-    host: 'kthx.lab.test',
-    listener: 'lab-tls',
-    console: CONSOLE,
-  };
-  const routes = async () =>
-    (await render({ ...VALUES, control: CONTROL })).filter(
-      (o) => o.kind === 'HTTPRoute',
-    );
-
-  test('shares the one control route, with kthx keeping /api and /cli', async () => {
-    const all = await routes();
-    expect(all).toHaveLength(2);
-    const control = all.find(
-      (r) => r.metadata.name === 'kthx-control',
-    ) as Rendered;
-    expect(control.spec.parentRefs[0].sectionName).toBe(CONTROL.listener);
-    expect(control.spec.hostnames).toEqual([CONTROL.host]);
-
-    const rules: { matches: any[]; backendRefs: any[] }[] = control.spec.rules;
-    expect(rules).toHaveLength(2);
-    const paths = rules.flatMap((rule) =>
-      rule.matches.map((m) => `${m.path.type} ${m.path.value}`),
-    );
-    expect(paths).toEqual([
-      'PathPrefix /api/mate',
-      'PathPrefix /api/kthx-sites',
-      'PathPrefix /',
-      'PathPrefix /api',
-      'PathPrefix /cli',
-    ]);
-
-    expect(rules.map((rule) => rule.backendRefs)).toEqual([
-      [CONSOLE],
-      [{ name: 'kthx', port: 8080 }],
-    ]);
-  });
-
-  test('never reaches the public route', async () => {
-    const zone = (await routes()).find(
-      (r) => r.metadata.name === 'kthx',
-    ) as Rendered;
-    expect(JSON.stringify(zone.spec)).not.toContain(CONSOLE.name);
-    expect(JSON.stringify(zone.spec)).not.toContain(CONSOLE.namespace);
-    expect(zone.spec.rules).toEqual([
-      { backendRefs: [{ name: 'kthx', port: 8080 }] },
-    ]);
-  });
-
-  test('is linked from the landing only when there is one', async () => {
-    const consoleUrl = async (values: Record<string, unknown>) =>
-      (
-        one(await render(values), 'Deployment').spec.template.spec
-          .containers[0] as { env: { name: string; value?: string }[] }
-      ).env.find((e) => e.name === 'KTHX_CONSOLE_URL')?.value;
-
-    expect(await consoleUrl({ ...VALUES, control: CONTROL })).toBe(
-      `https://${CONTROL.host}`,
-    );
-    const { console: _, ...bare } = CONTROL;
-    expect(await consoleUrl({ ...VALUES, control: bare })).toBeUndefined();
-    expect(await consoleUrl(VALUES)).toBeUndefined();
-  });
-
-  test('refuses a console with no namespace', async () => {
-    await expect(
-      render({
-        ...VALUES,
-        control: { ...CONTROL, console: { ...CONSOLE, namespace: '' } },
-      }),
-    ).rejects.toThrow('control.console.namespace');
+    expect(env.find((e: any) => e.name === 'KTHX_CONSOLE_URL')).toBeUndefined();
   });
 });
 
@@ -392,8 +310,8 @@ describe('the AI passthrough values', () => {
   });
 });
 
-describe('the tailnet identity host', () => {
-  test('renders nothing at all when no host is named', async () => {
+describe('ingress isolation and offline JWKS', () => {
+  test('never renders a Tailscale Ingress or admits the tailscale namespace', async () => {
     const objects = await render();
     expect(objects.some((o) => o.kind === 'Ingress')).toBe(false);
 
@@ -404,13 +322,36 @@ describe('the tailnet identity host', () => {
     expect(names).not.toContain('KTHX_TAILNET_PROXIES');
 
     const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    expect(from).toHaveLength(3);
+    expect(from).toHaveLength(4);
     expect(
       from.some(
         (entry: any) =>
           entry.namespaceSelector?.matchLabels[
             'kubernetes.io/metadata.name'
-          ] === 'mate',
+          ] === 'kthx-sites' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
+            'kthx-sites',
+      ),
+    ).toBe(true);
+    expect(
+      from.some(
+        (entry: any) =>
+          entry.namespaceSelector?.matchLabels[
+            'kubernetes.io/metadata.name'
+          ] === 'kthx-engine' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
+            'kthx-engine' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/component'] ===
+            'web',
+      ),
+    ).toBe(true);
+    expect(
+      from.some(
+        (entry: any) =>
+          entry.namespaceSelector?.matchLabels[
+            'kubernetes.io/metadata.name'
+          ] === 'mate' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/name'] === 'mate',
       ),
     ).toBe(true);
     expect(
@@ -421,95 +362,19 @@ describe('the tailnet identity host', () => {
           ] === 'tailscale',
       ),
     ).toBe(false);
-  });
-
-  test('serves the label the server is told to expect, not the fqdn', async () => {
-    const host = 'kthx.example-tailnet.ts.net';
-    const objects = await render({
-      ...VALUES,
-      identity: { host, tag: 'tag:kthx-ingress', proxies: '10.101.0.0/20' },
-    });
-    const ingress = one(objects, 'Ingress');
-
-    expect(ingress.spec.tls[0].hosts).toEqual(['kthx']);
-    expect(ingress.spec.ingressClassName).toBe('tailscale');
-    const annotations = ingress.metadata.annotations ?? {};
-    expect(annotations['tailscale.com/tags']).toBe('tag:kthx-ingress');
-    expect(Object.keys(annotations)).not.toContain('tailscale.com/funnel');
-
-    const backend = ingress.spec.defaultBackend.service;
-    const service = one(objects, 'Service');
-    expect(backend.name).toBe(service.metadata.name);
-    expect(backend.port.number).toBe(service.spec.ports[0].port);
-
-    const env: { name: string; value?: string }[] = one(objects, 'Deployment')
-      .spec.template.spec.containers[0].env;
-    expect(env.find((e) => e.name === 'KTHX_IDENTITY_HOST')?.value).toBe(host);
-  });
-
-  test('routes the household console while preserving site APIs and CLI downloads', async () => {
-    const objects = await render({
-      ...VALUES,
-      identity: {
-        host: 'kthx.example-tailnet.ts.net',
-        tag: 'tag:kthx-ingress',
-        proxies: '10.101.0.0/20',
-        consoleService: 'kthx-proxy',
-      },
-    });
-    const paths = one(objects, 'Ingress').spec.rules[0].http.paths;
-    const targets = Object.fromEntries(
-      paths.map((entry: any) => [entry.path, entry.backend.service.name]),
-    );
-    expect(targets).toEqual({
-      '/': 'kthx-proxy',
-      '/api/mate': 'kthx-proxy',
-      '/api/kthx-sites': 'kthx-proxy',
-      '/api': 'kthx',
-      '/cli': 'kthx',
-      '/sdk.js': 'kthx',
-      '/skill.md': 'kthx',
-    });
-  });
-
-  test('refuses to render a host with no hop to believe', async () => {
-    await expect(
-      render({
-        ...VALUES,
-        identity: {
-          host: 'kthx.example-tailnet.ts.net',
-          tag: 'tag:kthx-ingress',
-          proxies: '',
-        },
-      }),
-    ).rejects.toThrow('identity.proxies');
-  });
-
-  test('admits the proxy created for this ingress and no other', async () => {
-    const objects = await render({
-      ...VALUES,
-      identity: {
-        host: 'kthx.example-tailnet.ts.net',
-        tag: 'tag:kthx-ingress',
-        proxies: '10.101.0.0/20',
-      },
-    });
-    const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    const proxy = from.find(
-      (entry: any) =>
-        entry.namespaceSelector?.matchLabels['kubernetes.io/metadata.name'] ===
-        'tailscale',
-    );
-
     expect(
-      proxy.namespaceSelector.matchLabels['kubernetes.io/metadata.name'],
-    ).toBe('tailscale');
-    expect(proxy.podSelector.matchLabels['tailscale.com/parent-resource']).toBe(
-      one(objects, 'Ingress').metadata.name,
-    );
-    expect(
-      proxy.podSelector.matchLabels['tailscale.com/parent-resource-type'],
-    ).toBe('ingress');
+      from.some(
+        (entry: any) =>
+          entry.podSelector?.matchLabels?.['app.kubernetes.io/name'] ===
+          'kthx-proxy',
+      ),
+    ).toBe(false);
+  });
+
+  test('admits gateway ingress entity via CiliumNetworkPolicy', async () => {
+    const objects = await render();
+    const policy = one(objects, 'CiliumNetworkPolicy');
+    expect(policy.spec.ingress[0].fromEntities).toContain('ingress');
   });
 });
 
@@ -519,7 +384,7 @@ describe('the engine surface', () => {
     audience: 'kthx',
     subject: 'system:serviceaccount:spindrift:spindrift',
   };
-  const CONTROL = { host: 'kthx.lab.test', listener: 'lab-tls' };
+  const CONTROL = { host: 'kthx.lab.test' };
   const env = async (values: Record<string, unknown>) =>
     (
       one(await render(values), 'Deployment').spec.template.spec
@@ -542,6 +407,31 @@ describe('the engine surface', () => {
     expect(value('KTHX_ENGINE_SUBJECT')).toBe(ENGINE.subject);
   });
 
+  test('mounts the offline JWKS ConfigMap and sets KTHX_ENGINE_JWKS_FILE', async () => {
+    const objects = await render({
+      ...VALUES,
+      control: CONTROL,
+      engine: { ...ENGINE, jwksConfigMap: 'kthx-oidc-jwks' },
+    });
+    const pod = one(objects, 'Deployment').spec.template.spec;
+    expect(pod.containers[0].env).toContainEqual({
+      name: 'KTHX_ENGINE_JWKS_FILE',
+      value: '/var/run/secrets/engine-jwks/jwks.json',
+    });
+    expect(pod.containers[0].volumeMounts).toContainEqual({
+      name: 'engine-jwks',
+      mountPath: '/var/run/secrets/engine-jwks',
+      readOnly: true,
+    });
+    expect(pod.volumes).toContainEqual({
+      name: 'engine-jwks',
+      configMap: {
+        name: 'kthx-oidc-jwks',
+        items: [{ key: 'jwks.json', path: 'jwks.json' }],
+      },
+    });
+  });
+
   test('refuses to render an issuer the server would refuse to boot with', async () => {
     await expect(render({ ...VALUES, engine: ENGINE })).rejects.toThrow(
       'control.host',
@@ -555,27 +445,6 @@ describe('the engine surface', () => {
         }),
       ).rejects.toThrow(`engine.${key}`);
     }
-  });
-
-  test('admits kthx-proxy from control.console.namespace when set', async () => {
-    const objects = await render({
-      ...VALUES,
-      control: {
-        ...CONTROL,
-        console: { name: 'kthx-engine', namespace: 'kthx-engine', port: 3000 },
-      },
-    });
-    const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    expect(
-      from.some(
-        (entry: any) =>
-          entry.namespaceSelector?.matchLabels[
-            'kubernetes.io/metadata.name'
-          ] === 'kthx-engine' &&
-          entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
-            'kthx-proxy',
-      ),
-    ).toBe(true);
   });
 });
 

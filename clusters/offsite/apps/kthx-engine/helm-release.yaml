@@ -37,34 +37,32 @@ spec:
                             app.kubernetes.io/component: web
   values:
     image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:8c0e4136d11e374916b80a445009d00efa3d45ad33f86489e4f124f2b1fe859c
-    hostname: kthx.${SECRET_DOMAIN}
+    hostname: crew.kthx.dev
     env:
       - name: KTHX_ENGINE_PUBLIC_HOSTNAME
-        value: kthx-engine.${KTHX_ENGINE_DOMAIN}
+        value: mcp.kthx.dev
       - name: KTHX_HOOKS_HOSTNAME
         value: hooks.kthx.dev
       - name: KTHX_BUILDS_HOSTNAME
         value: builds.kthx.dev
       - name: KTHX_ENGINE_RESERVED_HOSTNAMES
-        value: kthx.${SECRET_DOMAIN},kthx.dev,hooks.kthx.dev,builds.kthx.dev,crew.kthx.dev
+        value: kthx.dev,www.kthx.dev,docs.kthx.dev,hooks.kthx.dev,builds.kthx.dev,mcp.kthx.dev,crew.kthx.dev,oauth2-offsite.kthx.dev,oauth2-folly.kthx.dev
       - name: KTHX_ENGINE_KTHX_URL
-        value: https://kthx.${SECRET_DOMAIN}
+        value: https://crew.kthx.dev
       - name: KTHX_ENGINE_KTHX_ZONE
         value: kthx.dev
       - name: KTHX_ENGINE_OWNER_LOGIN
         value: ${KTHX_OWNER_LOGIN}
-      - name: KTHX_ENGINE_TAILNET_HOSTNAME
-        value: kthx.pirate-musical.ts.net
-      - name: KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES
-        value: kthx-folly.${TAILNET_DOMAIN},crew.kthx.dev
+      - name: KTHX_ENGINE_MATE_UPSTREAM
+        value: http://mate.mate.svc.cluster.local:8081
+      - name: KTHX_ENGINE_KTHX_UPSTREAM
+        value: http://kthx.kthx.svc.cluster.local:8080
+      - name: KTHX_ENGINE_RADIO_FEED_PATH
+        value: /api/mate/radio-folly/
       - name: KTHX_ENGINE_PROXY_ISSUER
         value: https://oidc.lolwtf.ca/offsite
-      - name: KTHX_ENGINE_PROXY_EXTRA_ISSUERS
-        value: https://oidc.lolwtf.ca/folly
       - name: KTHX_ENGINE_PROXY_AUDIENCE
         value: kthx-engine
-      - name: KTHX_ENGINE_PROXY_SUBJECT
-        value: system:serviceaccount:kthx:kthx-proxy
       - name: KTHX_ENGINE_AGENT_SUBJECTS
         value: system:serviceaccount:agentgateway:agentgateway
     envFromSecret: kthx-engine-env
@@ -74,8 +72,15 @@ spec:
         gcpImpersonationUrl: https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/kthx-engine-controller@bluenose.iam.gserviceaccount.com:generateAccessToken
         caConfigMap: kthx-engine-ca-bundle
         kthxAudience: kthx
+        mateAudience: mate
+        jwksConfigMap: oidc-jwks
     ingress:
-      enabled: false
+      enabled: true
+      gatewayRef:
+        name: kthx-apps
+        namespace: kthx-apps
+        sectionName: kthx-apps-tls-kthx-dev
+      dnsControllerHoldout: lolwtf.ca/kthx-dnsendpoint
     database:
       enabled: true
       instances: 2

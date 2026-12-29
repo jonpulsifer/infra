@@ -21,33 +21,21 @@ spec:
     image: ghcr.io/jonpulsifer/kthx:latest@sha256:f29349d786ba218db4ab6c7669198301b63e9847d7eeb80cd01d4ea264ad9c6e
     zone: kthx.dev
     control:
-      host: kthx.${SECRET_DOMAIN}
-      listener: kthx-apps-tls-secret-domain
-      console:
-        name: kthx-proxy
-        namespace: kthx
-        port: 8080
+      host: crew.kthx.dev
+      admins: ${KTHX_OWNER_LOGIN}
     bucket: bluenose-kthx
     sitesBucket: bluenose-kthx-sites
     idAudiences: https://kthx.dev,32555940559.apps.googleusercontent.com
     envFromSecret: kthx-env
     trustedProxies: ${K8S_NODE_CIDR},${CILIUM_POD_CIDR}
-    identity:
-      consoleService: kthx-proxy
-      host: kthx.pirate-musical.ts.net
-      tag: tag:kthx-ingress
-      proxies: ${CILIUM_POD_CIDR}
-      admins: ${KTHX_OWNER_LOGIN}
     internalSubjects:
       - system:serviceaccount:kthx-engine:kthx-engine
       - system:serviceaccount:mate:mate
-      - system:serviceaccount:kthx:kthx-proxy
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
-      extraIssuers:
-        - https://oidc.lolwtf.ca/folly
       audience: kthx
       subject: system:serviceaccount:kthx-engine:kthx-engine
+      jwksConfigMap: oidc-jwks
     database:
       instances: 2
     backup:

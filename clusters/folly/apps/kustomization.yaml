@@ -12,9 +12,7 @@ resources:
   - jellyfin.yaml
   - k6
   - kata-demo
-  - kthx-proxy
   - kthx-standby
-  - mate
   - mate-sandbox
   - netbench
   - pbx

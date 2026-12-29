@@ -4,7 +4,7 @@ kind: Connector
 metadata:
   name: folly-k8s-lan-router
 spec:
-  replicas: 1
+  replicas: 2
   hostnamePrefix: folly-k8s-lan-router
   subnetRouter:
     advertiseRoutes:

@@ -89,22 +89,24 @@ spec:
             {{- with .Values.control.host }}
             - name: KTHX_CONTROL_HOST
               value: {{ . | quote }}
-            {{- end }}
-            {{- if .Values.control.console }}
             - name: KTHX_CONSOLE_URL
-              value: {{ printf "https://%s" (required "control.console is served on control.host" .Values.control.host) | quote }}
+              value: {{ printf "https://%s" . | quote }}
+            {{- end }}
+            {{- with .Values.control.admins }}
+            - name: KTHX_ADMIN_LOGINS
+              value: {{ . | quote }}
             {{- end }}
             {{- with .Values.engine.issuer }}
             - name: KTHX_ENGINE_ISSUER
               value: {{ . | quote }}
-            {{- with $.Values.engine.extraIssuers }}
-            - name: KTHX_ENGINE_EXTRA_ISSUERS
-              value: {{ join "," . | quote }}
-            {{- end }}
             - name: KTHX_ENGINE_AUDIENCE
               value: {{ required "engine.audience is required with engine.issuer" $.Values.engine.audience | quote }}
             - name: KTHX_ENGINE_SUBJECT
               value: {{ required "engine.subject is required with engine.issuer" $.Values.engine.subject | quote }}
+            {{- with $.Values.engine.jwksConfigMap }}
+            - name: KTHX_ENGINE_JWKS_FILE
+              value: /var/run/secrets/engine-jwks/jwks.json
+            {{- end }}
             {{- $_ := required "control.host is required with engine.issuer: the engine surface answers there only" $.Values.control.host }}
             {{- end }}
             {{- with .Values.internalSubjects }}
@@ -119,22 +121,6 @@ spec:
               value: {{ .Values.idAudiences | quote }}
             - name: KTHX_TRUSTED_PROXIES
               value: {{ .Values.trustedProxies | quote }}
-            {{- with .Values.identity.host }}
-            - name: KTHX_IDENTITY_HOST
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.identity.admins }}
-            - name: KTHX_ADMIN_LOGINS
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.identity.header }}
-            - name: KTHX_IDENTITY_HEADER
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.identity.host }}
-            - name: KTHX_TAILNET_PROXIES
-              value: {{ required "identity.proxies names the hop whose identity header is believed" $.Values.identity.proxies | quote }}
-            {{- end }}
             - name: KTHX_AI_URL
               value: {{ .Values.ai.url | quote }}
             - name: KTHX_AI_MODEL
@@ -177,6 +163,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- with .Values.engine.jwksConfigMap }}
+            - name: engine-jwks
+              mountPath: /var/run/secrets/engine-jwks
+              readOnly: true
+            {{- end }}
             {{- include "kthx.gcpVolumeMount" . | nindent 12 }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
@@ -185,6 +176,14 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- with .Values.engine.jwksConfigMap }}
+        - name: engine-jwks
+          configMap:
+            name: {{ . }}
+            items:
+              - key: jwks.json
+                path: jwks.json
+        {{- end }}
         {{- include "kthx.gcpVolume" . | nindent 8 }}
 ---
 apiVersion: v1

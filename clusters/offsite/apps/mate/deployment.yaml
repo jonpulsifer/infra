@@ -44,9 +44,6 @@ spec:
             - name: web
               containerPort: 8081
               protocol: TCP
-            - name: bookmarks
-              containerPort: 8082
-              protocol: TCP
           env:
             - name: MATE_REX_HOST
               value: ${REX_FQDN}
@@ -54,8 +51,6 @@ spec:
               value: tallboy-${REX_FQDN}
             - name: MATE_REX_FLEET_HOSTS
               value: spore,capsule,forge,homepi4,weatherpi4
-            - name: MATE_BOOKMARK_URL
-              value: https://kthx.pirate-musical.ts.net/mate
             - name: MATE_WORKER_DASHBOARD_URL
               value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
             - name: DISCORD_TOKEN
@@ -101,16 +96,14 @@ spec:
               value: ${KTHX_OWNER_LOGIN}
             - name: MATE_PEOPLE_FILE
               value: /var/run/mate/people/people.json
-            - name: MATE_WEB_TRUSTED_PROXIES
-              value: ${CILIUM_POD_CIDR}
             - name: MATE_PROXY_ISSUER
               value: https://oidc.lolwtf.ca/offsite
-            - name: MATE_PROXY_EXTRA_ISSUERS
-              value: https://oidc.lolwtf.ca/folly
+            - name: MATE_PROXY_JWKS_FILE
+              value: /var/run/mate/oidc-jwks/jwks.json
             - name: MATE_PROXY_AUDIENCE
               value: mate
             - name: MATE_PROXY_SUBJECT
-              value: system:serviceaccount:kthx:kthx-proxy
+              value: system:serviceaccount:kthx-engine:kthx-engine
             - name: MATE_OTEL_ENDPOINT
               value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
             - name: MATE_SANDBOXES
@@ -176,9 +169,9 @@ spec:
             - name: MATE_TALOSCONFIG_FILE
               value: /var/run/mate/talos/config
             - name: MATE_KTHX_ORIGIN
-              value: https://kthx.${SECRET_DOMAIN}
+              value: https://crew.kthx.dev
             - name: MATE_KTHX_API_URL
-              value: https://kthx.lolwtf.ca
+              value: https://crew.kthx.dev
             - name: MATE_KTHX_GCP_AUDIENCE
               value: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
             - name: MATE_KTHX_GCP_SERVICE_ACCOUNT
@@ -251,6 +244,9 @@ spec:
               readOnly: true
             - name: people
               mountPath: /var/run/mate/people
+              readOnly: true
+            - name: oidc-jwks
+              mountPath: /var/run/mate/oidc-jwks
               readOnly: true
             - name: kthx-token
               mountPath: /var/run/mate/kthx-token
@@ -340,6 +336,12 @@ spec:
             items:
               - key: people.json
                 path: people.json
+        - name: oidc-jwks
+          configMap:
+            name: oidc-jwks
+            items:
+              - key: jwks.json
+                path: jwks.json
         - name: kthx-token
           projected:
             sources:

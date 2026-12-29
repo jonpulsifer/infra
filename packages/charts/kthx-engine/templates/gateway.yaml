@@ -6,7 +6,7 @@ publishes the record from the HTTPRoute beside this, so a hostname is the whole
 of what a release supplies to be reachable on the internet with TLS. Nothing
 here writes a DNS record or holds a Cloudflare credential.
 */}}
-{{- if and .Values.ingress.enabled .Values.hostname }}
+{{- if and .Values.ingress.enabled .Values.hostname (not .Values.ingress.gatewayRef.name) }}
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: Gateway
 metadata:

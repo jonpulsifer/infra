@@ -1,19 +1,10 @@
 locals {
-  ingress_tag_owners = {
-    "tag:crew-ingress" = ["tag:k8s-operator"]
-    "tag:kthx-ingress" = ["tag:k8s-operator"]
-    "tag:mate-ingress" = ["tag:k8s-operator"]
-  }
+  ingress_tag_owners = {}
 
   ingress_grants = [
     {
       src = ["autogroup:members"]
-      dst = ["tag:kthx-ingress"]
-      ip  = ["tcp:443"]
-    },
-    {
-      src = ["autogroup:members"]
-      dst = ["tag:mate-ingress"]
+      dst = ["10.89.0.69/32"]
       ip  = ["tcp:443"]
     },
   ]
@@ -21,23 +12,13 @@ locals {
   ingress_tests = [
     {
       src    = "jonathan@pulsifer.ca"
-      accept = ["tag:crew-ingress:443"]
+      accept = ["10.89.0.69:443"]
       proto  = "tcp"
     },
     {
       src   = "tag:k8s"
-      deny  = ["tag:crew-ingress:443"]
+      deny  = ["10.89.0.69:443"]
       proto = "tcp"
-    },
-    {
-      src    = "jonathan@pulsifer.ca"
-      accept = ["tag:kthx-ingress:443"]
-      proto  = "tcp"
-    },
-    {
-      src    = "jonathan@pulsifer.ca"
-      accept = ["tag:mate-ingress:443"]
-      proto  = "tcp"
     },
   ]
 }

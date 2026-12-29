@@ -106,3 +106,19 @@ spec:
               kubernetes.io/metadata.name: kthx-sites
         kinds:
           - kind: HTTPRoute
+    - name: kthx-apps-tls-kthx-dev
+      protocol: HTTPS
+      port: 443
+      hostname: "*.kthx.dev"
+      tls:
+        certificateRefs:
+          - kind: Secret
+            name: wildcard-kthx-dev
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector:
+            matchLabels:
+              app.kubernetes.io/part-of: kthx
+        kinds:
+          - kind: HTTPRoute

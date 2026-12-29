@@ -13,14 +13,6 @@ trustedProxies: ""
 
 internalSubjects: []
 
-identity:
-  consoleService: ""
-  host: ""
-  tag: tag:kthx-ingress
-  proxies: ""
-  header: ""
-  admins: ""
-
 ai:
   url: https://opencode.ai/zen/go/v1
   model: mimo-v2.5-pro
@@ -78,14 +70,13 @@ gateway:
 
 control:
   host: ""
-  listener: ""
-  console: {}
+  admins: ""
 
 engine:
   issuer: ""
-  extraIssuers: []
   audience: ""
   subject: ""
+  jwksConfigMap: ""
 
 gcp:
   audience: ""
