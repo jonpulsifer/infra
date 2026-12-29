@@ -22,7 +22,7 @@ import {
 
 export const SESSION_COOKIE = '__Host-kthx_session';
 
-export const SESSION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const SESSION_KINDS = ['browser', 'agent'] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
@@ -97,22 +97,31 @@ export interface OpenedSession {
 }
 
 type SessionUser = Pick<Principal, 'id' | 'displayName'> & {
+  readonly personId?: string | null;
+  readonly login?: string | null;
   readonly personLogin?: string | null;
+  readonly userRole?: 'admin' | 'member' | null;
+  readonly isOwner?: boolean | null;
   readonly role?: PrincipalRole | null;
   readonly allowedApps?: readonly string[] | null;
   readonly allowedCommands?: readonly string[] | null;
 };
 
 function sessionPrincipal(user: SessionUser, kind: SessionKind): Principal {
+  const effectiveLogin = user.login ?? user.personLogin ?? null;
+  const owner = user.isOwner === true;
+  const humanRole: 'admin' | 'member' =
+    owner || user.userRole === 'admin' ? 'admin' : 'member';
   return {
     id: user.id,
     displayName: user.displayName,
     kind: PRINCIPAL_KIND[kind],
-    ...(kind === 'browser' && user.personLogin
+    ...(kind === 'browser'
       ? {
-          personLogin: user.personLogin,
-          role: 'admin' as const,
-          installationOwner: true,
+          role: humanRole,
+          installationOwner: owner,
+          ...(user.personId ? { personId: user.personId } : {}),
+          ...(effectiveLogin ? { personLogin: effectiveLogin } : {}),
         }
       : {}),
     ...(kind === 'agent' && user.role ? { role: user.role } : {}),
@@ -195,7 +204,12 @@ async function resolveRow(
       sessionId: sessions.id,
       id: users.id,
       displayName: users.displayName,
+      personId: users.personId,
+      login: users.login,
       personLogin: users.ownerLogin,
+      userRole: users.role,
+      isOwner: users.isOwner,
+      disabledAt: users.disabledAt,
       role: sessions.role,
       allowedApps: sessions.allowedApps,
       allowedCommands: sessions.allowedCommands,
@@ -210,12 +224,12 @@ async function resolveRow(
       ),
     );
 
-  return row === undefined
-    ? null
-    : {
-        sessionId: row.sessionId,
-        principal: sessionPrincipal(row, kind),
-      };
+  if (row === undefined) return null;
+  if (kind === 'browser' && row.disabledAt !== null) return null;
+  return {
+    sessionId: row.sessionId,
+    principal: sessionPrincipal(row, kind),
+  };
 }
 
 async function resolveToken(
@@ -477,18 +491,34 @@ export async function verifyPasskeyAssertion(
     .select({
       id: users.id,
       displayName: users.displayName,
-      personLogin: users.ownerLogin,
+      personId: users.personId,
+      login: users.login,
+      ownerLogin: users.ownerLogin,
+      role: users.role,
+      isOwner: users.isOwner,
+      disabledAt: users.disabledAt,
     })
     .from(users)
     .where(eq(users.id, credential.userId));
 
-  return user === undefined
-    ? authFailed('CREDENTIAL_UNKNOWN', 'that passkey has no account behind it')
-    : authOk({
-        id: user.id,
-        displayName: user.displayName,
-        ...(user.personLogin ? { personLogin: user.personLogin } : {}),
-      });
+  if (user === undefined) {
+    return authFailed(
+      'CREDENTIAL_UNKNOWN',
+      'that passkey has no account behind it',
+    );
+  }
+  if (user.disabledAt !== null) {
+    return authFailed('ACCOUNT_DISABLED', 'this account has been disabled');
+  }
+  const effectiveLogin = user.login ?? user.ownerLogin;
+  return authOk({
+    id: user.id,
+    displayName: user.displayName,
+    role: user.isOwner ? 'admin' : user.role,
+    installationOwner: user.isOwner,
+    ...(user.personId ? { personId: user.personId } : {}),
+    ...(effectiveLogin ? { personLogin: effectiveLogin } : {}),
+  });
 }
 
 export async function completeSignIn(
@@ -500,9 +530,19 @@ export async function completeSignIn(
     unknownChallengeMessage:
       'that sign-in was not one this installation had open — try again',
   });
-  return verified.ok
-    ? authOk(await openSession(deps, verified.value))
-    : verified;
+  if (!verified.ok) return verified;
+  const p = verified.value;
+  return authOk(
+    await openSession(deps, {
+      id: p.id,
+      displayName: p.displayName,
+      personId: p.personId ?? null,
+      login: p.personLogin ?? null,
+      personLogin: p.personLogin ?? null,
+      userRole: p.role === 'admin' ? 'admin' : 'member',
+      isOwner: p.installationOwner === true,
+    }),
+  );
 }
 
 export function readChallenge(clientDataJSON: string): string | null {

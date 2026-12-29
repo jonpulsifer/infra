@@ -12,7 +12,7 @@ from pathlib import Path
 
 from content import DIGEST, MAX_MANIFEST, ROOT, parse, present, read_state, require, validate
 
-HOST = 'kthx.lolwtf.ca'
+HOST = 'crew.kthx.dev'
 PREFIX = '/api/mate/radio-folly/'
 TOKEN_FILE = Path('/etc/radio-folly/reader')
 

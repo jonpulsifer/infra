@@ -55,6 +55,7 @@ class IssuerKeys {
   readonly #issuer: string;
   readonly #fetch: Fetch;
   readonly #now: () => number;
+  readonly #jwksFile: string | null;
   #keys: Map<string, EngineKey> | null = null;
   #loadedAt = Number.NEGATIVE_INFINITY;
   #retryAt = Number.NEGATIVE_INFINITY;
@@ -62,10 +63,16 @@ class IssuerKeys {
   #loading: Promise<void> | null = null;
   #failed = false;
 
-  constructor(issuer: string, fetch: Fetch, now: () => number) {
+  constructor(
+    issuer: string,
+    fetch: Fetch,
+    now: () => number,
+    jwksFile: string | null = null,
+  ) {
     this.#issuer = issuer;
     this.#fetch = fetch;
     this.#now = now;
+    this.#jwksFile = jwksFile;
   }
 
   warm(): void {
@@ -125,21 +132,12 @@ class IssuerKeys {
   }
 
   async #read(): Promise<Map<string, EngineKey>> {
-    const issuer = this.#issuer;
-    const discovery = await this.#json(
-      `${issuer}/.well-known/openid-configuration`,
-    );
-    if (discovery.issuer !== issuer) {
-      throw new Error('the discovery document names another issuer');
-    }
-    if (typeof discovery.jwks_uri !== 'string') {
-      throw new Error('the discovery document has no jwks_uri');
-    }
-    const jwksUri = new URL(discovery.jwks_uri);
-    if (jwksUri.origin !== new URL(issuer).origin) {
-      throw new Error('jwks_uri is not on the issuer origin');
-    }
-    const jwks = await this.#json(jwksUri.href);
+    const jwks = await this.#loadJwks().catch(async (cause) => {
+      if (this.#jwksFile) {
+        return this.#readLocalJwks(this.#jwksFile);
+      }
+      throw cause;
+    });
     const keys = new Map<string, EngineKey>();
     for (const jwk of Array.isArray(jwks.keys) ? jwks.keys : []) {
       if (typeof jwk !== 'object' || jwk === null) continue;
@@ -169,6 +167,36 @@ class IssuerKeys {
       throw new Error('the JWKS has no RS256 or ES384 signing key');
     }
     return keys;
+  }
+
+  async #loadJwks(): Promise<Record<string, unknown>> {
+    const issuer = this.#issuer;
+    const discovery = await this.#json(
+      `${issuer}/.well-known/openid-configuration`,
+    );
+    if (discovery.issuer !== issuer) {
+      throw new Error('the discovery document names another issuer');
+    }
+    if (typeof discovery.jwks_uri !== 'string') {
+      throw new Error('the discovery document has no jwks_uri');
+    }
+    const jwksUri = new URL(discovery.jwks_uri);
+    if (jwksUri.origin !== new URL(issuer).origin) {
+      throw new Error('jwks_uri is not on the issuer origin');
+    }
+    return this.#json(jwksUri.href);
+  }
+
+  async #readLocalJwks(filePath: string): Promise<Record<string, unknown>> {
+    const parsed: unknown = JSON.parse(await Bun.file(filePath).text());
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      throw new Error('local JWKS is not a JSON object');
+    }
+    return parsed as Record<string, unknown>;
   }
 
   async #json(url: string): Promise<Record<string, unknown>> {
@@ -209,10 +237,12 @@ export class EngineKeys {
     const fetchFn: Fetch =
       options.fetch ?? ((input, init) => fetch(input, init));
     this.#now = options.now ?? Date.now;
-    for (const raw of [engine.issuer, ...(engine.extraIssuers ?? [])]) {
-      const issuer = raw.replace(/\/+$/, '');
-      if (!issuer || this.#issuers.has(issuer)) continue;
-      this.#issuers.set(issuer, new IssuerKeys(issuer, fetchFn, this.#now));
+    const issuer = engine.issuer.replace(/\/+$/, '');
+    if (issuer) {
+      this.#issuers.set(
+        issuer,
+        new IssuerKeys(issuer, fetchFn, this.#now, engine.jwksFile ?? null),
+      );
     }
   }
 
@@ -223,7 +253,6 @@ export class EngineKeys {
   async verify(
     bearer: string | null,
     allowedSubjects?: readonly string[],
-    allowCrewConsole = false,
   ): Promise<Verdict> {
     if (bearer === null) return refused('bearer');
     const [head, body, signature, extra] = bearer.split('.');
@@ -272,17 +301,9 @@ export class EngineKeys {
     const { aud, exp, nbf } = claims;
     const audiences = Array.isArray(aud) ? aud : [aud];
     const subjects = allowedSubjects ?? [this.#engine.subject];
-    if (claims.sub === 'system:serviceaccount:kthx:crew-proxy-native') {
-      if (!allowCrewConsole) return refused('sub', seen);
-      if (claims.iss !== this.#engine.issuer) return refused('iss', seen);
-      if (audiences.length !== 1 || audiences[0] !== 'crew-kthx')
-        return refused('aud', seen);
-    } else {
-      if (!audiences.includes(this.#engine.audience))
-        return refused('aud', seen);
-      if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
-        return refused('sub', seen);
-      }
+    if (!audiences.includes(this.#engine.audience)) return refused('aud', seen);
+    if (typeof claims.sub !== 'string' || !subjects.includes(claims.sub)) {
+      return refused('sub', seen);
     }
     if (typeof exp !== 'number' || exp <= now - SKEW_SECONDS) {
       return refused('exp', seen);

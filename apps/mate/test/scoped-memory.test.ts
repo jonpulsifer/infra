@@ -10,7 +10,11 @@ import {
 import { scopedMemoryRoute } from '../src/scoped-memory-rest.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { WebChannel } from '../src/web.ts';
-import { LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import {
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
+  WebApi,
+} from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
@@ -180,7 +184,7 @@ test('WebApi binds private memory to the authenticated user and requires same-or
       onStop: async () => {},
       stateOf: () => undefined,
     },
-    trustedProxies: ['127.0.0.1/32'],
+    proxyAuth: { verify: async (token) => token === 'valid' },
     scopedMemory: new PostgresScopedMemory(database().sql),
   });
   const call = (
@@ -194,7 +198,12 @@ test('WebApi binds private memory to the authenticated user and requires same-or
         ...init,
         headers: {
           origin: writeOrigin,
-          ...(login ? { [LOGIN_HEADER]: `${login}@example.com` } : {}),
+          ...(login
+            ? {
+                [PROXY_AUTH_HEADER]: 'Bearer valid',
+                [PROXY_LOGIN_HEADER]: `${login}@example.com`,
+              }
+            : {}),
         },
       }),
       { requestIP: () => ({ address: '127.0.0.1', port: 1, family: 'IPv4' }) },

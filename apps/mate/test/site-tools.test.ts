@@ -21,7 +21,12 @@ import {
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { WebChannel, webRef } from '../src/web.ts';
-import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import {
+  busy,
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
+  WebApi,
+} from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { StubBrain } from './stub-brain.ts';
@@ -652,7 +657,7 @@ describe('WebApi artifact routes', () => {
       instructions,
       channel,
       people,
-      trustedProxies: ['127.0.0.1/32', '::1'],
+      proxyAuth: { verify: async (token) => token === 'valid' },
       defaultVoice: () => false,
       artifacts,
       kthxSites: client,
@@ -675,7 +680,8 @@ describe('WebApi artifact routes', () => {
       fetch(`${base}${path}`, {
         method: init.method ?? 'GET',
         headers: {
-          [LOGIN_HEADER]: 'jo@example.com',
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: 'jo@example.com',
           origin: base,
           ...(init.body !== undefined
             ? { 'content-type': 'application/json' }

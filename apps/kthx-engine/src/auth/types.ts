@@ -25,7 +25,11 @@ export type AuthFailureCode =
   | 'NOT_ENROLLED'
   | 'GATEWAY_ASSERTION_MISSING'
   | 'LAST_PASSKEY'
-  | 'CREDENTIAL_ALREADY_ENROLLED';
+  | 'CREDENTIAL_ALREADY_ENROLLED'
+  | 'ACCOUNT_DISABLED'
+  | 'INVITE_INVALID'
+  | 'INVITE_EXPIRED'
+  | 'INVITE_USED';
 
 export type RequestAuthentication =
   | { readonly kind: 'authenticated'; readonly principal: Principal }

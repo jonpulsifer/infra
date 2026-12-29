@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Principal } from '../commands/types.ts';
-import { CrewSignInRequired, readSession, signOut } from './auth-client.ts';
+import { readSession, signOut } from './auth-client.ts';
 import { pageTitle } from './brand.ts';
 import { command } from './client.ts';
 import { AppShell } from './components/shell.tsx';
@@ -74,19 +74,6 @@ export type Configuration =
 
 const ASK_TIMEOUT_MS = 10_000;
 
-function retryCrewSession(): boolean {
-  try {
-    const key = 'crew:last-session-retry';
-    const now = Date.now();
-    if (now - Number(sessionStorage.getItem(key)) < 60_000) return false;
-    sessionStorage.setItem(key, String(now));
-    location.reload();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function App() {
   const route = useRoute();
   const [gate, setGate] = useState<Gatekeeping>({ state: 'asking' });
@@ -94,8 +81,6 @@ export function App() {
     state: 'asking',
   });
   const [version, setVersion] = useState<string | null>(null);
-  const [crewSignIn, setCrewSignIn] = useState(false);
-  const [ownerSignInUrl, setOwnerSignInUrl] = useState<string>();
 
   const openSite = /^\/open-site\/([a-z0-9-]{1,63})(?:\?(.*))?$/.exec(
     route.path,
@@ -110,45 +95,27 @@ export function App() {
 
   useEffect(() => {
     let live = true;
-    let retrying = false;
-    const onExpired = () => {
-      if (retrying) return;
-      if (!memberView && isCrewHost()) {
-        retrying = retryCrewSession();
-        if (retrying) return;
-        setCrewSignIn(true);
-      }
+    const onExpired = () =>
       setGate({ state: 'anonymous', claimed: true, gatewayUnlinked: false });
-    };
     readSession()
-      .then(
-        ({
-          principal,
-          claimed,
-          gatewayUnlinked,
-          ownerSignInUrl,
-          crewSignIn,
-        }) => {
-          if (!live) return;
-          if (
-            memberView &&
-            (!matchesMember(memberView, principal) ||
-              Date.now() >= memberView.expiresAt)
-          )
-            throw Error('Member view unavailable');
-          setOwnerSignInUrl(ownerSignInUrl);
-          setCrewSignIn(crewSignIn === true);
-          setGate(
-            principal === null
-              ? { state: 'anonymous', claimed, gatewayUnlinked }
-              : { state: 'signed-in', principal },
-          );
-        },
-      )
-      .catch((error) => {
+      .then(({ principal, claimed, gatewayUnlinked }) => {
         if (!live) return;
-        if (error instanceof CrewSignInRequired) onExpired();
-        else setGate({ state: 'unavailable' });
+        if (
+          memberView &&
+          (!matchesMember(memberView, principal) ||
+            Date.now() >= memberView.expiresAt)
+        )
+          throw Error('Member view unavailable');
+        setGate(
+          principal === null
+            ? { state: 'anonymous', claimed, gatewayUnlinked }
+            : { state: 'signed-in', principal },
+        );
+      })
+      .catch(() => {
+        if (live) {
+          setGate({ state: 'unavailable' });
+        }
       });
     addEventListener(SESSION_EXPIRED_EVENT, onExpired);
     const timer = memberView
@@ -205,7 +172,7 @@ export function App() {
           layout="screen"
           code="SIGN-IN UNAVAILABLE"
           title="We couldn’t verify your session"
-          message="Check that Tailscale is connected with your household account, then try again."
+          message="Could not reach the console. Check your network connection and try again."
           onRetry={() => location.reload()}
         />
       </main>
@@ -218,9 +185,6 @@ export function App() {
       <Gate
         claimed={gate.claimed}
         gatewayUnlinked={gate.gatewayUnlinked}
-        ownerSignInUrl={ownerSignInUrl}
-        crewSignIn={crewSignIn}
-        localPasskey={!!openSite}
         onSignedIn={(principal) => {
           resetSessionsStore();
           setGate({ state: 'signed-in', principal });
@@ -471,12 +435,12 @@ export function Screen({
   if (path === '/auth/passkeys')
     return (
       <Page width="focus">
-        {isSettingsOwner(principal) ? (
+        {principal.kind !== 'agent' ? (
           <OperatorPasskeys />
         ) : (
           <ErrorState
             title="Access required"
-            message="Only the owner can manage passkeys."
+            message="Passkeys are only available for signed-in household accounts."
           />
         )}
       </Page>

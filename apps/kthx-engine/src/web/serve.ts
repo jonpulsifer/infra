@@ -21,30 +21,6 @@ import {
   GitHubAppAuth,
   githubAppWebhookSecret,
 } from '../integrations/github/app-auth.ts';
-import { BOSUN_SECRET_VAR } from './bosun-route.ts';
-import { inClusterHostnames, scopeToHost } from './host-scope.ts';
-import { type ClientRoute, webRoutes } from './routes.ts';
-import { type StreamSocketData, streamWebSocket } from './streams.ts';
-
-export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
-export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
-export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
-export const PROXY_EXTRA_ISSUERS_VAR = engineEnvVar(
-  'KTHX_ENGINE_PROXY_EXTRA_ISSUERS',
-);
-export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
-export const CREW_PROXY_ISSUER_VAR = engineEnvVar(
-  'KTHX_ENGINE_CREW_PROXY_ISSUER',
-);
-export const PROXY_SUBJECT_VAR = engineEnvVar('KTHX_ENGINE_PROXY_SUBJECT');
-export const AGENT_SUBJECTS_VAR = engineEnvVar('KTHX_ENGINE_AGENT_SUBJECTS');
-export const TAILNET_HOSTNAME_VAR = engineEnvVar(
-  'KTHX_ENGINE_TAILNET_HOSTNAME',
-);
-export const EXTRA_TAILNET_HOSTNAMES_VAR = engineEnvVar(
-  'KTHX_ENGINE_EXTRA_TAILNET_HOSTNAMES',
-);
-
 import {
   httpRequestCounter,
   httpRequestDuration,
@@ -52,6 +28,28 @@ import {
   logInfo,
   tracer,
 } from '../telemetry/index.ts';
+import { BOSUN_SECRET_VAR } from './bosun-route.ts';
+import {
+  type ConsoleSocketData,
+  createConsoleProxy,
+  isConsoleProxyPath,
+  proxyWebSocketHandlers,
+} from './console-proxy.ts';
+import { inClusterHostnames, scopeToHost } from './host-scope.ts';
+import { type ClientRoute, webRoutes } from './routes.ts';
+import { type StreamSocketData, streamWebSocket } from './streams.ts';
+
+export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
+export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
+export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
+export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
+export const PROXY_JWKS_FILE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_JWKS_FILE');
+export const AGENT_SUBJECTS_VAR = engineEnvVar('KTHX_ENGINE_AGENT_SUBJECTS');
+export const MATE_UPSTREAM_VAR = engineEnvVar('KTHX_ENGINE_MATE_UPSTREAM');
+export const MATE_TOKEN_PATH_VAR = engineEnvVar('KTHX_ENGINE_MATE_TOKEN_PATH');
+export const KTHX_UPSTREAM_VAR = engineEnvVar('KTHX_ENGINE_KTHX_UPSTREAM');
+export const KTHX_TOKEN_PATH_VAR = engineEnvVar('KTHX_ENGINE_KTHX_TOKEN_PATH');
+export const RADIO_FEED_PATH_VAR = engineEnvVar('KTHX_ENGINE_RADIO_FEED_PATH');
 
 export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
   const instrumented: Record<string, any> = {};
@@ -59,7 +57,7 @@ export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
     if (typeof handler === 'function') {
       instrumented[path] = async (
         req: Request,
-        server: Bun.Server<StreamSocketData>,
+        server: Bun.Server<ConsoleSocketData>,
       ) => {
         const startTime = Date.now();
         return tracer.startActiveSpan(
@@ -72,7 +70,7 @@ export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
               const res = await (
                 handler as (
                   r: Request,
-                  s: Bun.Server<StreamSocketData>,
+                  s: Bun.Server<ConsoleSocketData>,
                 ) => Promise<Response | undefined> | Response | undefined
               )(req, server);
               const durationSec = (Date.now() - startTime) / 1000;
@@ -162,20 +160,15 @@ export async function start(
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
   const proxyIssuers = [
-    ...new Set([
-      ...parseList(readEnv(Bun.env, PROXY_ISSUER_VAR)).map((s) =>
+    ...new Set(
+      parseList(readEnv(Bun.env, PROXY_ISSUER_VAR)).map((s) =>
         s.replace(/\/+$/, ''),
       ),
-      ...parseList(readEnv(Bun.env, PROXY_EXTRA_ISSUERS_VAR)).map((s) =>
-        s.replace(/\/+$/, ''),
-      ),
-    ]),
+    ),
   ];
   const proxyAudience =
     readEnv(Bun.env, PROXY_AUDIENCE_VAR)?.trim() || 'kthx-engine';
-  const proxySubject =
-    readEnv(Bun.env, PROXY_SUBJECT_VAR)?.trim() ||
-    'system:serviceaccount:kthx-engine:kthx-proxy';
+  const proxyJwksFile = readEnv(Bun.env, PROXY_JWKS_FILE_VAR)?.trim() || null;
   const agentSubjects = parseList(readEnv(Bun.env, AGENT_SUBJECTS_VAR));
   const agentProxy =
     proxyIssuers.length > 0 && agentSubjects.length > 0
@@ -183,21 +176,11 @@ export async function start(
           issuer: proxyIssuers,
           audience: proxyAudience,
           subject: agentSubjects,
+          jwksFile: proxyJwksFile,
         })
       : null;
 
   const ownerLogin = readEnv(Bun.env, OWNER_LOGIN_VAR)?.trim().toLowerCase();
-  const tailnetHosts = [
-    ...new Set([
-      ...parseList(readEnv(Bun.env, TAILNET_HOSTNAME_VAR)).map((s) =>
-        s.toLowerCase(),
-      ),
-      ...parseList(readEnv(Bun.env, EXTRA_TAILNET_HOSTNAMES_VAR)).map((s) =>
-        s.toLowerCase(),
-      ),
-    ]),
-  ];
-  const tailnetHost = tailnetHosts[0] ?? null;
   if (ownerLogin && !z.email().safeParse(ownerLogin).success) {
     throw new Error(`${OWNER_LOGIN_VAR} must be an email address`);
   }
@@ -205,24 +188,10 @@ export async function start(
     ? await bindInstallationOwner({ db, clock: systemClock }, ownerLogin)
     : undefined;
 
-  const crewProxyIssuer = readEnv(Bun.env, CREW_PROXY_ISSUER_VAR)?.trim();
   const auth: EnrolmentDeps & GatewayDeps = {
-    crewProxy: crewProxyIssuer
-      ? new OidcProxyVerifier(
-          {
-            issuer: crewProxyIssuer,
-            audience: 'crew-engine',
-            subject: 'system:serviceaccount:kthx:crew-proxy-native',
-          },
-          { singleAudience: true },
-        )
-      : null,
     db,
     clock: systemClock,
     ...(owner ? { owner } : {}),
-    ...(owner && proxyIssuers.length > 0 && tailnetHost
-      ? { ownerSignInUrl: `https://${tailnetHost}/` }
-      : {}),
     relyingParty: {
       id: manifest.controlPlane.hostname,
       name: manifest.installation.name,
@@ -230,14 +199,6 @@ export async function start(
     },
     enrolmentToken: readEnv(Bun.env, ENROLMENT_TOKEN_VAR)?.trim() || null,
     gateway: manifest.auth.gateway,
-    proxy:
-      proxyIssuers.length > 0
-        ? new OidcProxyVerifier({
-            issuer: proxyIssuers,
-            audience: proxyAudience,
-            subject: proxySubject,
-          })
-        : null,
   };
 
   const keyring = CredentialKeyring.fromEnvironment(Bun.env);
@@ -295,22 +256,137 @@ export async function start(
     },
   );
 
+  const consoleProxy = createConsoleProxy({
+    controlPlane: manifest.controlPlane.hostname,
+    mateUpstream: readEnv(Bun.env, MATE_UPSTREAM_VAR)?.trim() || null,
+    mateTokenPath: readEnv(Bun.env, MATE_TOKEN_PATH_VAR)?.trim() || null,
+    kthxUpstream: readEnv(Bun.env, KTHX_UPSTREAM_VAR)?.trim() || null,
+    kthxTokenPath: readEnv(Bun.env, KTHX_TOKEN_PATH_VAR)?.trim() || null,
+    radioFeedPath: readEnv(Bun.env, RADIO_FEED_PATH_VAR)?.trim() || null,
+    authenticate: (request) => authenticateRequest(request, auth),
+    dispatchInternal: async (request, principal) => {
+      const target = new URL(request.url).pathname;
+      const impersonatedAuth: EnrolmentDeps & GatewayDeps = {
+        ...auth,
+      };
+      const scoped = webRoutes(
+        {},
+        {
+          authenticate: async () => ({ kind: 'authenticated', principal }),
+          context: commandContext,
+        },
+        impersonatedAuth,
+        {
+          db,
+          clock: systemClock,
+          secret: () => githubAppWebhookSecret(db, keyring),
+          current: installationNow,
+        },
+        {
+          db,
+          clock: systemClock,
+          secret: null,
+        },
+        {
+          authenticate: async () => ({
+            kind: 'forbidden',
+            message: 'member view cannot change GitHub App settings',
+          }),
+          auth: async () => {
+            throw new Error('member view cannot access GitHub App settings');
+          },
+        },
+        { db, current: installationNow },
+        {
+          authenticate: async () => ({
+            kind: 'forbidden',
+            message: 'member view cannot call MCP',
+          }),
+          context: commandContext,
+        },
+      );
+      if (target === '/internal/auth/session') {
+        return Response.json({
+          ok: true,
+          value: { principal, claimed: true, gatewayUnlinked: false },
+        });
+      }
+      const handler = (scoped as Record<string, unknown>)[target];
+      if (typeof handler === 'function') {
+        return (handler as (r: Request) => Promise<Response>)(request);
+      }
+      return undefined;
+    },
+  });
+
   const instrumented = instrumentRoutes(rawRoutes);
 
-  const server = Bun.serve<StreamSocketData>({
+  const websocket: Bun.WebSocketHandler<ConsoleSocketData> = {
+    open(socket) {
+      if (socket.data.kind === 'proxy') {
+        proxyWebSocketHandlers.open?.(
+          socket as Bun.ServerWebSocket<
+            Extract<ConsoleSocketData, { kind: 'proxy' }>
+          >,
+        );
+      } else {
+        streamWebSocket.open?.(socket as Bun.ServerWebSocket<StreamSocketData>);
+      }
+    },
+    message(socket, message) {
+      if (socket.data.kind === 'proxy') {
+        proxyWebSocketHandlers.message?.(
+          socket as Bun.ServerWebSocket<
+            Extract<ConsoleSocketData, { kind: 'proxy' }>
+          >,
+          message,
+        );
+      } else {
+        streamWebSocket.message?.(
+          socket as Bun.ServerWebSocket<StreamSocketData>,
+          message,
+        );
+      }
+    },
+    close(socket, code, reason) {
+      if (socket.data.kind === 'proxy') {
+        proxyWebSocketHandlers.close?.(
+          socket as Bun.ServerWebSocket<
+            Extract<ConsoleSocketData, { kind: 'proxy' }>
+          >,
+          code,
+          reason,
+        );
+      } else {
+        streamWebSocket.close?.(
+          socket as Bun.ServerWebSocket<StreamSocketData>,
+          code,
+          reason,
+        );
+      }
+    },
+  };
+
+  const server = Bun.serve<ConsoleSocketData>({
     port: Number(Bun.env.PORT ?? 3000),
     development,
     routes: development
       ? instrumented
       : scopeToHost(instrumented, {
           controlPlane: manifest.controlPlane.hostname,
-          tailnet: tailnetHosts,
           public: manifest.controlPlane.publicHostname,
           hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
           builds: Bun.env.KTHX_BUILDS_HOSTNAME,
           inCluster: inClusterHostnames(Bun.env),
         }),
-    websocket: streamWebSocket,
+    fetch(request, srv) {
+      const pathname = new URL(request.url).pathname;
+      if (isConsoleProxyPath(pathname)) {
+        return consoleProxy(request, srv);
+      }
+      return new Response('not found\n', { status: 404 });
+    },
+    websocket,
     maxRequestBodySize: 32 * 1024 * 1024,
   });
 

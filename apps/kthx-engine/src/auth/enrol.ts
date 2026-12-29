@@ -1,5 +1,5 @@
 import { equalText } from '@repo/archive/bytes';
-import { eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { credentials, enrolments, sessions, users } from '../db/schema.ts';
 import { issueChallenge, spendChallenge } from './challenge.ts';
 import {
@@ -138,23 +138,35 @@ export async function completeEnrolment(
   const now = deps.clock.now();
 
   const user = await deps.db.transaction(async (tx) => {
-    await tx.delete(sessions);
-    await tx.delete(credentials);
-
     const [existing] = await tx
       .select()
       .from(users)
-      .where(deps.owner ? eq(users.id, deps.owner.id) : undefined)
+      .where(
+        deps.owner ? eq(users.id, deps.owner.id) : or(eq(users.isOwner, true)),
+      )
       .limit(1);
     if (deps.owner && existing === undefined) {
       throw new Error('the bound installation owner is missing');
+    }
+    if (existing !== undefined) {
+      await tx
+        .delete(sessions)
+        .where(
+          and(eq(sessions.userId, existing.id), eq(sessions.kind, 'browser')),
+        );
+      await tx.delete(credentials).where(eq(credentials.userId, existing.id));
     }
     const operator =
       existing ??
       (
         await tx
           .insert(users)
-          .values({ displayName: OPERATOR_NAME, createdAt: now })
+          .values({
+            displayName: OPERATOR_NAME,
+            role: 'admin',
+            isOwner: true,
+            createdAt: now,
+          })
           .returning()
       )[0]!;
 
@@ -177,6 +189,14 @@ export async function completeEnrolment(
   });
 
   return authOk(
-    await openSession(deps, { ...user, personLogin: user.ownerLogin }),
+    await openSession(deps, {
+      id: user.id,
+      displayName: user.displayName,
+      personId: user.personId,
+      login: user.login ?? user.ownerLogin,
+      personLogin: user.ownerLogin ?? user.login,
+      userRole: 'admin',
+      isOwner: true,
+    }),
   );
 }

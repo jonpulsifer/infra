@@ -119,7 +119,7 @@ function smokeConfig(env: Record<string, string | undefined>): Config {
     githubApp: null,
     sshKeyFile: null,
     talosconfigFile: null,
-    web: { port: 0, peopleFile: null, trustedProxies: [] },
+    web: { port: 0, peopleFile: null },
   };
 }
 

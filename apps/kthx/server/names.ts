@@ -38,6 +38,9 @@ export const RESERVED_NAMES: ReadonlySet<string> = new Set([
   'none',
   'docs',
   'wiki',
+  'oauth2',
+  'oauth2-offsite',
+  'oauth2-folly',
 ]);
 
 export function nameProblem(name: string): 'INVALID_NAME' | 'RESERVED' | null {

@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   authenticateRequest,
   type GatewayDeps,
@@ -39,6 +42,7 @@ async function makeSigningFixture(
     ['sign', 'verify'],
   );
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const publicJwk = { ...jwk, kid, alg: 'ES384', use: 'sig' };
   const jwksUri = `${issuer}/jwks`;
 
   const fetchMock = async (url: string) => {
@@ -46,9 +50,7 @@ async function makeSigningFixture(
       return Response.json({ issuer, jwks_uri: jwksUri });
     }
     if (url === jwksUri) {
-      return Response.json({
-        keys: [{ ...jwk, kid, alg: 'ES384', use: 'sig' }],
-      });
+      return Response.json({ keys: [publicJwk] });
     }
     return new Response('not found', { status: 404 });
   };
@@ -66,7 +68,7 @@ async function makeSigningFixture(
     return `${head}.${body}.${Buffer.from(sig).toString('base64url')}`;
   }
 
-  return { issuer, fetchMock, sign };
+  return { issuer, publicJwk, fetchMock, sign };
 }
 
 const dummyDb = new Proxy(
@@ -79,123 +81,38 @@ const dummyDb = new Proxy(
 ) as unknown as Database;
 
 describe('proxy OIDC authentication and member role gating', () => {
-  test('verifies ES384 token and resolves admin and member principals', async () => {
-    const { issuer, fetchMock, sign } = await makeSigningFixture();
+  test('human console requests ignore X-Kthx-Proxy-Auth and require a session cookie', async () => {
+    const { issuer, sign } = await makeSigningFixture();
     const now = 1_760_000_000_000;
-    const verifier = new OidcProxyVerifier(
-      {
-        issuer,
-        audience: 'kthx-engine',
-        subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      },
-      { fetch: fetchMock, now: () => now },
-    );
-
     const token = await sign({
       iss: issuer,
       aud: ['kthx-engine'],
       sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
       exp: now / 1000 + 300,
     });
-
     const deps: GatewayDeps = {
       db: dummyDb,
       clock: { now: () => new Date(now) },
       relyingParty: {
-        id: 'kthx.example.test',
+        id: 'crew.example.test',
         name: 'kthx',
-        origin: 'https://kthx.example.test',
+        origin: 'https://crew.example.test',
       },
       gateway: null,
-      proxy: verifier,
     };
-
-    const req = new Request('https://kthx.example.test/', {
+    const req = new Request('https://crew.example.test/', {
       headers: {
         [PROXY_AUTH_HEADER]: `Bearer ${token}`,
         [PROXY_PERSON_ID_HEADER]: 'bob',
         [PROXY_PERSON_NAME_HEADER]: 'Bob',
         [PROXY_PERSON_LOGIN_HEADER]: 'bob@example.test',
-        [PROXY_ROLE_HEADER]: 'member',
-      },
-    });
-    const auth = await authenticateRequest(req, deps);
-    expect(auth).toEqual({
-      kind: 'authenticated',
-      principal: {
-        id: 'bob',
-        displayName: 'Bob',
-        kind: 'human',
-        role: 'member',
-        personId: 'bob',
-        personLogin: 'bob@example.test',
-      },
-    });
-
-    const named = {
-      ...deps,
-      owner: { id: 'existing-account', login: 'owner@example.test' },
-    };
-    req.headers.set(PROXY_ROLE_HEADER, 'admin');
-    expect(await authenticateRequest(req, named)).toMatchObject({
-      kind: 'authenticated',
-      principal: { id: 'bob', role: 'admin', installationOwner: false },
-    });
-    const delegated = await authenticateRequest(req, named);
-    if (delegated.kind !== 'authenticated') throw Error('admin expected');
-    expect(isCommandAllowedForPrincipal('listApps', delegated.principal)).toBe(
-      true,
-    );
-    for (const name of [
-      'mintAgentToken',
-      'listAgentTokens',
-      'revokeAgentToken',
-    ] as const)
-      expect(isCommandAllowedForPrincipal(name, delegated.principal)).toBe(
-        false,
-      );
-    const credentials = authRoutes({ ...named, enrolmentToken: null })[
-      authPathFor('credentials')
-    ]!;
-    expect((await credentials(req)).status).toBe(403);
-    req.headers.set(PROXY_PERSON_LOGIN_HEADER, 'owner@example.test');
-    expect(await authenticateRequest(req, named)).toMatchObject({
-      kind: 'authenticated',
-      principal: {
-        id: 'existing-account',
-        installationOwner: true,
-        personId: 'bob',
-        personLogin: 'owner@example.test',
-        role: 'admin',
-      },
-    });
-    req.headers.set(PROXY_ROLE_HEADER, 'member');
-    expect(await authenticateRequest(req, named)).toMatchObject({
-      kind: 'authenticated',
-      principal: { id: 'bob', role: 'member' },
-    });
-
-    const wrongAud = await sign({
-      iss: issuer,
-      aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const badReq = new Request('https://kthx.example.test/', {
-      headers: {
-        [PROXY_AUTH_HEADER]: `Bearer ${wrongAud}`,
-        [PROXY_PERSON_ID_HEADER]: 'bob',
-        [PROXY_PERSON_NAME_HEADER]: 'Bob',
-        [PROXY_PERSON_LOGIN_HEADER]: 'owner@example.test',
         [PROXY_ROLE_HEADER]: 'admin',
       },
     });
-    expect(await authenticateRequest(badReq, named)).toMatchObject({
-      kind: 'forbidden',
-    });
+    expect(await authenticateRequest(req, deps)).toEqual({ kind: 'anonymous' });
   });
 
-  test('member principals may run read commands and are refused writes, uploads, and credential admin', async () => {
+  test('member principals may run read commands and are refused writes, uploads, and household admin', async () => {
     const member: Principal = {
       id: 'bob',
       displayName: 'Bob',
@@ -211,7 +128,7 @@ describe('proxy OIDC authentication and member role gating', () => {
     });
 
     const writeRes = await routes[pathFor('deleteApp')]!(
-      new Request('https://kthx.example.test/internal/commands/deleteApp', {
+      new Request('https://crew.example.test/internal/commands/deleteApp', {
         method: 'POST',
         body: JSON.stringify({ appId: 'app-1' }),
       }),
@@ -223,7 +140,7 @@ describe('proxy OIDC authentication and member role gating', () => {
     });
 
     const deployRes = await routes[pathFor('deployApp')]!(
-      new Request('https://kthx.example.test/internal/commands/deployApp', {
+      new Request('https://crew.example.test/internal/commands/deployApp', {
         method: 'POST',
         body: JSON.stringify({}),
       }),
@@ -244,7 +161,7 @@ describe('proxy OIDC authentication and member role gating', () => {
       },
     });
     const badInputRead = await readRoutes[pathFor('getSite')]!(
-      new Request('https://kthx.example.test/internal/commands/getSite', {
+      new Request('https://crew.example.test/internal/commands/getSite', {
         method: 'POST',
         body: JSON.stringify({}),
       }),
@@ -253,7 +170,7 @@ describe('proxy OIDC authentication and member role gating', () => {
     expect(dispatched).toEqual(['bob']);
 
     const uploadRes = await handleUpload(
-      new Request(`https://kthx.example.test${UPLOAD_PATH}`, {
+      new Request(`https://crew.example.test${UPLOAD_PATH}`, {
         method: 'POST',
         body: new Uint8Array([1, 2, 3]),
       }),
@@ -269,58 +186,59 @@ describe('proxy OIDC authentication and member role gating', () => {
     );
     expect(uploadRes.status).toBe(403);
 
-    const credRoutes = authRoutes({
+    const inviteRoutes = authRoutes({
       db: dummyDb,
       clock: { now: () => new Date(0) },
       relyingParty: {
-        id: 'kthx.example.test',
+        id: 'crew.example.test',
         name: 'kthx',
-        origin: 'https://kthx.example.test',
+        origin: 'https://crew.example.test',
       },
       enrolmentToken: null,
       gateway: null,
-      proxy: {
-        verify: async () => true,
-      },
-    });
-    const credRes = await credRoutes[authPathFor('credentials')]!(
-      new Request(`https://kthx.example.test${authPathFor('credentials')}`, {
-        headers: {
-          [PROXY_AUTH_HEADER]: 'Bearer ok',
-          [PROXY_PERSON_ID_HEADER]: 'bob',
-          [PROXY_PERSON_NAME_HEADER]: 'Bob',
-          [PROXY_ROLE_HEADER]: 'member',
-        },
-      }),
+      authenticate: async () => ({ kind: 'authenticated', principal: member }),
+    } as never);
+    const inviteRes = await inviteRoutes[authPathFor('invites')]!(
+      new Request(`https://crew.example.test${authPathFor('invites')}`),
     );
-    expect(credRes.status).toBe(403);
+    expect(inviteRes.status).toBe(401);
 
+    expect(isCommandAllowedForPrincipal('mintAgentToken', member)).toBe(false);
     expect(Object.keys(commandRegistry).length).toBeGreaterThan(0);
   });
 
-  test('scopeToHost answers on optional tailnet hostname', async () => {
+  test('scopeToHost answers on controlPlane and rejects cf-connecting-ip', async () => {
     const scoped = scopeToHost(
       {
         '/': new Response('ok'),
-        '/internal/status': new Response('nope', { status: 404 }),
+        '/*': () => new Response('nope', { status: 404 }),
       },
       {
-        controlPlane: 'kthx.lolwtf.ca',
-        tailnet: 'kthx.pirate-musical.ts.net',
+        controlPlane: 'crew.kthx.dev',
         public: null,
         inCluster: [],
       },
     );
-    const hit = await (
-      scoped['/'] as unknown as (r: Request, s: unknown) => Response
-    )(
-      new Request('http://kthx.pirate-musical.ts.net/', {
-        headers: { host: 'kthx.pirate-musical.ts.net' },
+    const root = scoped['/'] as unknown as (r: Request, s: unknown) => Response;
+    const hit = await root(
+      new Request('https://crew.kthx.dev/', {
+        headers: { host: 'crew.kthx.dev' },
       }),
       null,
     );
     expect(hit.status).toBe(200);
     expect(await hit.text()).toBe('ok');
+
+    const proxied = await root(
+      new Request('https://crew.kthx.dev/', {
+        headers: {
+          host: 'crew.kthx.dev',
+          'cf-connecting-ip': '203.0.113.9',
+        },
+      }),
+      null,
+    );
+    expect(proxied.status).toBe(404);
   });
 
   test('authenticates multi-subject agent proxy requests and defaults omitted role to viewer', async () => {
@@ -415,223 +333,36 @@ describe('proxy OIDC authentication and member role gating', () => {
     });
   });
 
-  test('verifies tokens from multiple OIDC proxy issuers with isolated keys', async () => {
-    const primary = await makeSigningFixture(
-      'https://oidc.example.test/primary',
-      'k-primary',
-    );
-    const secondary = await makeSigningFixture(
-      'https://oidc.example.test/secondary',
-      'k-secondary',
-    );
+  test('verifies agent proxy tokens from offline jwksFile when discovery is unreachable', async () => {
+    const { issuer, publicJwk, sign } = await makeSigningFixture();
     const now = 1_760_000_000_000;
-    const verifier = new OidcProxyVerifier(
-      {
-        issuer: [primary.issuer, `${secondary.issuer}/`],
-        audience: 'kthx-engine',
-        subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      },
-      {
-        fetch: async (url) => {
-          const r1 = await primary.fetchMock(url);
-          if (r1.ok) return r1;
-          return secondary.fetchMock(url);
+    const dir = await mkdtemp(join(tmpdir(), 'engine-jwks-'));
+    const jwksFile = join(dir, 'jwks.json');
+    try {
+      await writeFile(jwksFile, JSON.stringify({ keys: [publicJwk] }));
+      const verifier = new OidcProxyVerifier(
+        {
+          issuer,
+          audience: 'kthx-engine',
+          subject: ['system:serviceaccount:mate:mate'],
+          jwksFile,
         },
-        now: () => now,
-      },
-    );
-
-    const pToken = await primary.sign({
-      iss: primary.issuer,
-      aud: ['kthx-engine'],
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const sToken = await secondary.sign({
-      iss: secondary.issuer,
-      aud: ['kthx-engine'],
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const unknownIssuer = await primary.sign({
-      iss: 'https://oidc.example.test/unknown',
-      aud: ['kthx-engine'],
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const crossSigned = await primary.sign({
-      iss: secondary.issuer,
-      aud: ['kthx-engine'],
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-
-    expect(await verifier.verify(pToken)).toBe(true);
-    expect(await verifier.verify(sToken)).toBe(true);
-    expect(await verifier.verify(unknownIssuer)).toBe(false);
-    expect(await verifier.verify(crossSigned)).toBe(false);
+        {
+          fetch: async () => {
+            throw new Error('network unreachable');
+          },
+          now: () => now,
+        },
+      );
+      const token = await sign({
+        iss: issuer,
+        aud: 'kthx-engine',
+        sub: 'system:serviceaccount:mate:mate',
+        exp: now / 1000 + 300,
+      });
+      expect(await verifier.verify(token)).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
-
-  test('scopeToHost answers on multiple tailnet hostnames', async () => {
-    const routes = scopeToHost(
-      {
-        '/': new Response('ok'),
-        '/*': () => new Response('no', { status: 404 }),
-      },
-      {
-        controlPlane: 'kthx.example.test',
-        tailnet: ['kthx.tail.example.test', 'kthx-edge.tail.example.test'],
-        public: null,
-        inCluster: [],
-      },
-    );
-    const root = routes['/'] as unknown as (
-      r: Request,
-      s: unknown,
-    ) => Promise<Response>;
-    expect(
-      (
-        await root(
-          new Request('https://kthx.tail.example.test/', {
-            headers: { host: 'kthx.tail.example.test' },
-          }),
-          null,
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await root(
-          new Request('https://kthx-edge.tail.example.test/', {
-            headers: { host: 'kthx-edge.tail.example.test' },
-          }),
-          null,
-        )
-      ).status,
-    ).toBe(200);
-    expect(
-      (
-        await root(
-          new Request('https://other.tail.example.test/', {
-            headers: { host: 'other.tail.example.test' },
-          }),
-          null,
-        )
-      ).status,
-    ).toBe(404);
-  });
-});
-
-test('the dedicated Crew workload authenticates only human Crew console requests', async () => {
-  const { issuer, fetchMock, sign } = await makeSigningFixture();
-  const now = 1_760_000_000_000;
-  const subject = 'system:serviceaccount:kthx:crew-proxy-native';
-  const options = { fetch: fetchMock, now: () => now };
-  const deps: GatewayDeps = {
-    db: dummyDb,
-    clock: { now: () => new Date(now) },
-    relyingParty: {
-      id: 'crew.kthx.dev',
-      name: 'Crew',
-      origin: 'https://crew.kthx.dev',
-    },
-    gateway: null,
-    proxy: new OidcProxyVerifier(
-      { issuer, audience: 'kthx-engine', subject: 'legacy' },
-      options,
-    ),
-    crewProxy: new OidcProxyVerifier(
-      { issuer, audience: 'crew-engine', subject },
-      { ...options, singleAudience: true },
-    ),
-  };
-  const claims = {
-    iss: issuer,
-    aud: ['crew-engine'],
-    sub: subject,
-    exp: now / 1000 + 300,
-  };
-  const token = await sign(claims);
-  const request = (
-    credential: string,
-    {
-      path = '/internal/auth/session',
-      host = 'crew.kthx.dev',
-      method = 'GET',
-      crew = '1',
-      kind = '',
-      role = 'member',
-    } = {},
-  ) =>
-    new Request(`https://${host}${path}`, {
-      method,
-      headers: {
-        [PROXY_AUTH_HEADER]: `Bearer ${credential}`,
-        [PROXY_PERSON_ID_HEADER]: 'crew-member',
-        [PROXY_PERSON_NAME_HEADER]: 'Crew member',
-        [PROXY_PERSON_LOGIN_HEADER]: 'member@example.test',
-        [PROXY_ROLE_HEADER]: role,
-        'x-kthx-crew-session': crew,
-        ...(kind ? { [PROXY_PRINCIPAL_KIND_HEADER]: kind } : {}),
-      },
-    });
-  expect(await authenticateRequest(request(token), deps)).toMatchObject({
-    kind: 'authenticated',
-    principal: { kind: 'human', role: 'member', installationOwner: false },
-  });
-  expect(
-    (
-      await authenticateRequest(
-        request(token, { path: pathFor('listApps'), method: 'POST' }),
-        deps,
-      )
-    ).kind,
-  ).toBe('authenticated');
-  const admin = await authenticateRequest(
-    request(token, { role: 'admin' }),
-    deps,
-  );
-  if (admin.kind !== 'authenticated') throw new Error('Crew admin was refused');
-  expect(isCommandAllowedForPrincipal('mintAgentToken', admin.principal)).toBe(
-    false,
-  );
-  expect(
-    (await authenticateRequest(request(token), { ...deps, crewProxy: null }))
-      .kind,
-  ).toBe('forbidden');
-  for (const override of [
-    { crew: '' },
-    { host: 'legacy.example.test' },
-    { path: '/mcp', method: 'POST' },
-    { path: '/internal/auth/credentials' },
-    { kind: 'agent' },
-  ]) {
-    expect(
-      (await authenticateRequest(request(token, override), deps)).kind,
-    ).toBe('forbidden');
-  }
-  for (const override of [
-    { aud: ['crew-mate'] },
-    { aud: ['crew-engine', 'kthx-engine'] },
-    { sub: 'legacy' },
-    { iss: `${issuer}/other` },
-  ]) {
-    expect(
-      (
-        await authenticateRequest(
-          request(await sign({ ...claims, ...override })),
-          deps,
-        )
-      ).kind,
-    ).toBe('forbidden');
-  }
-  const legacy = await sign({ ...claims, aud: 'kthx-engine', sub: 'legacy' });
-  expect(
-    (
-      await authenticateRequest(
-        request(legacy, { crew: '', host: 'legacy.example.test' }),
-        deps,
-      )
-    ).kind,
-  ).toBe('authenticated');
 });

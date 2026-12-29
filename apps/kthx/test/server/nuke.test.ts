@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { readConfig } from '../../server/env.ts';
+import { idToken } from '../harness/identity.ts';
 import { ask, withServer } from '../harness/server.ts';
 
-const IDENTITY = 'ops.kthx-tailnet.test';
+const CONTROL = 'crew.kthx-control.test';
 const PROXY = '10.42.0.7';
 const OPERATOR = 'operator@example.test';
 const SOMEBODY = 'somebody@example.test';
 
 const kthx = withServer({
-  identityHost: IDENTITY,
-  tailnetProxies: ['10.42.0.0/16'],
+  controlHost: CONTROL,
   adminLogins: [OPERATOR],
 });
 
@@ -36,12 +36,13 @@ async function claimed(label: string): Promise<Site> {
   return kthx().site(label);
 }
 
-function nuke(login: string | null = OPERATOR, from = PROXY) {
+async function nuke(login: string | null = OPERATOR, from = PROXY) {
+  const token = login === null ? undefined : await idToken(login);
   return kthx().fetch(
     ask('/api/sites', {
       method: 'DELETE',
-      host: IDENTITY,
-      headers: login === null ? {} : { 'tailscale-user-login': login },
+      host: CONTROL,
+      token,
     }),
     peer(from),
   );
@@ -124,20 +125,44 @@ describe('the nuke', () => {
 
   test("is not opened by a site owner's ID token, on any door", async () => {
     const site = await claimed('owner');
-    const refused = await kthx().fetch(
+    const onPublic = await kthx().fetch(
       ask('/api/sites', {
         method: 'DELETE',
         token: site.token,
         address: address(),
       }),
     );
-    expect(refused.status).toBe(401);
+    expect(onPublic.status).toBe(405);
+    const onControl = await kthx().fetch(
+      ask('/api/sites', {
+        method: 'DELETE',
+        host: CONTROL,
+        token: site.token,
+      }),
+    );
+    expect(onControl.status).toBe(403);
+    const viaTunnel = await kthx().fetch(
+      ask('/api/sites', {
+        method: 'DELETE',
+        host: CONTROL,
+        token: site.token,
+        address: address(),
+      }),
+    );
+    expect(viaTunnel.status).toBe(404);
     expect(inBucket(site.name)).toBe(true);
   });
 
-  test('is not opened by a peer this deployment does not believe', async () => {
+  test('ignores tailscale-user-login even from an internal peer', async () => {
     const site = await claimed('forged');
-    const refused = await nuke(OPERATOR, '198.51.100.9');
+    const refused = await kthx().fetch(
+      ask('/api/sites', {
+        method: 'DELETE',
+        host: CONTROL,
+        headers: { 'tailscale-user-login': OPERATOR },
+      }),
+      peer(PROXY),
+    );
     expect(refused.status).toBe(401);
     expect(inBucket(site.name)).toBe(true);
   });
@@ -147,11 +172,9 @@ describe('the nuke', () => {
     const refused = await kthx().fetch(
       ask('/api/sites', {
         method: 'DELETE',
-        host: IDENTITY,
-        headers: {
-          'tailscale-user-login': OPERATOR,
-          origin: `https://${site.host}`,
-        },
+        host: CONTROL,
+        token: await idToken(OPERATOR),
+        headers: { origin: `https://${site.host}` },
       }),
       peer(PROXY),
     );
@@ -164,8 +187,8 @@ describe('the nuke', () => {
     const removed = await kthx().fetch(
       ask(`/api/sites/${site.name}`, {
         method: 'DELETE',
-        host: IDENTITY,
-        headers: { 'tailscale-user-login': OPERATOR },
+        host: CONTROL,
+        token: await idToken(OPERATOR),
       }),
       peer(PROXY),
     );

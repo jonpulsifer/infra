@@ -222,7 +222,7 @@ const SANDBOX_CONFIG: SandboxConfig = {
   kubeContext: 'offsite',
   kubePeers: [],
   labJump: 'capsule.lolwtf.ca',
-  kthx: { origin: 'https://kthx.lolwtf.ca', gcp: null },
+  kthx: { origin: 'https://crew.kthx.dev', gcp: null },
   switchboard: null,
   cache: {
     npmRegistry: 'http://mate-npm-cache.mate.svc.cluster.local:4873',

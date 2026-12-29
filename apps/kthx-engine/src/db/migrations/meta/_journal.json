@@ -470,6 +470,13 @@
       "when": 1786969800000,
       "tag": "0066_draft_agent_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1786969900000,
+      "tag": "0067_household_passkeys",
+      "breakpoints": true
     }
   ]
 }

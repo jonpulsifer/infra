@@ -13,7 +13,6 @@ export const SERVICE_NAMESPACE_VAR = engineEnvVar(
 
 export interface ServedHosts {
   readonly controlPlane: string;
-  readonly tailnet?: string | readonly string[] | null;
   readonly public: string | null;
   readonly hooks?: string;
   readonly builds?: string;
@@ -51,25 +50,26 @@ export function scopeToHost<T extends Record<string, unknown>>(
 ): T {
   const status = routes[STATUS_PATH] as Handler;
   const controlPlane = hosts.controlPlane.toLowerCase();
-  const tailnets = new Set(
-    (Array.isArray(hosts.tailnet) ? hosts.tailnet : [hosts.tailnet]).flatMap(
-      (host) => (host ? [host.toLowerCase()] : []),
-    ),
-  );
   const machine = new Set(
     [hosts.public, ...hosts.inCluster].flatMap((host) =>
       host ? [host.toLowerCase()] : [],
     ),
   );
 
-  const answers = (path: string, host: string | null) =>
-    host !== null &&
-    ((host === hosts.hooks && path === WEBHOOK_PATH) ||
-      (host === hosts.builds && BOSUN_PATHS.some((p) => p === path)) ||
-      host === controlPlane ||
-      tailnets.has(host) ||
-      (MACHINE_PATHS.has(path) && machine.has(host)) ||
-      (PROBE_PATHS.has(path) && isAddress(host)));
+  const answers = (path: string, request: Request) => {
+    const host = hostOf(request);
+    if (host === null) return false;
+    if (host === hosts.hooks && path === WEBHOOK_PATH) return true;
+    if (host === hosts.builds && BOSUN_PATHS.some((p) => p === path)) {
+      return true;
+    }
+    if (host === controlPlane) {
+      return !request.headers.has('cf-connecting-ip');
+    }
+    if (MACHINE_PATHS.has(path) && machine.has(host)) return true;
+    if (PROBE_PATHS.has(path) && isAddress(host)) return true;
+    return false;
+  };
 
   const scoped: Record<string, unknown> = {};
   for (const [path, route] of Object.entries(routes)) {
@@ -79,7 +79,7 @@ export function scopeToHost<T extends Record<string, unknown>>(
     }
     const handler = asHandler(path, route);
     scoped[path] = (request: Request, server: unknown) =>
-      answers(path, hostOf(request))
+      answers(path, request)
         ? handler(request, server)
         : status(request, server);
   }

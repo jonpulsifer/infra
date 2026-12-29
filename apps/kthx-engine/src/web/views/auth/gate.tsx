@@ -1,11 +1,14 @@
-import { ChevronRight, KeyRound, ShieldCheck } from 'lucide-react';
+import { ChevronRight, KeyRound, ShieldCheck, UserPlus } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { Principal } from '../../../commands/types.ts';
-import { CeremonyAbandonedError, enrol, signIn } from '../../auth-client.ts';
-import { Octopus } from '../../components/identity.tsx';
+import {
+  CeremonyAbandonedError,
+  enrol,
+  enrolInvite,
+  signIn,
+} from '../../auth-client.ts';
 import { Roflcopter } from '../../components/roflcopter.tsx';
 import { Wordmark } from '../../components/wordmark.tsx';
-import { isCrewHost } from '../../crew.ts';
 import { Button } from '../../ui/button.tsx';
 import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 import {
@@ -18,39 +21,46 @@ import { Field } from '../../ui/field.tsx';
 export interface GateProps {
   readonly claimed: boolean;
   readonly gatewayUnlinked?: boolean;
-  readonly ownerSignInUrl?: string;
-  readonly localPasskey?: boolean;
-  readonly crewSignIn?: boolean;
   readonly onSignedIn: (principal: Principal) => void;
+}
+
+function readInviteTokenFromUrl(): string | null {
+  if (typeof location === 'undefined') return null;
+  const hash = location.hash.replace(/^#/, '');
+  const hashMatch = /^enrol-invite=(.+)$/.exec(hash);
+  if (hashMatch?.[1]) {
+    try {
+      return decodeURIComponent(hashMatch[1]).trim() || null;
+    } catch {
+      return null;
+    }
+  }
+  const param = new URLSearchParams(location.search).get('invite')?.trim();
+  return param || null;
 }
 
 export function Gate({
   claimed,
   gatewayUnlinked = false,
-  ownerSignInUrl,
-  localPasskey = false,
-  crewSignIn = false,
   onSignedIn,
 }: GateProps) {
-  if (crewSignIn && isCrewHost()) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center gap-5 p-6 text-center">
-        <Octopus className="size-16 text-pink-400" />
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Sign in to Crew
-        </h1>
-        <p className="text-muted-foreground text-sm">
-          Connect to Tailscale with your household account to continue.
-        </p>
-        <Button onClick={() => location.reload()}>Continue on Tailscale</Button>
-      </main>
-    );
-  }
-  const passkey = claimed ? (
-    <SignIn gatewayUnlinked={gatewayUnlinked} onSignedIn={onSignedIn} />
-  ) : (
-    <Enrol onSignedIn={onSignedIn} />
+  const [inviteToken, setInviteToken] = useState<string | null>(() =>
+    readInviteTokenFromUrl(),
   );
+
+  const clearInvite = () => {
+    setInviteToken(null);
+    if (typeof history !== 'undefined' && typeof location !== 'undefined') {
+      const next = location.pathname;
+      history.replaceState(null, '', next);
+    }
+  };
+
+  const handleSignedIn = (principal: Principal) => {
+    if (inviteToken !== null) clearInvite();
+    onSignedIn(principal);
+  };
+
   return (
     <>
       <Roflcopter />
@@ -58,46 +68,23 @@ export function Gate({
         <div className="flex flex-col items-center gap-2 text-center">
           <Wordmark setting="hero" className="text-foreground" />
           <p className="text-sm text-muted-foreground">
-            Deploy to your own clusters and cloud projects. One button, one
-            release.
+            Crew and kthx — chat, apps, and sites in one place.
           </p>
           <Installation />
         </div>
-        {crewSignIn || (ownerSignInUrl && (!localPasskey || !claimed)) ? (
-          <>
-            <Card>
-              <CardHeader>
-                <CardTitle>Sign in with your household identity</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <p className="text-sm text-muted-foreground">
-                  Connect to Tailscale with your household account. No passkey
-                  or enrolment token is required.
-                </p>
-                <Button asChild>
-                  <a href={crewSignIn ? '/__crew/login' : ownerSignInUrl}>
-                    Continue on Tailscale
-                  </a>
-                </Button>
-              </CardContent>
-            </Card>
-            {!crewSignIn && (
-              <Collapsible>
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm">
-                    {claimed
-                      ? 'Use a passkey instead'
-                      : 'Set up a fallback passkey (owner only)'}
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="mt-2">
-                  {passkey}
-                </CollapsibleContent>
-              </Collapsible>
-            )}
-          </>
+        {inviteToken ? (
+          <AcceptInvite
+            token={inviteToken}
+            onSignedIn={handleSignedIn}
+            onCancel={clearInvite}
+          />
+        ) : claimed ? (
+          <SignIn
+            gatewayUnlinked={gatewayUnlinked}
+            onSignedIn={handleSignedIn}
+          />
         ) : (
-          passkey
+          <Enrol onSignedIn={handleSignedIn} />
         )}
       </main>
     </>
@@ -147,6 +134,49 @@ function useCeremony(onSignedIn: (principal: Principal) => void) {
   return { error, running, run };
 }
 
+function AcceptInvite({
+  token,
+  onSignedIn,
+  onCancel,
+}: {
+  token: string;
+  onSignedIn: (p: Principal) => void;
+  onCancel: () => void;
+}) {
+  const { error, running, run } = useCeremony(onSignedIn);
+
+  return (
+    <Card>
+      <CardHeader>
+        <UserPlus
+          aria-hidden="true"
+          className="mt-0.5 size-4 text-muted-foreground"
+        />
+        <div>
+          <CardTitle>Accept invite &amp; create a passkey</CardTitle>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Create a passkey on this device to join the household console.
+          </p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Problem>{error}</Problem>
+        <Button
+          disabled={running}
+          onClick={() => void run(() => enrolInvite(token))}
+        >
+          <KeyRound aria-hidden="true" />
+          {running ? 'Waiting for your passkey…' : 'Create passkey & sign in'}
+        </Button>
+        <Button variant="ghost" size="sm" disabled={running} onClick={onCancel}>
+          Sign in with an existing passkey instead
+        </Button>
+        <Ceremony running={running} />
+      </CardContent>
+    </Card>
+  );
+}
+
 function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
   const [token, setToken] = useState('');
   const { error, running, run } = useCeremony(onSignedIn);
@@ -161,8 +191,8 @@ function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
         <div>
           <CardTitle>Claim this installation</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Installation owners only. Use the one-time enrolment token to set up
-            an owner passkey. Household members sign in through Tailscale.
+            Installation owner only. Use the one-time enrolment token to set up
+            your passkey. Household members join with an invite link.
           </p>
         </div>
       </CardHeader>
@@ -216,7 +246,7 @@ function SignIn({
         <div>
           <CardTitle>Sign in</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Your passkey is all this needs — there is no username here.
+            Your passkey is all this needs — there is no password here.
           </p>
           {gatewayUnlinked && (
             <p className="mt-2 text-xs text-muted-foreground">
@@ -237,7 +267,7 @@ function SignIn({
               aria-hidden="true"
               className="size-3.5 text-muted-foreground transition-transform"
             />
-            <span>Recover with a rotated token</span>
+            <span>Recover owner access with a rotated token</span>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className="data-[state=closed]:hidden">
             <form
@@ -249,12 +279,10 @@ function SignIn({
             >
               <p className="text-xs text-muted-foreground">
                 Rotate{' '}
-                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
-                or{' '}
-                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>,
-                its old name, in this installation&apos;s Secret first.
-                Enrolling with the new value replaces every passkey and ends
-                every existing session.
+                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>{' '}
+                in this installation&apos;s Secret first. Enrolling with the new
+                value replaces the owner&apos;s passkeys and ends the
+                owner&apos;s existing sessions.
               </p>
               <Field
                 name="recovery-token"
@@ -271,7 +299,9 @@ function SignIn({
                 disabled={running || token.trim() === ''}
               >
                 <ShieldCheck aria-hidden="true" />
-                {running ? 'Waiting for your passkey…' : 'Replace the passkey'}
+                {running
+                  ? 'Waiting for your passkey…'
+                  : 'Replace owner passkey'}
               </Button>
             </form>
           </CollapsibleContent>

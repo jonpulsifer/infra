@@ -14,7 +14,10 @@ import { THEMES, useTheme } from '../../theme.ts';
 import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
+import { HouseholdAccess } from '../auth/household-access.tsx';
+import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
+import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { useSessionSnapshot } from '../mate/lib/sessions-store.ts';
 import { MateSettingsPanel } from '../mate/settings.tsx';
 import { RepositoriesScreen } from '../repos/list.tsx';
@@ -247,6 +250,8 @@ export function SettingsScreen({
               path={route?.path ?? path}
               onNavigate={onNavigate}
             />
+            {page.id === 'account' && <OperatorPasskeys />}
+            {page.id === 'account' && owner && <HouseholdAccess />}
             {page.id === 'appearance' && <Appearance />}
             {page.id === 'channels' && <ExternalMcp />}
           </SettingsDrafts>

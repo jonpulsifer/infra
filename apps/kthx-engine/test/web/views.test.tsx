@@ -54,78 +54,25 @@ const RED = Object.entries(DEPLOY_SCENARIOS).filter(
 );
 
 describe('installation sign-in', () => {
-  test.each([false, true])(
-    'leads with household sign-in when configured (passkey enrolled: %s)',
-    (claimed) => {
-      const url = 'https://kthx.tailnet.example.test/';
-      const markup = renderToStaticMarkup(
-        <Gate
-          claimed={claimed}
-          ownerSignInUrl={url}
-          onSignedIn={() => undefined}
-        />,
-      );
-
-      expect(markup).toContain(`href="${url}"`);
-      expect(markup).toContain('Continue on Tailscale');
-      expect(markup).toContain(
-        claimed ? 'Use a passkey instead' : 'Set up a fallback passkey',
-      );
-      expect(markup).not.toContain('name="enrolment-token"');
-    },
-  );
-
-  test.each([true, false])(
-    'Crew offers only same-host sign-in after logout (claimed: %s)',
-    (claimed) => {
-      const markup = renderToStaticMarkup(
-        <Gate
-          claimed={claimed}
-          crewSignIn
-          localPasskey
-          onSignedIn={() => undefined}
-        />,
-      );
-      expect(markup).toContain('href="/__crew/login"');
-      expect(markup).not.toContain('Use a passkey instead');
-      expect(markup).not.toContain('fallback passkey');
-      expect(markup).not.toContain('enrolment-token');
-    },
-  );
-
-  test('a callback without an owner passkey still leads with Tailscale', () => {
+  test('renders passkey enrolment when unclaimed', () => {
     const markup = renderToStaticMarkup(
-      <Gate
-        claimed={false}
-        localPasskey
-        ownerSignInUrl="https://console.example.test/"
-        onSignedIn={() => undefined}
-      />,
+      <Gate claimed={false} onSignedIn={() => undefined} />,
     );
-    expect(markup).toContain('Continue on Tailscale');
-    expect(markup).not.toContain('name="enrolment-token"');
+    expect(markup).toContain('Claim this installation');
+    expect(markup).toContain('name="enrolment-token"');
+    expect(markup).toContain('Enrol a passkey');
+    expect(markup).not.toContain('Tailscale');
   });
 
-  test('keeps local passkey sign-in on the callback host', () => {
-    const markup = renderToStaticMarkup(
-      <Gate
-        claimed
-        localPasskey
-        ownerSignInUrl="https://other.example.test/"
-        onSignedIn={() => undefined}
-      />,
-    );
-    expect(markup).toContain('Continue with a passkey');
-    expect(markup).not.toContain('Continue on Tailscale');
-  });
-
-  test('offers recovery with a rotated enrolment token', () => {
+  test('renders passkey sign-in and recovery when claimed', () => {
     const markup = renderToStaticMarkup(
       <Gate claimed={true} onSignedIn={() => undefined} />,
     );
-
-    expect(markup).toContain('Recover with a rotated token');
+    expect(markup).toContain('Continue with a passkey');
+    expect(markup).toContain('Recover owner access with a rotated token');
     expect(markup).toContain('name="recovery-token"');
+    expect(markup).not.toContain('Tailscale');
+    expect(markup).not.toContain('/__crew/login');
   });
 
   test('offers the existing passkey sign-in when an identity is refused', () => {

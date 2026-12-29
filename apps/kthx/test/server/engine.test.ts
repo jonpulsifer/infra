@@ -1,4 +1,7 @@
 import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { base64urlEncode } from '@repo/archive/bytes';
 import {
   ENGINE_PAGE,
@@ -14,10 +17,10 @@ import {
   type EngineConfig,
   readConfig,
 } from '../../server/env.ts';
+import { idToken } from '../harness/identity.ts';
 import { ask, OWNER, withServer, ZONE } from '../harness/server.ts';
 
 const CONTROL = 'ops.kthx-engine.test';
-const IDENTITY = 'ops.kthx-tailnet.test';
 const PROXY = '10.42.0.7';
 const OPERATOR = 'operator@example.test';
 const AUDIENCE = 'kthx';
@@ -153,8 +156,6 @@ const ENGINE = issue();
 
 const kthx = withServer({
   controlHost: CONTROL,
-  identityHost: IDENTITY,
-  tailnetProxies: ['10.42.0.0/16'],
   adminLogins: [OPERATOR],
   engine: { issuer: ENGINE.issuer, audience: AUDIENCE, subject: SUBJECT },
 });
@@ -259,7 +260,7 @@ describe('the engine credential', () => {
   });
 
   test('is never on the public or tailnet hosts', async () => {
-    for (const host of [ZONE, IDENTITY, `x.${ZONE}`]) {
+    for (const host of [ZONE, 'other.example.test', `x.${ZONE}`]) {
       const answer = await engine('/sites', { host });
       expect(answer.status).toBe(404);
       expect(answer.body.code).not.toBe('NOT_ENGINE');
@@ -774,8 +775,8 @@ describe('reservations', () => {
     const nuked = await kthx().fetch(
       ask('/api/sites', {
         method: 'DELETE',
-        host: IDENTITY,
-        headers: { 'tailscale-user-login': OPERATOR },
+        host: CONTROL,
+        token: await idToken(OPERATOR),
       }),
       {
         requestIP: () => ({ address: PROXY, port: 1, family: 'IPv4' }),
@@ -820,6 +821,32 @@ describe('the config', () => {
     }
   });
 
+  test('reads KTHX_ENGINE_JWKS_FILE and falls back to it when the issuer is unreachable', async () => {
+    const down = issue([SIGNER], { down: true });
+    const dir = await mkdtemp(join(tmpdir(), 'kthx-jwks-'));
+    const jwksFile = join(dir, 'jwks.json');
+    try {
+      await writeFile(jwksFile, JSON.stringify({ keys: [SIGNER.jwk] }));
+      expect(
+        readConfig({ ...env, KTHX_ENGINE_JWKS_FILE: jwksFile }).engine,
+      ).toEqual({
+        issuer: 'https://oidc.example.test/offsite',
+        audience: AUDIENCE,
+        subject: SUBJECT,
+        jwksFile,
+      });
+      const keys = new EngineKeys({
+        issuer: down.issuer,
+        audience: AUDIENCE,
+        subject: SUBJECT,
+        jwksFile,
+      });
+      expect(await keys.verify(await mint(down))).toEqual({ ok: true });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test('refuses an issuer over plain http anywhere but loopback', () => {
     expect(() =>
       readConfig({ ...env, KTHX_ENGINE_ISSUER: 'http://oidc.example.test/x' }),
@@ -828,50 +855,5 @@ describe('the config', () => {
       readConfig({ ...env, KTHX_ENGINE_ISSUER: 'http://127.0.0.1:9/x' }).engine
         ?.issuer,
     ).toBe('http://127.0.0.1:9/x');
-    expect(
-      readConfig({
-        ...env,
-        KTHX_ENGINE_EXTRA_ISSUERS:
-          'https://oidc.example.test/folly/, https://oidc.example.test/offsite',
-      }).engine,
-    ).toEqual({
-      issuer: 'https://oidc.example.test/offsite',
-      extraIssuers: ['https://oidc.example.test/folly'],
-      audience: AUDIENCE,
-      subject: SUBJECT,
-    });
-  });
-
-  test('verifies extra issuers independently without cross-issuer key confusion', async () => {
-    const primary = issue([SIGNER]);
-    const secondary = issue([EC_SIGNER]);
-    const down = issue([SIGNER], { down: true });
-    const keys = new EngineKeys({
-      issuer: primary.issuer,
-      extraIssuers: [secondary.issuer, down.issuer],
-      audience: AUDIENCE,
-      subject: SUBJECT,
-    });
-    expect(await keys.verify(await mint(primary))).toEqual({ ok: true });
-    expect(await keys.verify(await mint(secondary, {}, EC_SIGNER))).toEqual({
-      ok: true,
-    });
-    expect(
-      await keys.verify(await mint(primary, { iss: secondary.issuer }, SIGNER)),
-    ).toMatchObject({ ok: false, code: 'NOT_ENGINE', check: 'kid' });
-    expect(
-      await keys.verify(
-        await mint(primary, { iss: 'https://oidc.example.test/unknown' }),
-      ),
-    ).toMatchObject({ ok: false, code: 'NOT_ENGINE', check: 'iss' });
-    const errors = spyOn(console, 'error').mockImplementation(() => undefined);
-    try {
-      expect(await keys.verify(await mint(down))).toMatchObject({
-        ok: false,
-        code: 'ISSUER_UNREACHABLE',
-      });
-    } finally {
-      errors.mockRestore();
-    }
   });
 });

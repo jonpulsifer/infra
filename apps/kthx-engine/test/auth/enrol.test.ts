@@ -4,7 +4,6 @@ import {
   completeEnrolment,
   type EnrolmentDeps,
 } from '../../src/auth/enrol.ts';
-import { readSessionState } from '../../src/auth/gateway.ts';
 import { bindInstallationOwner } from '../../src/auth/owner.ts';
 import {
   beginSignIn,
@@ -137,126 +136,63 @@ describe('a named installation owner', () => {
     });
   });
 
-  test('Crew keeps the owner identity separate from members and recovery credentials', async () => {
+  test('keeps the bound owner when multiple household accounts exist', async () => {
     const deps = depsWith();
     const owner = await bindInstallationOwner(deps, login);
-    const session = (user: string, role: string) =>
-      readSessionState(
-        new Request(RELYING_PARTY.origin, {
-          headers: {
-            'x-kthx-proxy-auth': 'Bearer valid',
-            'X-Kthx-Crew-Session': '1',
-            'x-kthx-person-id': user.slice(0, user.indexOf('@')),
-            'x-kthx-person-name': 'Crew display',
-            'x-kthx-person-login': user,
-            'x-kthx-role': role,
-          },
-        }),
-        {
-          ...deps,
-          owner,
-          gateway: null,
-          ownerSignInUrl: 'https://other.example.test/',
-          proxy: { verify: async (token) => token === 'valid' },
-        },
-      );
-    expect(await session('member@example.test', 'member')).toMatchObject({
-      crewSignIn: true,
-      principal: { id: 'member', installationOwner: false, role: 'member' },
+    await deps.db.insert(users).values({
+      displayName: 'Alice',
+      personId: 'alice',
+      login: 'alice@example.test',
+      role: 'member',
+      isOwner: false,
+      createdAt: deps.clock.now(),
     });
-    expect(
-      (await session('admin@example.test', 'admin')).principal
-        ?.installationOwner,
-    ).toBe(false);
-    const state = await session(login, 'admin');
-    expect(state.ownerSignInUrl).toBeUndefined();
-    expect(state.principal).toMatchObject({
-      id: owner.id,
-      personId: 'owner',
-      installationOwner: true,
-    });
-    expect(await deps.db.select().from(credentials)).toHaveLength(0);
-    expect((await deps.db.select().from(users))[0]?.displayName).not.toBe(
-      'Crew display',
-    );
+    expect(await bindInstallationOwner(deps, login)).toEqual(owner);
   });
 
-  test('only a verified session for the bound owner updates the passkey name', async () => {
+  test('owner recovery enrolment preserves household member credentials and sessions', async () => {
     const deps = depsWith();
     const owner = await bindInstallationOwner(deps, login);
-    const profile = {
-      ...deps,
-      owner,
-      gateway: null,
-      proxy: { verify: async (token: string | null) => token === 'valid' },
-    };
-    const tailnet = (
-      name: string,
-      user = login,
-      role = 'admin',
-      token = 'valid',
-    ) =>
-      readSessionState(
-        new Request(RELYING_PARTY.origin, {
-          headers: {
-            'x-kthx-proxy-auth': 'Bearer ' + token,
-            'x-kthx-person-id': 'owner',
-            'x-kthx-person-login': user,
-            'x-kthx-role': role,
-            'x-kthx-person-name': Buffer.from(name).toString('latin1'),
-          },
-        }),
-        profile,
-      );
-    const name = 'Alex Büller';
-    const common = {
-      id: owner.id,
-      displayName: name,
-      personLogin: login,
-      installationOwner: true,
-      role: 'admin',
-      kind: 'human',
-    };
-    expect((await tailnet(name, login.toUpperCase())).principal).toMatchObject({
-      ...common,
-      personId: 'owner',
+    await enrol({ ...deps, owner });
+
+    const [member] = await deps.db
+      .insert(users)
+      .values({
+        displayName: 'Alice',
+        personId: 'alice',
+        login: 'alice@example.test',
+        role: 'member',
+        isOwner: false,
+        createdAt: deps.clock.now(),
+      })
+      .returning();
+    await deps.db.insert(credentials).values({
+      userId: member!.id,
+      credentialId: 'member-cred-1',
+      publicKey: 'member-key-1',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: deps.clock.now(),
     });
-    await tailnet('Wrong user', 'other@example.test');
-    await tailnet('Not admin', login, 'member');
-    expect(
-      (await tailnet('Forged', login, 'admin', 'invalid')).principal,
-    ).toBeNull();
-    const { begun, completed, authenticator } = await enrol(profile);
-    expect(begun).toMatchObject({
-      value: { userName: login, displayName: name },
+    await deps.db.insert(sessions).values({
+      tokenHash: 'member-session-hash',
+      userId: member!.id,
+      expiresAt: new Date('2026-02-01T00:00:00Z'),
+      createdAt: deps.clock.now(),
     });
-    if (!completed?.ok || !authenticator) throw new Error('enrol failed');
-    expect(completed.value.principal).toMatchObject(common);
-    const browser = new Request(RELYING_PARTY.origin, {
-      headers: {
-        cookie: `${SESSION_COOKIE}=${completed.value.token}`,
-        'x-kthx-person-name': 'Spoofed',
-      },
-    });
-    expect((await readSessionState(browser, profile)).principal).toMatchObject(
-      common,
+
+    const rotated = { ...deps, owner, enrolmentToken: 'rotated-owner-token' };
+    const recovery = await enrol(rotated, 'rotated-owner-token');
+    expect(recovery.completed?.ok).toBe(true);
+
+    const remainingCreds = await deps.db.select().from(credentials);
+    expect(remainingCreds.some((c) => c.credentialId === 'member-cred-1')).toBe(
+      true,
     );
-    const renamed = 'Alex Smith';
-    await tailnet(renamed);
-    expect((await readSessionState(browser, profile)).principal).toMatchObject({
-      ...common,
-      displayName: renamed,
-    });
-    const challenge = await beginSignIn(profile);
-    if (!challenge.ok) throw new Error('begin sign-in failed');
+    const remainingSessions = await deps.db.select().from(sessions);
     expect(
-      await completeSignIn(
-        profile,
-        await authenticator.assert(challenge.value.challenge),
-      ),
-    ).toMatchObject({
-      value: { principal: { ...common, displayName: renamed } },
-    });
+      remainingSessions.some((s) => s.tokenHash === 'member-session-hash'),
+    ).toBe(true);
   });
 
   test('keeps the legacy passkey, browser session and agent token on the same account', async () => {

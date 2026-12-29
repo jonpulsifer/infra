@@ -36,6 +36,7 @@ export interface ProxyAuthConfig {
   readonly issuer: string | readonly string[];
   readonly audience: string;
   readonly subject: string | readonly string[];
+  readonly jwksFile?: string | null;
 }
 
 export interface ProxyAuthenticator {
@@ -48,16 +49,23 @@ class IssuerKeyCache {
   readonly #issuer: string;
   readonly #fetch: FetchFn;
   readonly #now: () => number;
+  readonly #jwksFile: string | null;
   #keys: Map<string, SigningKey> | null = null;
   #loadedAt = Number.NEGATIVE_INFINITY;
   #retryAt = Number.NEGATIVE_INFINITY;
   #kidReloadAt = Number.NEGATIVE_INFINITY;
   #loading: Promise<void> | null = null;
 
-  constructor(issuer: string, fetch: FetchFn, now: () => number) {
+  constructor(
+    issuer: string,
+    fetch: FetchFn,
+    now: () => number,
+    jwksFile: string | null = null,
+  ) {
     this.#issuer = issuer;
     this.#fetch = fetch;
     this.#now = now;
+    this.#jwksFile = jwksFile;
   }
 
   async keyFor(kid: string): Promise<SigningKey | null> {
@@ -108,6 +116,20 @@ class IssuerKeyCache {
   }
 
   async #read(): Promise<Map<string, SigningKey>> {
+    const jwks = await this.#loadJwks().catch(async (cause) => {
+      if (this.#jwksFile) {
+        return this.#readLocalJwks(this.#jwksFile);
+      }
+      throw cause;
+    });
+    const keys = await importJwks(jwks);
+    if (keys.size === 0) {
+      throw new Error('JWKS has no usable keys');
+    }
+    return keys;
+  }
+
+  async #loadJwks(): Promise<Record<string, unknown>> {
     const issuer = this.#issuer;
     const discovery = await this.#json(
       `${issuer}/.well-known/openid-configuration`,
@@ -119,36 +141,20 @@ class IssuerKeyCache {
     if (jwksUri.origin !== new URL(issuer).origin) {
       throw new Error('jwks_uri origin mismatch');
     }
-    const jwks = await this.#json(jwksUri.href);
-    const keys = new Map<string, SigningKey>();
-    for (const jwk of Array.isArray(jwks.keys) ? jwks.keys : []) {
-      if (typeof jwk !== 'object' || jwk === null) continue;
-      const { kty, kid, alg, use, n, e, crv, x, y } = jwk as Record<
-        string,
-        unknown
-      >;
-      if (typeof kid !== 'string') continue;
-      if (use !== undefined && use !== 'sig') continue;
-      if (kty === 'RSA') {
-        if (alg !== undefined && alg !== 'RS256') continue;
-        if (typeof n !== 'string' || typeof e !== 'string') continue;
-        const imported = await crypto.subtle
-          .importKey('jwk', { kty, n, e }, RS256, false, ['verify'])
-          .catch(() => null);
-        if (imported !== null) keys.set(kid, { alg: 'RS256', key: imported });
-      } else if (kty === 'EC' && crv === 'P-384') {
-        if (alg !== undefined && alg !== 'ES384') continue;
-        if (typeof x !== 'string' || typeof y !== 'string') continue;
-        const imported = await crypto.subtle
-          .importKey('jwk', { kty, crv, x, y }, ES384_IMPORT, false, ['verify'])
-          .catch(() => null);
-        if (imported !== null) keys.set(kid, { alg: 'ES384', key: imported });
-      }
+    return this.#json(jwksUri.href);
+  }
+
+  async #readLocalJwks(filePath: string): Promise<Record<string, unknown>> {
+    const text = await Bun.file(filePath).text();
+    const parsed: unknown = JSON.parse(text);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      throw new Error('local JWKS is not an object');
     }
-    if (keys.size === 0) {
-      throw new Error('JWKS has no usable keys');
-    }
-    return keys;
+    return parsed as Record<string, unknown>;
   }
 
   async #json(url: string): Promise<Record<string, unknown>> {
@@ -200,7 +206,10 @@ export class OidcProxyVerifier implements ProxyAuthenticator {
     for (const raw of list) {
       const issuer = raw.replace(/\/+$/, '');
       if (!issuer || this.#issuers.has(issuer)) continue;
-      this.#issuers.set(issuer, new IssuerKeyCache(issuer, fetchFn, this.#now));
+      this.#issuers.set(
+        issuer,
+        new IssuerKeyCache(issuer, fetchFn, this.#now, config.jwksFile ?? null),
+      );
     }
   }
 
@@ -406,6 +415,37 @@ export async function authenticateAgentProxyRequest(
       ...(discovery ? { discovery: true } : {}),
     },
   };
+}
+
+async function importJwks(
+  jwks: Record<string, unknown>,
+): Promise<Map<string, SigningKey>> {
+  const keys = new Map<string, SigningKey>();
+  for (const jwk of Array.isArray(jwks.keys) ? jwks.keys : []) {
+    if (typeof jwk !== 'object' || jwk === null) continue;
+    const { kty, kid, alg, use, n, e, crv, x, y } = jwk as Record<
+      string,
+      unknown
+    >;
+    if (typeof kid !== 'string') continue;
+    if (use !== undefined && use !== 'sig') continue;
+    if (kty === 'RSA') {
+      if (alg !== undefined && alg !== 'RS256') continue;
+      if (typeof n !== 'string' || typeof e !== 'string') continue;
+      const imported = await crypto.subtle
+        .importKey('jwk', { kty, n, e }, RS256, false, ['verify'])
+        .catch(() => null);
+      if (imported !== null) keys.set(kid, { alg: 'RS256', key: imported });
+    } else if (kty === 'EC' && crv === 'P-384') {
+      if (alg !== undefined && alg !== 'ES384') continue;
+      if (typeof x !== 'string' || typeof y !== 'string') continue;
+      const imported = await crypto.subtle
+        .importKey('jwk', { kty, crv, x, y }, ES384_IMPORT, false, ['verify'])
+        .catch(() => null);
+      if (imported !== null) keys.set(kid, { alg: 'ES384', key: imported });
+    }
+  }
+  return keys;
 }
 
 function parseJsonSegment(segment: string): Record<string, unknown> | null {

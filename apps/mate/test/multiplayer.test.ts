@@ -6,7 +6,12 @@ import { MemoryArtifactStore } from '../src/site-tools.ts';
 import { MemoryMemberStore, MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { WebChannel, webRef } from '../src/web.ts';
-import { busy, LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import {
+  busy,
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
+  WebApi,
+} from '../src/web-api.ts';
 import { WebCalls } from '../src/web-call.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
@@ -162,7 +167,7 @@ describe('multiplayer threads backend', () => {
         updateSettings: async () => ({}) as never,
       },
       models: ['test/one', 'test/two'],
-      trustedProxies: ['127.0.0.1/32', '::1'],
+      proxyAuth: { verify: async (token) => token === 'valid' },
       defaultVoice: () => false,
       clock,
       log,
@@ -183,7 +188,8 @@ describe('multiplayer threads backend', () => {
       return fetch(`${url}${path}`, {
         method,
         headers: {
-          [LOGIN_HEADER]: opts.login ?? JO,
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: opts.login ?? JO,
           ...(method !== 'GET' ? { origin: url } : {}),
           ...(opts.body !== undefined
             ? { 'content-type': 'application/json' }

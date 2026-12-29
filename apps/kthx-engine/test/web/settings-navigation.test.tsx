@@ -86,10 +86,17 @@ test('settings destinations, callbacks, and Crew paths resolve precisely', () =>
     '<h2 class="text-2xl font-semibold tracking-tight">Deployment targets',
   );
   expect(render('/settings/identity')).not.toContain('Owner passkeys');
-  expect(render('/auth/passkeys')).toContain('Owner passkeys');
+  expect(render('/auth/passkeys')).toContain('Passkeys');
   expect(
     render('/auth/passkeys', { ...owner, installationOwner: false }),
-  ).toContain('Access required');
+  ).toContain('Passkeys');
+  expect(render('/auth/passkeys', { ...owner, kind: 'agent' })).toContain(
+    'Access required',
+  );
+  expect(render('/settings/account')).toContain('Household passkeys');
+  expect(
+    render('/settings/account', { ...owner, installationOwner: false }),
+  ).not.toContain('Household passkeys');
   expect(render('/settings/identity')).not.toContain('Impersonate a member');
 });
 

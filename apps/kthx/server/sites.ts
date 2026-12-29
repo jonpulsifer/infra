@@ -164,12 +164,13 @@ export async function sitesApi(
   const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await siteRoleOf(ctx, marker);
-  if (
-    method === 'DELETE' &&
-    (role === 'admin' || opensZone(ctx.caller, ctx.config))
-  ) {
-    await deleteSite(ctx, name);
-    return empty(ctx.id);
+  if (method === 'DELETE') {
+    const login =
+      role === 'admin' ? null : (ctx.caller.login ?? (await ctx.identity()));
+    if (role === 'admin' || opensZone(ctx.caller, ctx.config, login)) {
+      await deleteSite(ctx, name);
+      return empty(ctx.id);
+    }
   }
   if (method === 'GET' && roleSatisfies(role, 'viewer')) {
     return ok(await report(ctx, marker), ctx.id);
@@ -409,21 +410,27 @@ export async function nameStatus(ctx: Ctx, segment: string): Promise<Response> {
   return ok({ name, ...(await nameStanding(ctx, name)) }, ctx.id);
 }
 
-export function opensZone(caller: Caller, config: Config): boolean {
+export function opensZone(
+  caller: Caller,
+  config: Config,
+  login: string | null = caller.login,
+): boolean {
+  const normalized = login?.trim().toLowerCase() ?? null;
   return (
     config.adminLogins.length > 0 &&
-    caller.login !== null &&
-    config.adminLogins.includes(caller.login)
+    normalized !== null &&
+    config.adminLogins.includes(normalized)
   );
 }
 
 async function nuke(request: Request, ctx: Ctx): Promise<Response> {
   if (ctx.config.adminLogins.length === 0) return refuse('NOT_FOUND', ctx.id);
+  if (!ctx.caller.control) return refuse('METHOD_NOT_ALLOWED', ctx.id);
   if (!sameOrigin(request, ctx.host, ctx.port)) {
     return refuse('FORBIDDEN', ctx.id);
   }
-  const login = ctx.caller.login;
-  if (!opensZone(ctx.caller, ctx.config)) {
+  const login = ctx.caller.login ?? (await ctx.identity());
+  if (!opensZone(ctx.caller, ctx.config, login)) {
     logCause(
       ctx.id,
       'the nuke',
