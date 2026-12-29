@@ -40,7 +40,6 @@ import { type ClientRoute, webRoutes } from './routes.ts';
 import { STATUS_PATH } from './status-route.ts';
 import { type StreamSocketData, streamWebSocket } from './streams.ts';
 
-export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
 export const OWNER_LOGIN_VAR = engineEnvVar('KTHX_ENGINE_OWNER_LOGIN');
 export const PROXY_ISSUER_VAR = engineEnvVar('KTHX_ENGINE_PROXY_ISSUER');
 export const PROXY_AUDIENCE_VAR = engineEnvVar('KTHX_ENGINE_PROXY_AUDIENCE');
@@ -234,7 +233,6 @@ export async function start(
       name: manifest.installation.name,
       origin: `https://${manifest.controlPlane.hostname}`,
     },
-    enrolmentToken: readEnv(Bun.env, ENROLMENT_TOKEN_VAR)?.trim() || null,
     gateway: manifest.auth.gateway,
   };
 

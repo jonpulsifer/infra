@@ -194,7 +194,6 @@ describe('proxy OIDC authentication and member role gating', () => {
         name: 'kthx',
         origin: 'https://crew.example.test',
       },
-      enrolmentToken: null,
       gateway: null,
       authenticate: async () => ({ kind: 'authenticated', principal: member }),
     } as never);

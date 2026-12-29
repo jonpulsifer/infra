@@ -1,9 +1,9 @@
-import { equalText } from '@repo/archive/bytes';
-import { and, eq, or } from 'drizzle-orm';
-import { credentials, enrolments, sessions, users } from '../db/schema.ts';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { Database } from '../db/client.ts';
+import { credentials, sessions, users } from '../db/schema.ts';
 import { issueChallenge, spendChallenge } from './challenge.ts';
 import {
-  hashToken,
+  isClaimed,
   type OpenedSession,
   openSession,
   readChallenge,
@@ -12,10 +12,10 @@ import { type AuthDeps, type AuthResult, authFailed, authOk } from './types.ts';
 import { SUPPORTED_ALGORITHMS, verifyRegistration } from './webauthn.ts';
 
 const OPERATOR_NAME = 'Operator';
+const ALREADY_CLAIMED_MESSAGE =
+  'this installation has already been claimed — reset owner access from the cluster to claim again';
 
-export interface EnrolmentDeps extends AuthDeps {
-  readonly enrolmentToken: string | null;
-}
+export type EnrolmentDeps = AuthDeps;
 
 export interface EnrolmentChallenge {
   readonly challenge: string;
@@ -27,40 +27,12 @@ export interface EnrolmentChallenge {
   readonly residentKey: 'required';
 }
 
-async function checkToken(
-  deps: EnrolmentDeps,
-  presented: string,
-): Promise<{ ok: true; hash: string } | AuthResult<never>> {
-  const shipped = deps.enrolmentToken;
-  if (shipped === null || shipped === '' || !equalText(shipped, presented)) {
-    return authFailed(
-      'TOKEN_INVALID',
-      'that is not the enrolment token this installation shipped with',
-    );
-  }
-
-  const hash = await hashToken(presented);
-  const [spent] = await deps.db
-    .select({ id: enrolments.id })
-    .from(enrolments)
-    .where(eq(enrolments.tokenHash, hash));
-
-  if (spent !== undefined) {
-    return authFailed(
-      'TOKEN_SPENT',
-      'this installation has already been claimed with that token — to recover, rotate it in the installation Secret and enrol again',
-    );
-  }
-
-  return { ok: true, hash };
-}
-
 export async function beginEnrolment(
   deps: EnrolmentDeps,
-  input: { readonly token: string },
 ): Promise<AuthResult<EnrolmentChallenge>> {
-  const token = await checkToken(deps, input.token);
-  if (!('hash' in token)) return token;
+  if (await isClaimed(deps)) {
+    return authFailed('ALREADY_CLAIMED', ALREADY_CLAIMED_MESSAGE);
+  }
 
   let displayName = OPERATOR_NAME;
   if (deps.owner) {
@@ -82,7 +54,6 @@ export async function beginEnrolment(
 }
 
 export interface EnrolmentResponse {
-  readonly token: string;
   readonly credentialId: string;
   readonly publicKey: string;
   readonly algorithm: number;
@@ -101,9 +72,6 @@ export async function completeEnrolment(
       'that enrolment was not one this installation had open — try again',
     );
   }
-
-  const token = await checkToken(deps, response.token);
-  if (!('hash' in token)) return token;
 
   const verdict = await verifyRegistration({
     authenticatorData: response.authenticatorData,
@@ -138,12 +106,26 @@ export async function completeEnrolment(
   const now = deps.clock.now();
 
   const user = await deps.db.transaction(async (tx) => {
+    await tx.execute(
+      sql`lock table ${credentials} in share row exclusive mode`,
+    );
+    const [claimed] = await tx
+      .select({ id: credentials.id })
+      .from(credentials)
+      .innerJoin(users, eq(credentials.userId, users.id))
+      .where(
+        and(
+          eq(users.isOwner, true),
+          eq(credentials.rpId, deps.relyingParty.id),
+        ),
+      )
+      .limit(1);
+    if (claimed !== undefined) return null;
+
     const [existing] = await tx
       .select()
       .from(users)
-      .where(
-        deps.owner ? eq(users.id, deps.owner.id) : or(eq(users.isOwner, true)),
-      )
+      .where(deps.owner ? eq(users.id, deps.owner.id) : eq(users.isOwner, true))
       .limit(1);
     if (deps.owner && existing === undefined) {
       throw new Error('the bound installation owner is missing');
@@ -173,20 +155,19 @@ export async function completeEnrolment(
     await tx.insert(credentials).values({
       userId: operator.id,
       credentialId: response.credentialId,
+      rpId: deps.relyingParty.id,
       publicKey: response.publicKey,
       algorithm: response.algorithm,
       signCount: verdict.signCount,
       createdAt: now,
     });
 
-    await tx.insert(enrolments).values({
-      tokenHash: token.hash,
-      userId: operator.id,
-      consumedAt: now,
-    });
-
     return operator;
   });
+
+  if (user === null) {
+    return authFailed('ALREADY_CLAIMED', ALREADY_CLAIMED_MESSAGE);
+  }
 
   return authOk(
     await openSession(deps, {
@@ -199,4 +180,34 @@ export async function completeEnrolment(
       isOwner: true,
     }),
   );
+}
+
+export async function resetOwnerAccess(deps: { db: Database }): Promise<{
+  readonly credentialsRemoved: number;
+  readonly sessionsRemoved: number;
+}> {
+  return deps.db.transaction(async (tx) => {
+    const owners = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.isOwner, true));
+    if (owners.length === 0) {
+      return { credentialsRemoved: 0, sessionsRemoved: 0 };
+    }
+    const ownerIds = owners.map((row) => row.id);
+    const removedCreds = await tx
+      .delete(credentials)
+      .where(inArray(credentials.userId, ownerIds))
+      .returning({ id: credentials.id });
+    const removedSessions = await tx
+      .delete(sessions)
+      .where(
+        and(inArray(sessions.userId, ownerIds), eq(sessions.kind, 'browser')),
+      )
+      .returning({ id: sessions.id });
+    return {
+      credentialsRemoved: removedCreds.length,
+      sessionsRemoved: removedSessions.length,
+    };
+  });
 }

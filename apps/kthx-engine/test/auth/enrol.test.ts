@@ -3,23 +3,20 @@ import {
   beginEnrolment,
   completeEnrolment,
   type EnrolmentDeps,
+  resetOwnerAccess,
 } from '../../src/auth/enrol.ts';
 import { bindInstallationOwner } from '../../src/auth/owner.ts';
 import {
   beginSignIn,
   completeSignIn,
+  isClaimed,
   listAgentTokens,
   openAgentToken,
   resolveAgentToken,
   resolveSession,
   SESSION_COOKIE,
 } from '../../src/auth/session.ts';
-import {
-  credentials,
-  enrolments,
-  sessions,
-  users,
-} from '../../src/db/schema.ts';
+import { credentials, sessions, users } from '../../src/db/schema.ts';
 import { createAuthenticator } from '../harness/authenticator.ts';
 import { withIsolatedDatabase } from '../harness/db.ts';
 
@@ -31,40 +28,35 @@ const RELYING_PARTY = {
   origin: 'https://spindrift.example.test',
 } as const;
 
-const SHIPPED_TOKEN = 'the-token-in-the-installation-secret';
-
-function depsWith(token: string | null = SHIPPED_TOKEN): EnrolmentDeps {
+function depsWith(relyingParty = RELYING_PARTY): EnrolmentDeps {
   return {
     db: database().db,
     clock: { now: () => new Date('2026-01-01T00:00:00Z') },
-    relyingParty: RELYING_PARTY,
-    enrolmentToken: token,
+    relyingParty,
   };
 }
 
-async function enrol(
-  deps: EnrolmentDeps,
-  token = SHIPPED_TOKEN,
-  algorithm?: -35 | -7,
-) {
-  const begun = await beginEnrolment(deps, { token });
+async function enrol(deps: EnrolmentDeps, algorithm?: -35 | -7) {
+  const begun = await beginEnrolment(deps);
   if (!begun.ok) return { begun, completed: null };
 
   const authenticator = await createAuthenticator({
-    rpId: RELYING_PARTY.id,
-    origin: RELYING_PARTY.origin,
+    rpId: deps.relyingParty.id,
+    origin: deps.relyingParty.origin,
     algorithm,
   });
-  const completed = await completeEnrolment(deps, {
-    token,
-    ...(await authenticator.register(begun.value.challenge)),
-  });
+  const completed = await completeEnrolment(
+    deps,
+    await authenticator.register(begun.value.challenge),
+  );
   return { begun, completed, authenticator };
 }
 
 describe('a first visit', () => {
-  test('enrols a passkey and opens a session', async () => {
+  test('claims the installation with a passkey and opens a session', async () => {
     const deps = depsWith();
+    expect(await isClaimed(deps)).toBe(false);
+
     const { completed } = await enrol(deps);
 
     expect(completed?.ok).toBe(true);
@@ -72,6 +64,7 @@ describe('a first visit', () => {
 
     expect(completed.value.token).toBeString();
     expect(completed.value.principal.id).toBeString();
+    expect(await isClaimed(deps)).toBe(true);
 
     const [user] = await deps.db.select().from(users);
     expect(user).toBeDefined();
@@ -79,13 +72,14 @@ describe('a first visit', () => {
     const stored = await deps.db.select().from(credentials);
     expect(stored).toHaveLength(1);
     expect(stored[0]?.userId).toBe(user!.id);
+    expect(stored[0]?.rpId).toBe(RELYING_PARTY.id);
     expect(stored[0]?.publicKey).toBeString();
     expect(stored[0]?.algorithm).toBe(-7);
   });
 
   test('enrols an ES384 passkey and opens a session', async () => {
     const deps = depsWith();
-    const { completed } = await enrol(deps, SHIPPED_TOKEN, -35);
+    const { completed } = await enrol(deps, -35);
 
     expect(completed?.ok).toBe(true);
     if (!completed?.ok) return;
@@ -93,33 +87,14 @@ describe('a first visit', () => {
     const stored = await deps.db.select().from(credentials);
     expect(stored).toHaveLength(1);
     expect(stored[0]?.algorithm).toBe(-35);
-  });
-
-  test('offers the challenge only against the shipped token', async () => {
-    const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: 'a guess' });
-
-    expect(begun.ok).toBe(false);
-    if (begun.ok) return;
-    expect(begun.failure.code).toBe('TOKEN_INVALID');
-
-    expect(await deps.db.select().from(users)).toHaveLength(0);
-  });
-
-  test('is impossible on an installation that shipped no token', async () => {
-    const deps = depsWith(null);
-    const begun = await beginEnrolment(deps, { token: '' });
-
-    expect(begun.ok).toBe(false);
-    if (begun.ok) return;
-    expect(begun.failure.code).toBe('TOKEN_INVALID');
+    expect(stored[0]?.rpId).toBe(RELYING_PARTY.id);
   });
 });
 
 describe('a named installation owner', () => {
   const login = 'owner@example.test';
 
-  test('starts with a named account and enrols any fallback passkey to it', async () => {
+  test('starts with a named account and claims it on first passkey enrolment', async () => {
     const deps = depsWith();
     const owner = await bindInstallationOwner(deps, login);
     expect(await bindInstallationOwner(deps, login)).toEqual(owner);
@@ -148,51 +123,6 @@ describe('a named installation owner', () => {
       createdAt: deps.clock.now(),
     });
     expect(await bindInstallationOwner(deps, login)).toEqual(owner);
-  });
-
-  test('owner recovery enrolment preserves household member credentials and sessions', async () => {
-    const deps = depsWith();
-    const owner = await bindInstallationOwner(deps, login);
-    await enrol({ ...deps, owner });
-
-    const [member] = await deps.db
-      .insert(users)
-      .values({
-        displayName: 'Alice',
-        personId: 'alice',
-        login: 'alice@example.test',
-        role: 'member',
-        isOwner: false,
-        createdAt: deps.clock.now(),
-      })
-      .returning();
-    await deps.db.insert(credentials).values({
-      userId: member!.id,
-      credentialId: 'member-cred-1',
-      publicKey: 'member-key-1',
-      algorithm: -7,
-      signCount: 0,
-      createdAt: deps.clock.now(),
-    });
-    await deps.db.insert(sessions).values({
-      tokenHash: 'member-session-hash',
-      userId: member!.id,
-      expiresAt: new Date('2026-02-01T00:00:00Z'),
-      createdAt: deps.clock.now(),
-    });
-
-    const rotated = { ...deps, owner, enrolmentToken: 'rotated-owner-token' };
-    const recovery = await enrol(rotated, 'rotated-owner-token');
-    expect(recovery.completed?.ok).toBe(true);
-
-    const remainingCreds = await deps.db.select().from(credentials);
-    expect(remainingCreds.some((c) => c.credentialId === 'member-cred-1')).toBe(
-      true,
-    );
-    const remainingSessions = await deps.db.select().from(sessions);
-    expect(
-      remainingSessions.some((s) => s.tokenHash === 'member-session-hash'),
-    ).toBe(true);
   });
 
   test('keeps the legacy passkey, browser session and agent token on the same account', async () => {
@@ -241,23 +171,23 @@ describe('a named installation owner', () => {
   });
 });
 
-describe('the enrolment token is consumed on use', () => {
-  test('a second enrolment with the same token is refused', async () => {
+describe('first-come claim refuses subsequent claims for the same RP ID', () => {
+  test('a second claim is refused at begin', async () => {
     const deps = depsWith();
     const first = await enrol(deps);
     expect(first.completed?.ok).toBe(true);
 
-    const second = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const second = await beginEnrolment(deps);
     expect(second.ok).toBe(false);
     if (second.ok) return;
-    expect(second.failure.code).toBe('TOKEN_SPENT');
+    expect(second.failure.code).toBe('ALREADY_CLAIMED');
 
     expect(await deps.db.select().from(credentials)).toHaveLength(1);
   });
 
-  test('and is refused at completion too, not only at the start', async () => {
+  test('and is refused at completion too if another claim finishes first', async () => {
     const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const begun = await beginEnrolment(deps);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
 
@@ -267,74 +197,139 @@ describe('the enrolment token is consumed on use', () => {
       rpId: RELYING_PARTY.id,
       origin: RELYING_PARTY.origin,
     });
-    const late = await completeEnrolment(deps, {
-      token: SHIPPED_TOKEN,
-      ...(await authenticator.register(begun.value.challenge)),
-    });
+    const late = await completeEnrolment(
+      deps,
+      await authenticator.register(begun.value.challenge),
+    );
 
     expect(late.ok).toBe(false);
     if (late.ok) return;
-    expect(late.failure.code).toBe('TOKEN_SPENT');
+    expect(late.failure.code).toBe('ALREADY_CLAIMED');
     expect(await deps.db.select().from(credentials)).toHaveLength(1);
-  });
-
-  test('and the record of spending it survives the enrolment', async () => {
-    const deps = depsWith();
-    await enrol(deps);
-
-    const spent = await deps.db.select().from(enrolments);
-    expect(spent).toHaveLength(1);
-    expect(JSON.stringify(spent[0])).not.toContain(SHIPPED_TOKEN);
   });
 });
 
-describe('recovery is rotating the token', () => {
-  test('a rotated token enrols and replaces every passkey', async () => {
+describe('relying party migration and owner reset', () => {
+  const login = 'owner@example.test';
+
+  test('credentials without the current RP ID leave the installation unclaimed and can be reclaimed without harming members', async () => {
     const deps = depsWith();
-    await enrol(deps);
+    const owner = await bindInstallationOwner(deps, login);
+    await deps.db.insert(credentials).values({
+      userId: owner.id,
+      credentialId: 'legacy-owner-cred',
+      rpId: null,
+      publicKey: 'legacy-key',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: deps.clock.now(),
+    });
+    const [member] = await deps.db
+      .insert(users)
+      .values({
+        displayName: 'Alice',
+        personId: 'alice',
+        login: 'alice@example.test',
+        role: 'member',
+        isOwner: false,
+        createdAt: deps.clock.now(),
+      })
+      .returning();
+    await deps.db.insert(credentials).values({
+      userId: member!.id,
+      credentialId: 'member-cred-1',
+      rpId: RELYING_PARTY.id,
+      publicKey: 'member-key-1',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: deps.clock.now(),
+    });
+    await deps.db.insert(sessions).values({
+      tokenHash: 'member-session-hash',
+      userId: member!.id,
+      expiresAt: new Date('2026-02-01T00:00:00Z'),
+      createdAt: deps.clock.now(),
+    });
 
-    const before = await deps.db.select().from(credentials);
-    expect(before).toHaveLength(1);
+    expect(await isClaimed(deps)).toBe(false);
 
-    const rotated: EnrolmentDeps = {
-      ...deps,
-      enrolmentToken: 'the token after the Secret was rotated',
-    };
-    const again = await enrol(rotated, rotated.enrolmentToken!);
-    expect(again.completed?.ok).toBe(true);
+    const reclaimed = await enrol({ ...deps, owner });
+    expect(reclaimed.completed?.ok).toBe(true);
+    expect(await isClaimed(deps)).toBe(true);
 
-    const after = await deps.db.select().from(credentials);
-    expect(after).toHaveLength(1);
-    expect(after[0]?.id).not.toBe(before[0]?.id);
+    const remainingCreds = await deps.db.select().from(credentials);
+    expect(
+      remainingCreds.some((c) => c.credentialId === 'legacy-owner-cred'),
+    ).toBe(false);
+    expect(remainingCreds.some((c) => c.credentialId === 'member-cred-1')).toBe(
+      true,
+    );
+    const remainingSessions = await deps.db.select().from(sessions);
+    expect(
+      remainingSessions.some((s) => s.tokenHash === 'member-session-hash'),
+    ).toBe(true);
   });
 
-  test('and every session the lost device held', async () => {
+  test('resetOwnerAccess clears only owner passkeys and browser sessions, reopening claiming', async () => {
     const deps = depsWith();
-    const first = await enrol(deps);
-    expect(first.completed?.ok).toBe(true);
+    const owner = await bindInstallationOwner(deps, login);
+    const first = await enrol({ ...deps, owner });
+    if (!first.completed?.ok) throw new Error('initial claim failed');
+    const agent = await openAgentToken(deps, first.completed.value.principal);
 
-    expect(await deps.db.select().from(sessions)).toHaveLength(1);
+    const [member] = await deps.db
+      .insert(users)
+      .values({
+        displayName: 'Alice',
+        personId: 'alice',
+        login: 'alice@example.test',
+        role: 'member',
+        isOwner: false,
+        createdAt: deps.clock.now(),
+      })
+      .returning();
+    await deps.db.insert(credentials).values({
+      userId: member!.id,
+      credentialId: 'member-cred-1',
+      rpId: RELYING_PARTY.id,
+      publicKey: 'member-key-1',
+      algorithm: -7,
+      signCount: 0,
+      createdAt: deps.clock.now(),
+    });
+    await deps.db.insert(sessions).values({
+      tokenHash: 'member-session-hash',
+      userId: member!.id,
+      expiresAt: new Date('2026-02-01T00:00:00Z'),
+      createdAt: deps.clock.now(),
+    });
 
-    const rotated: EnrolmentDeps = {
-      ...deps,
-      enrolmentToken: 'the token after the Secret was rotated',
-    };
-    await enrol(rotated, rotated.enrolmentToken!);
+    const reset = await resetOwnerAccess({ db: deps.db });
+    expect(reset).toEqual({ credentialsRemoved: 1, sessionsRemoved: 1 });
+    expect(await isClaimed(deps)).toBe(false);
 
-    const open = await deps.db.select().from(sessions);
-    expect(open).toHaveLength(1);
-  });
+    expect(
+      await resolveAgentToken(
+        new Request(RELYING_PARTY.origin, {
+          headers: { authorization: `Bearer ${agent.token}` },
+        }),
+        deps,
+      ),
+    ).toMatchObject({ id: owner.id, kind: 'agent' });
 
-  test('and the installation keeps one operator, not two', async () => {
-    const deps = depsWith();
-    await enrol(deps);
-    const rotated: EnrolmentDeps = {
-      ...deps,
-      enrolmentToken: 'the token after the Secret was rotated',
-    };
-    await enrol(rotated, rotated.enrolmentToken!);
+    const remainingCreds = await deps.db.select().from(credentials);
+    expect(remainingCreds.map((c) => c.credentialId)).toEqual([
+      'member-cred-1',
+    ]);
+    const remainingSessions = await deps.db.select().from(sessions);
+    expect(
+      remainingSessions.some((s) => s.tokenHash === 'member-session-hash'),
+    ).toBe(true);
 
-    expect(await deps.db.select().from(users)).toHaveLength(1);
+    const second = await enrol({ ...deps, owner });
+    expect(second.completed?.ok).toBe(true);
+    expect(await isClaimed(deps)).toBe(true);
+    expect(await deps.db.select().from(users)).toHaveLength(2);
   });
 });
 
@@ -346,10 +341,10 @@ describe('the ceremony itself', () => {
       origin: RELYING_PARTY.origin,
     });
 
-    const completed = await completeEnrolment(deps, {
-      token: SHIPPED_TOKEN,
-      ...(await authenticator.register('a challenge of my own')),
-    });
+    const completed = await completeEnrolment(
+      deps,
+      await authenticator.register('a challenge of my own'),
+    );
 
     expect(completed.ok).toBe(false);
     if (completed.ok) return;
@@ -359,7 +354,7 @@ describe('the ceremony itself', () => {
 
   test('spends its challenge, so the same ceremony cannot be replayed', async () => {
     const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const begun = await beginEnrolment(deps);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
 
@@ -369,14 +364,9 @@ describe('the ceremony itself', () => {
     });
     const response = await authenticator.register(begun.value.challenge);
 
-    expect(
-      (await completeEnrolment(deps, { token: SHIPPED_TOKEN, ...response })).ok,
-    ).toBe(true);
+    expect((await completeEnrolment(deps, response)).ok).toBe(true);
 
-    const replay = await completeEnrolment(deps, {
-      token: SHIPPED_TOKEN,
-      ...response,
-    });
+    const replay = await completeEnrolment(deps, response);
     expect(replay.ok).toBe(false);
     if (replay.ok) return;
     expect(replay.failure.code).toBe('CHALLENGE_UNKNOWN');
@@ -384,7 +374,7 @@ describe('the ceremony itself', () => {
 
   test('is refused when it was performed for another origin', async () => {
     const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const begun = await beginEnrolment(deps);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
 
@@ -392,12 +382,12 @@ describe('the ceremony itself', () => {
       rpId: RELYING_PARTY.id,
       origin: RELYING_PARTY.origin,
     });
-    const completed = await completeEnrolment(deps, {
-      token: SHIPPED_TOKEN,
-      ...(await authenticator.register(begun.value.challenge, {
+    const completed = await completeEnrolment(
+      deps,
+      await authenticator.register(begun.value.challenge, {
         origin: 'https://evil.example',
-      })),
-    });
+      }),
+    );
 
     expect(completed.ok).toBe(false);
     if (completed.ok) return;
@@ -408,7 +398,7 @@ describe('the ceremony itself', () => {
 
   test('offers only the algorithms this installation can verify', async () => {
     const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const begun = await beginEnrolment(deps);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
     expect(begun.value.algorithms).toEqual([-35, -7, -257]);
@@ -416,7 +406,7 @@ describe('the ceremony itself', () => {
 
   test('asks for a discoverable credential, so signing in needs no username', async () => {
     const deps = depsWith();
-    const begun = await beginEnrolment(deps, { token: SHIPPED_TOKEN });
+    const begun = await beginEnrolment(deps);
     expect(begun.ok).toBe(true);
     if (!begun.ok) return;
     expect(begun.value.residentKey).toBe('required');

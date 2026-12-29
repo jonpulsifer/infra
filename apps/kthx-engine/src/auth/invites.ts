@@ -383,6 +383,7 @@ export async function completeInviteEnrolment(
     await tx.insert(credentials).values({
       userId: user.id,
       credentialId: response.credentialId,
+      rpId: deps.relyingParty.id,
       publicKey: response.publicKey,
       algorithm: response.algorithm,
       signCount: verdict.signCount,

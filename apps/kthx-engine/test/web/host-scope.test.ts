@@ -49,7 +49,6 @@ function table(db: Database) {
       name: 'example',
       origin: `https://${CONTROL_PLANE}`,
     },
-    enrolmentToken: null,
     gateway: null,
   };
   return webRoutes(

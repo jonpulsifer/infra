@@ -16,7 +16,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '../../ui/collapsible.tsx';
-import { Field } from '../../ui/field.tsx';
 
 export interface GateProps {
   readonly claimed: boolean;
@@ -178,7 +177,6 @@ function AcceptInvite({
 }
 
 function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
-  const [token, setToken] = useState('');
   const { error, running, run } = useCeremony(onSignedIn);
 
   return (
@@ -191,36 +189,18 @@ function Enrol({ onSignedIn }: { onSignedIn: (p: Principal) => void }) {
         <div>
           <CardTitle>Claim this installation</CardTitle>
           <p className="mt-1 text-sm text-muted-foreground">
-            Installation owner only. Use the one-time enrolment token to set up
-            your passkey. Household members join with an invite link.
+            First person to claim this private installation becomes the owner.
+            Household members join later with an invite link.
           </p>
         </div>
       </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void run(() => enrol(token.trim()));
-          }}
-        >
-          <Field
-            name="enrolment-token"
-            label="Enrolment token"
-            type="password"
-            autoComplete="off"
-            autoFocus
-            value={token}
-            placeholder="from KTHX_ENGINE_ENROLMENT_TOKEN"
-            onChange={(event) => setToken(event.currentTarget.value)}
-          />
-          <Problem>{error}</Problem>
-          <Button type="submit" disabled={running || token.trim() === ''}>
-            <KeyRound aria-hidden="true" />
-            {running ? 'Waiting for your passkey…' : 'Enrol a passkey'}
-          </Button>
-          <Ceremony running={running} />
-        </form>
+      <CardContent className="flex flex-col gap-3">
+        <Problem>{error}</Problem>
+        <Button disabled={running} onClick={() => void run(enrol)}>
+          <KeyRound aria-hidden="true" />
+          {running ? 'Waiting for your passkey…' : 'Claim & create passkey'}
+        </Button>
+        <Ceremony running={running} />
       </CardContent>
     </Card>
   );
@@ -233,7 +213,6 @@ function SignIn({
   gatewayUnlinked: boolean;
   onSignedIn: (p: Principal) => void;
 }) {
-  const [token, setToken] = useState('');
   const { error, running, run } = useCeremony(onSignedIn);
 
   return (
@@ -267,43 +246,15 @@ function SignIn({
               aria-hidden="true"
               className="size-3.5 text-muted-foreground transition-transform"
             />
-            <span>Recover owner access with a rotated token</span>
+            <span>Lost your passkey?</span>
           </CollapsibleTrigger>
           <CollapsibleContent forceMount className="data-[state=closed]:hidden">
-            <form
-              className="mt-3 flex flex-col gap-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(() => enrol(token.trim()));
-              }}
-            >
-              <p className="text-xs text-muted-foreground">
-                Rotate{' '}
-                <code className="font-mono">KTHX_ENGINE_ENROLMENT_TOKEN</code>{' '}
-                in this installation&apos;s Secret first. Enrolling with the new
-                value replaces the owner&apos;s passkeys and ends the
-                owner&apos;s existing sessions.
-              </p>
-              <Field
-                name="recovery-token"
-                label="Rotated enrolment token"
-                type="password"
-                autoComplete="off"
-                value={token}
-                placeholder="the new KTHX_ENGINE_ENROLMENT_TOKEN"
-                onChange={(event) => setToken(event.currentTarget.value)}
-              />
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={running || token.trim() === ''}
-              >
-                <ShieldCheck aria-hidden="true" />
-                {running
-                  ? 'Waiting for your passkey…'
-                  : 'Replace owner passkey'}
-              </Button>
-            </form>
+            <p className="mt-3 text-xs text-muted-foreground">
+              From the cluster, run{' '}
+              <code className="font-mono">bun run src/auth/reset-owner.ts</code>{' '}
+              inside the web container to clear the owner&apos;s passkeys and
+              browser sessions, then reload this page to claim it again.
+            </p>
           </CollapsibleContent>
         </Collapsible>
       </CardContent>

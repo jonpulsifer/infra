@@ -32,34 +32,24 @@ const RELYING_PARTY = {
   origin: 'https://crew.example.test',
 } as const;
 
-function makeDeps(
-  nowRef: { value: Date },
-  token = 'owner-enrol-token',
-): EnrolmentDeps {
+function makeDeps(nowRef: { value: Date }): EnrolmentDeps {
   return {
     db: database().db,
     clock: { now: () => nowRef.value },
     relyingParty: RELYING_PARTY,
-    enrolmentToken: token,
   };
 }
 
 async function enrolOwner(deps: EnrolmentDeps, login = 'owner@example.test') {
   const owner = await bindInstallationOwner(deps, login);
-  const begun = await beginEnrolment(
-    { ...deps, owner },
-    { token: deps.enrolmentToken ?? '' },
-  );
+  const begun = await beginEnrolment({ ...deps, owner });
   if (!begun.ok) throw new Error(`owner begin failed: ${begun.failure.code}`);
   const auth = await createAuthenticator({
     rpId: RELYING_PARTY.id,
     origin: RELYING_PARTY.origin,
   });
   const attestation = await auth.register(begun.value.challenge);
-  const completed = await completeEnrolment(
-    { ...deps, owner },
-    { token: deps.enrolmentToken ?? '', ...attestation },
-  );
+  const completed = await completeEnrolment({ ...deps, owner }, attestation);
   if (!completed.ok) {
     throw new Error(`owner complete failed: ${completed.failure.code}`);
   }

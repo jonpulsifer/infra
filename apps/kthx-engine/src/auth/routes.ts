@@ -48,8 +48,7 @@ export type { AuthAct };
 export { AUTH_ACTS, AUTH_PATH_PREFIX, authPathFor };
 
 const STATUS = {
-  TOKEN_INVALID: 401,
-  TOKEN_SPENT: 409,
+  ALREADY_CLAIMED: 409,
   INVITE_INVALID: 401,
   INVITE_EXPIRED: 410,
   INVITE_USED: 409,
@@ -109,9 +108,21 @@ function answer<Value>(
   );
 }
 
-const enrolBeginInput = z.object({ token: z.string().min(1) }).strict();
+const enrolBeginInput = z.object({}).strict();
 
 const enrolCompleteInput = z
+  .object({
+    credentialId: z.string().min(1),
+    publicKey: z.string().min(1),
+    algorithm: z.number().int(),
+    authenticatorData: z.string().min(1),
+    clientDataJSON: z.string().min(1),
+  })
+  .strict();
+
+const inviteBeginInput = z.object({ token: z.string().min(1) }).strict();
+
+const inviteCompleteInput = z
   .object({
     token: z.string().min(1),
     credentialId: z.string().min(1),
@@ -178,7 +189,7 @@ export function authRoutes(
 ): Record<string, (request: Request) => Promise<Response>> {
   const handlers: Record<AuthAct, (request: Request) => Promise<Response>> = {
     'enrol/begin': (request) =>
-      post(request, enrolBeginInput, (input) => beginEnrolment(deps, input)),
+      post(request, enrolBeginInput, () => beginEnrolment(deps)),
 
     'enrol/complete': (request) =>
       post(request, enrolCompleteInput, async (input) =>
@@ -186,12 +197,12 @@ export function authRoutes(
       ),
 
     'invite/begin': (request) =>
-      post(request, enrolBeginInput, (input) =>
+      post(request, inviteBeginInput, (input) =>
         beginInviteEnrolment(deps, input),
       ),
 
     'invite/complete': (request) =>
-      post(request, enrolCompleteInput, async (input) =>
+      post(request, inviteCompleteInput, async (input) =>
         answered(await completeInviteEnrolment(deps, input)),
       ),
 

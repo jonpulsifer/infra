@@ -53,7 +53,6 @@ const noAuth: EnrolmentDeps & GatewayDeps = {
     name: 'example',
     origin: 'https://spindrift.example.test',
   },
-  enrolmentToken: null,
   gateway: null,
 };
 

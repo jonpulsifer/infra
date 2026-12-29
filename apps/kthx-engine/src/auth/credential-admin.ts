@@ -60,7 +60,12 @@ export async function credentialSettings(
       lastUsedAt: credentials.lastUsedAt,
     })
     .from(credentials)
-    .where(eq(credentials.userId, principal.id));
+    .where(
+      and(
+        eq(credentials.userId, principal.id),
+        eq(credentials.rpId, deps.relyingParty.id),
+      ),
+    );
   const [user] = await deps.db
     .select({ gatewayIdentity: users.gatewayIdentity })
     .from(users)
@@ -179,6 +184,7 @@ export async function completeAddPasskey(
   await deps.db.insert(credentials).values({
     userId: principal.id,
     credentialId: response.credentialId,
+    rpId: deps.relyingParty.id,
     publicKey: response.publicKey,
     algorithm: response.algorithm,
     signCount: verdict.signCount,
@@ -209,7 +215,12 @@ export async function removePasskey(
     const owned = await tx
       .select({ credentialId: credentials.credentialId })
       .from(credentials)
-      .where(eq(credentials.userId, principal.id));
+      .where(
+        and(
+          eq(credentials.userId, principal.id),
+          eq(credentials.rpId, deps.relyingParty.id),
+        ),
+      );
     if (!owned.some((item) => item.credentialId === input.credentialId)) {
       return authFailed(
         'CREDENTIAL_UNKNOWN',
@@ -229,6 +240,7 @@ export async function removePasskey(
         and(
           eq(credentials.userId, principal.id),
           eq(credentials.credentialId, input.credentialId),
+          eq(credentials.rpId, deps.relyingParty.id),
         ),
       );
     return authOk(null);
