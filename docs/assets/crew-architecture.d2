@@ -11,12 +11,18 @@ direction: down
 
 callers: "Callers and channels" {
   grid-columns: 4
-  web: "Web console\nkthx-proxy"
+  web: "Web console\ncrew.kthx.dev (10.89.0.69)"
   discord: "Discord\n+ mate-voice"
-  speechpi2: "speechpi2\n(Folly button)"
+  speechpi2: "speechpi2\n(Site Magic -> crew.kthx.dev)"
 }
 
 offsite: "Old School (offsite)" {
+  edge: "Unified Console (kthx-engine namespace)" {
+    gw: "kthx-apps Gateway\n10.89.0.69:443 (*.kthx.dev)"
+    engine: "kthx-engine-web (2 pods)\nWebAuthn Passkeys + Proxy"
+    gw -> engine: "crew.kthx.dev (HTTPS only)"
+  }
+
   control: "Crew control (mate namespace)" {
     mate: "mate\nMATE_SANDBOXES=substrate"
     db: "mate-db\nPostgres (CNPG)" {shape: cylinder}
@@ -45,22 +51,13 @@ offsite: "Old School (offsite)" {
     pool -> egress: "per-actor EgressPolicy"
   }
 
+  edge.engine -> control.mate: ":8081 (SA JWT)"
   control.mate -> gateway.gw: ":3000/mcp (SA JWT)"
   control.mate -> substrate.api: ":443 control API"
   control.mate -> substrate.router: ":8444 mTLS WebSocket"
   substrate.egress -> control.mirror: ":8080"
   substrate.egress -> control.npm: ":4873"
   substrate.egress -> control.turbo: ":3000 / :3001"
-}
-
-folly: "Folly (folly)" {
-  proxy: "kthx-proxy"
-  edge: "mate\nedge mode"
-  fgw: "agentgateway\n:3000/mcp"
-  fweather: "weather\nweather_* (:8080/mcp)"
-  proxy -> edge: "/talk/device"
-  edge -> fgw: "SA JWT"
-  fgw -> fweather: "any valid JWT"
 }
 
 external: "External services" {
@@ -71,13 +68,13 @@ external: "External services" {
   k8s: "Kubernetes APIs\n(offsite & folly)"
 }
 
-callers.web -> offsite.control.mate
+callers.web -> offsite.edge.gw
+callers.speechpi2 -> offsite.edge.gw
 callers.discord -> offsite.control.mate
-callers.speechpi2 -> folly.proxy
+
 
 offsite.control.mate -> external.llm
 offsite.control.mate -> external.eleven
 offsite.control.mate -> external.github
 offsite.substrate.egress -> external.github: ":443 TLS"
 offsite.substrate.egress -> external.k8s: "443 / 6443 TLS"
-folly.edge -> external.eleven

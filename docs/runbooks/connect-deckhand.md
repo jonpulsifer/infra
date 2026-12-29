@@ -33,7 +33,7 @@ For one icon, run [Lookout](../apps/lookout.md) and choose **Deckhand → Enable
 
 Choose **Pause USB** in the tray before **Connect Keybow** in desktop Chrome or Edge. Edit selects keys and Play previews taps. Windows actions require the tray. The board clears its lights after two seconds without updates.
 
-Sign in as a Crew admin at [the console](https://kthx.lolwtf.ca). Choose **Link Crew** then **Share status**. Leave the window open. Assign a session under Tap. The browser receives IDs, titles, activity and call flags. Running pulses blue, queued amber and calls pink. The tray opens session links without reading Crew data.
+Sign in as a Crew admin at [the console](https://crew.kthx.dev). Choose **Link Crew** then **Share status**. Leave the window open. Assign a session under Tap. The browser receives IDs, titles, activity and call flags. Running pulses blue, queued amber and calls pink. The tray opens session links without reading Crew data.
 
 ## Recover
 

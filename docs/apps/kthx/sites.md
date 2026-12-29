@@ -57,7 +57,7 @@ Load `/api/sdk.js` for `window.kthx`. See `https://kthx.dev/skill.md` for quotas
 
 The [kthx Apps tunnel](../kthx.md#how-it-works) reaches only the HTTP listener. Internal DNS names point to the private Apps Gateway address. Only its `internal-sites-tls` listener routes to the separate Internal port on `kthx-proxy --mode=edge`. The proxy checks the site marker before serving a page or forwarding API and file requests. Private and Internal sites use a separate bucket. Only Private sites require a console session.
 
-Owner requests use Google ID tokens (`KTHX_ID_AUDIENCES`) or tailnet login on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host).
+Owner requests use Google ID tokens (`KTHX_ID_AUDIENCES`) or a passkey session on `https://crew.kthx.dev`.
 
 ## Operate
 

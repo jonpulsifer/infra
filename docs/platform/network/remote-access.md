@@ -24,7 +24,7 @@ After Atlantis creates forge's OAuth client, copy its secret from 1Password into
 | Source | Reaches |
 | --- | --- |
 | Owner | Tagged devices, personal devices, site LANs, `offsite-bell`, nodes and VIPs. `policy/core.tf` lists SSH grants. |
-| Tailnet members | `tag:kthx-ingress` and `tag:mate-ingress` on TCP 443, plus SSH to their own devices after sign-in |
+| Tailnet members | `10.89.0.69/32` (`crew.kthx.dev`) on TCP 443, plus SSH to their own devices after sign-in |
 | `tag:folly` | Old School's nodes, VIPs and Default network |
 | `tag:offsite` | Folly's nodes and VIPs |
 | `tag:ci` | `tag:pi4` on TCP 22, including Tailscale SSH as `jawn` |

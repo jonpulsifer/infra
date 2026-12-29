@@ -153,7 +153,7 @@ speaker, run a command or replace anything in `air/`.
 1. Release the console proxy and Crew from git. Crew migration 40 stores the
    latest two programs with their audio in Postgres. The receiver can only
    GET `/api/mate/radio-folly/manifest.json` and the current program's
-   `blobs/<sha256>` on `https://kthx.lolwtf.ca`. Verify that radiopi0 can
+   `blobs/<sha256>` on `https://crew.kthx.dev`. Verify that radiopi0 can
    resolve and validate that host's TLS certificate. Never disable verification.
 2. Jonathan bootstraps the reader and enables the verifier as below.
    No agent needs vault access or an SSH key for this.

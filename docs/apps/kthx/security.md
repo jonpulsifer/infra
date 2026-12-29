@@ -36,17 +36,16 @@ Dispatch rejects routes that cannot carry build secrets or registry credentials.
 
 ## Household console
 
-`KTHX_OWNER_LOGIN` in `clusters/base/cluster-settings.yaml` binds both sign-ins to one owner. Only the owner manages credentials and delegates super-admin access. Re-enrolment replaces passkeys and invalidates sessions and agent tokens.
+`KTHX_ENGINE_OWNER_LOGIN` binds the installation owner account in `spindrift` Postgres. Only the owner manages enrolment recovery, credentials and super-admin delegation. Re-enrolment replaces the owner's passkeys and invalidates the owner's sessions without deleting household members.
 
-The proxy checks Crew's registry, replaces identity headers and supplies per-service tokens. Each service checks issuer, audience and subject.
+Household members join through one-time invite links minted by an admin in Settings → Account. Each invite expires after 24 hours and enrols a WebAuthn passkey bound to `crew.kthx.dev`. `kthx-engine-web` authenticates the session cookie directly, strips inbound proxy headers, rejects `cf-connecting-ip` on console requests, and supplies audience-bound projected ServiceAccount tokens to `mate` and `kthx`.
 
-### Crew browser sign-in
+### Privacy layers on `crew.kthx.dev`
 
-The private proxy signs browsers in through Tailscale for 24 hours. The shared proxy keeps `CREW_OIDC_ENABLED=false`. The tsidp callback is `https://crew.kthx.dev/internal/auth/tailscale/callback`. Restart private proxy replicas after client rotation.
-
-Crew uses the console site API for collections, files, uploads, grants and private site handoffs. The sites service accepts the private proxy’s `crew-kthx` token only for human site requests and grant reads. A member session never inherits global admin rights from the login list. Site ownership and explicit grants still apply.
-
-Use the household console for installation owner actions, impersonation and local Rex. Crew sign-in does not issue a passkey session, CLI credential or device identity.
+1. Both Old School and Folly Cloudflare Tunnels match `crew.kthx.dev` to `http_status:404` before `*.kthx.dev`.
+2. The `HTTPRoute` attaches only to the HTTPS 443 listener (`kthx-apps-tls-kthx-dev`), never the HTTP 80 tunnel listener.
+3. `kthx-engine` and `kthx` reject console requests carrying `cf-connecting-ip`.
+4. `crew` is reserved, and `__Host-kthx_session`, `__Host-kthx_me`, and `__Host-kthx_hh` are host-locked cookies.
 
 ### Test member access
 
@@ -54,7 +53,7 @@ Settings → People & Access → Impersonate gives the owner one non-admin view 
 
 ## Site trust
 
-Only listed proxies on [`kthx.<tailnet>`](../../hosts/index.md#reach-a-host) can assert `Tailscale-User-Login`. `KTHX_ADMIN_LOGINS` can delete every site. Agents need [site grants](sites.md#use-it) even with engine admin access.
+`kthx-engine-web` asserts identity headers to `kthx` only after verifying the WebAuthn browser session and attaching its projected ServiceAccount token (`audience: kthx`). `KTHX_ADMIN_LOGINS` can delete every site. Agents need [site grants](sites.md#use-it) even with engine admin access.
 
 ## Federation
 
@@ -74,6 +73,6 @@ Kyverno needs registry access to verify signatures on pods labelled `kthx.dev/de
 
 ## Reference
 
-- Crew client: `clusters/offsite/apps/kthx-engine/crew-oidc-secret.yaml`
 - Token audiences: `clusters/offsite/apps/kthx-engine/helm-release.yaml` and `clusters/offsite/apps/kthx/helm-release.yaml`
+- Offline JWKS ConfigMaps: `clusters/offsite/apps/{kthx-engine,mate,kthx}/oidc-jwks.yaml`
 - Image admission: `clusters/base/platform/kthx-engine-policy/verify-images.yaml`
