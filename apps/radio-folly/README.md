@@ -140,6 +140,60 @@ baseline; a failed read plays nothing and does not mean the cluster is clear.
 The radio stays silent when stopped or muted. `/state` exposes the alert level
 and currently playing file stem; no webhook listener or token is needed.
 
+## Household website studio for Disco
+
+Disco can stage changes to the browser player for Jonathan to approve. The
+player adds songs and ads before the stock rotations, keeps the selected
+station and gives Pip priority over the DJ lamp. The website requires the
+household release of the kthx server, Crew and the console. It needs no Pi
+reader or inbox. The optional Pi feed below has separate setup and limits.
+
+### Install the website overlay once (owner only)
+
+1. Save a fresh private backup of the household site's `index.html` outside
+   Git. Record the site generation and check that visibility is `household`.
+2. From this directory, render and review the diff privately:
+
+   ```sh
+   python3 render_household.py < "$private/index.html" > "$private/preview.html"
+   diff -u "$private/index.html" "$private/preview.html"
+   ```
+
+3. Stop if the renderer rejects the page or the diff changes anything beyond
+   the overlay and player hooks. Get Jonathan's approval for the diff.
+4. Recheck generation and household visibility before writing. If either
+   changed, stop and repeat the review from a fresh copy. Patch only
+   `index.html`. Keep all other files and visibility unchanged.
+5. To undo the installation, recheck the live page and visibility. Restore
+   only the backed-up `index.html` if no intervening edits would be lost.
+
+### Stage a website release
+
+Jonathan must use his direct owner login in a private web chat and own
+`radio-folly` or be a site admin. Configure the scoped `disco-studio` profile
+with `tools: ["radio_folly"]`, `readonlySubagents: false` and no other grants.
+Use `target: "household"` on every `radio_folly` call for the website.
+
+- `action: "takes"` lists the UUIDs of `/audio` takes in this chat.
+  `action: "status"` shows the current revision and release history.
+- `action: "preview"` takes a complete draft. Include `assets`, three
+  `stations` lists in player order, `links` from song IDs to DJ IDs, `ads`,
+  `dayOnly`, `songsPerBreak` (2–12) and `ui` with `headline` and `accent`
+  (`mint`, `peach` or `gold`). Each asset needs `id`, `kind` (`music`, `dj`
+  or `ad`), `title` and either `take` (chat UUID) or `sha256` from the live
+  program. Limit the draft to 64 assets, 2 MiB each and 20 MiB total.
+- `action: "publish"` takes the same draft, `expected` as the current
+  revision string and `preview` as the preview hash. Preview again if the
+  draft or revision changes.
+- `action: "rollback"` takes `expected` as the current revision string and
+  `restore` as the desired revision string. Use `"0"` for stock programming.
+
+Publish and rollback only stage a request. Jonathan must approve it in the
+private audio panel within 30 minutes. Neither action changes site visibility.
+The household API serves only the current program and its audio. kthx
+Postgres retains immutable releases and audio across site access epochs,
+with limits of 4,096 releases and 256 MiB of unique audio per site.
+
 ## Optional studio feed for Jonathan
 
 The rack speaker works without the feed. The household site, kiosk page,
