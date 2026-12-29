@@ -378,6 +378,48 @@ describe('MemoryArtifactStore and HTTP client', () => {
     expect(scoped.url).toBe(
       'http://kthx.internal/api/internal/sites/radio/preview-files?paths=clip.mp3',
     );
+    const disco = {
+      ...caller,
+      ownerLogin: 'disco-studio-agent@kthx.dev',
+      principalKind: 'agent',
+      createdBy: 'jo@example.com',
+    } as const;
+    const endpoint =
+      'http://kthx.internal/api/internal/sites/radio-folly/radio';
+    await client.radioStatus!(disco);
+    await client.radioStatus!(disco, '4');
+    await client.releaseRadio!(disco, {
+      generation: '5',
+      expected: '4',
+      blobs: {},
+      program: {
+        version: 1,
+        assets: [],
+        stations: [[], [], []],
+        ads: [],
+        links: {},
+        dayOnly: [],
+        songsPerBreak: 4,
+        ui: { headline: '', accent: 'peach' },
+      },
+    });
+    expect(seen.slice(6).map(({ url, method }) => [url, method])).toEqual([
+      [endpoint, 'GET'],
+      [`${endpoint}?revision=4`, 'GET'],
+      [endpoint, 'PUT'],
+    ]);
+    for (const call of seen.slice(6)) {
+      expect(call.headers.get('x-kthx-principal-kind')).toBe('agent');
+      expect(call.headers.get('x-kthx-owner-login')).toBe(disco.ownerLogin);
+      expect(call.headers.get('x-kthx-created-by')).toBe(disco.createdBy);
+      expect(call.headers.get('x-kthx-role')).toBe('member');
+      expect(call.headers.has('x-kthx-private-preview')).toBe(false);
+    }
+    expect(JSON.parse(seen[8]!.body)).toMatchObject({
+      generation: '5',
+      expected: '4',
+      blobs: {},
+    });
     await Bun.file(tokenPath).delete();
   });
 });

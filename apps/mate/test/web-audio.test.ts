@@ -330,6 +330,7 @@ test('concurrent writes in different chats share the last owner quota slot', asy
 test('studio approval rechecks active grants, session and membership', async () => {
   let allowed = true;
   let recheck: (() => Promise<boolean>) | undefined;
+  let destination: string | undefined;
   const id = crypto.randomUUID();
   const radio = {
     pending: async () => ({ id }),
@@ -337,7 +338,9 @@ test('studio approval rechecks active grants, session and membership', async () 
       _row: unknown,
       proposal: string,
       authorize: () => Promise<boolean>,
+      target?: string,
     ) => {
+      destination = target;
       if (proposal !== id) throw Error('Invalid or stale radio programming');
       recheck = authorize;
       return { revision: '1' };
@@ -356,6 +359,14 @@ test('studio approval rechecks active grants, session and membership', async () 
   expect((await (await call(url)).json()).proposal).toEqual({ id });
   expect((await approve(crypto.randomUUID())).status).toBe(409);
   expect((await approve(id)).status).toBe(200);
+  expect(destination).toBeUndefined();
+  const household = {
+    method: 'POST',
+    body: JSON.stringify({ id, target: 'household' }),
+  };
+  expect((await call(`${url}/approve`, household, alias)).status).toBe(404);
+  expect((await call(`${url}/approve`, household)).status).toBe(200);
+  expect(destination).toBe('household');
   expect(await recheck!()).toBe(true);
   allowed = false;
   expect(await recheck!()).toBe(false);

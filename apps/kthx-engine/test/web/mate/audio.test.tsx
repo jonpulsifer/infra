@@ -408,3 +408,42 @@ test('saving never publishes; review shows programming, confirmation approves on
   expect(calls[7]?.init.body).toBeUndefined();
   expect(calls[8]?.init.method).toBe('GET');
 });
+
+test('household review labels the destination, restore, order, UI, retained hashes and sends the exact approval target', async () => {
+  const sha256 = 'a'.repeat(64);
+  listing.proposal = {
+    ...proposal,
+    target: 'household',
+    restore: '7',
+    program: {
+      ...proposal.program,
+      assets: [{ ...proposal.program.assets[0]!, sha256, bytes: 1500 }],
+      stations: [['song', 'next'], [], []],
+      ui: { headline: 'Morning', accent: 'gold' },
+    },
+  };
+  await render();
+  await trigger('Review radio programming');
+  for (const text of [
+    'Radio Folly household site',
+    'Restore revision 7',
+    'Station 1: song → next',
+    'Headline: Morning',
+    'Accent: gold',
+    'Retained audio',
+    sha256,
+    '1500 bytes',
+    'stays in site history',
+  ])
+    expect(host.textContent).toContain(text);
+  const button = 'Roll back Radio Folly household site…';
+  await trigger(button);
+  expect(calls).toHaveLength(1);
+  confirmed = true;
+  listing.proposal = null;
+  await trigger(button);
+  expect(calls[1]).toMatchObject({
+    url: `${path}/approve`,
+    init: { method: 'POST', body: '{"id":"pending","target":"household"}' },
+  });
+});
