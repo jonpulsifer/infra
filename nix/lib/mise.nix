@@ -5,7 +5,7 @@
 }:
 let
   # renovate: datasource=github-releases depName=jdx/mise
-  version = "2026.12.17";
+  version = "2026.12.19";
   assets = {
     x86_64-linux = {
       arch = "x64";
