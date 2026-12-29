@@ -60,6 +60,7 @@ export async function attested(
     await writeFile(path, script.replaceAll('$$', '$'));
 
     const child = Bun.spawn(['bash', path], {
+      cwd: directory,
       stdout: 'pipe',
       stderr: 'pipe',
       env: { PATH: `${bin}:${Bun.env.PATH ?? ''}`, ...env },
