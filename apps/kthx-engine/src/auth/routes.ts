@@ -27,6 +27,15 @@ import {
   readSessionState,
 } from './gateway.ts';
 import {
+  beginInviteEnrolment,
+  completeInviteEnrolment,
+  createMemberInvite,
+  listHouseholdUsers,
+  listMemberInvites,
+  revokeMemberInvite,
+  setUserDisabled,
+} from './invites.ts';
+import {
   beginSignIn,
   completeSignIn,
   endSession,
@@ -41,6 +50,10 @@ export { AUTH_ACTS, AUTH_PATH_PREFIX, authPathFor };
 const STATUS = {
   TOKEN_INVALID: 401,
   TOKEN_SPENT: 409,
+  INVITE_INVALID: 401,
+  INVITE_EXPIRED: 410,
+  INVITE_USED: 409,
+  ACCOUNT_DISABLED: 403,
   CHALLENGE_UNKNOWN: 400,
   CEREMONY_REFUSED: 401,
   CREDENTIAL_UNKNOWN: 401,
@@ -109,6 +122,29 @@ const enrolCompleteInput = z
   })
   .strict();
 
+const createInviteInput = z
+  .object({
+    personId: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .regex(/^[a-z0-9][a-z0-9-]*$/i),
+    login: z.string().trim().email(),
+    displayName: z.string().trim().min(1).max(80),
+    role: z.enum(['admin', 'member']).default('member'),
+  })
+  .strict();
+
+const revokeInviteInput = z.object({ id: z.string().uuid() }).strict();
+
+const disableUserInput = z
+  .object({
+    userId: z.string().uuid(),
+    disabled: z.boolean(),
+  })
+  .strict();
+
 const signInCompleteInput = z
   .object({
     credentialId: z.string().min(1),
@@ -149,6 +185,61 @@ export function authRoutes(
         answered(await completeEnrolment(deps, input)),
       ),
 
+    'invite/begin': (request) =>
+      post(request, enrolBeginInput, (input) =>
+        beginInviteEnrolment(deps, input),
+      ),
+
+    'invite/complete': (request) =>
+      post(request, enrolCompleteInput, async (input) =>
+        answered(await completeInviteEnrolment(deps, input)),
+      ),
+
+    invites: async (request) => {
+      if (request.method === 'GET') {
+        return withAdmin(request, deps, async () =>
+          Response.json(
+            { ok: true, value: await listMemberInvites(deps) },
+            { status: 200 },
+          ),
+        );
+      }
+      if (request.method === 'POST') {
+        return withAdmin(request, deps, (principal) =>
+          post(request, createInviteInput, async (input) =>
+            authOk(await createMemberInvite(deps, principal, input)),
+          ),
+        );
+      }
+      return refuse('METHOD_NOT_ALLOWED', 'invites accepts GET or POST');
+    },
+
+    'invites/revoke': (request) =>
+      withAdmin(request, deps, () =>
+        post(request, revokeInviteInput, async (input) =>
+          authOk({ revoked: await revokeMemberInvite(deps, input.id) }),
+        ),
+      ),
+
+    users: async (request) => {
+      if (request.method !== 'GET') {
+        return refuse('METHOD_NOT_ALLOWED', 'reading users is a GET');
+      }
+      return withAdmin(request, deps, async () =>
+        Response.json(
+          { ok: true, value: await listHouseholdUsers(deps) },
+          { status: 200 },
+        ),
+      );
+    },
+
+    'users/disable': (request) =>
+      withAdmin(request, deps, () =>
+        post(request, disableUserInput, (input) =>
+          setUserDisabled(deps, input.userId, input.disabled),
+        ),
+      ),
+
     'signin/begin': (request) =>
       post(request, z.object({}).strict(), () => beginSignIn(deps)),
 
@@ -186,7 +277,7 @@ export function authRoutes(
       if (request.method !== 'GET') {
         return refuse('METHOD_NOT_ALLOWED', 'reading credentials is a GET');
       }
-      return withPrincipal(request, deps, async (principal) =>
+      return withHuman(request, deps, async (principal) =>
         Response.json(
           { ok: true, value: await credentialSettings(deps, principal) },
           { status: 200 },
@@ -195,36 +286,32 @@ export function authRoutes(
     },
 
     'credentials/verify/begin': (request) =>
-      authenticatedPost(
-        request,
-        deps,
-        z.object({}).strict(),
-        (_input, principal) =>
-          beginCredentialChange(deps, principal).then(authOk),
+      humanPost(request, deps, z.object({}).strict(), (_input, principal) =>
+        beginCredentialChange(deps, principal).then(authOk),
       ),
 
     'passkeys/add/begin': (request) =>
-      authenticatedPost(request, deps, assertionInput, (input, principal) =>
+      humanPost(request, deps, assertionInput, (input, principal) =>
         beginAddPasskey(deps, principal, input),
       ),
 
     'passkeys/add/complete': (request) =>
-      authenticatedPost(request, deps, addPasskeyInput, (input, principal) =>
+      humanPost(request, deps, addPasskeyInput, (input, principal) =>
         completeAddPasskey(deps, principal, input),
       ),
 
     'passkeys/remove': (request) =>
-      authenticatedPost(request, deps, removePasskeyInput, (input, principal) =>
+      humanPost(request, deps, removePasskeyInput, (input, principal) =>
         removePasskey(deps, principal, input),
       ),
 
     'gateway/link': (request) =>
-      authenticatedPost(request, deps, assertionInput, (input, principal) =>
+      ownerPost(request, deps, assertionInput, (input, principal) =>
         linkGatewayIdentity(deps, principal, request, input),
       ),
 
     'gateway/unlink': (request) =>
-      authenticatedPost(request, deps, assertionInput, (input, principal) =>
+      ownerPost(request, deps, assertionInput, (input, principal) =>
         unlinkGatewayIdentity(deps, principal, input),
       ),
   };
@@ -234,7 +321,7 @@ export function authRoutes(
   );
 }
 
-async function withPrincipal(
+async function withHuman(
   request: Request,
   deps: GatewayDeps,
   run: (principal: Principal) => Promise<Response>,
@@ -243,27 +330,62 @@ async function withPrincipal(
   if (authentication.kind === 'anonymous') {
     return refuse(
       'UNAUTHENTICATED',
-      'credential settings require an authenticated operator',
+      'credential settings require a signed-in account',
     );
   }
   if (authentication.kind === 'forbidden') {
     return refuse('GATEWAY_IDENTITY_UNLINKED', authentication.message);
   }
-  if (
-    (deps.owner && authentication.principal.id !== deps.owner.id) ||
-    authentication.principal.installationOwner === false ||
-    (authentication.principal.role !== undefined &&
-      authentication.principal.role !== 'admin')
-  ) {
+  if (authentication.principal.kind === 'agent') {
     return refuse(
       'GATEWAY_IDENTITY_UNLINKED',
-      'credential settings require the installation owner',
+      'agent tokens cannot manage passkeys',
     );
   }
   return run(authentication.principal);
 }
 
-async function authenticatedPost<Schema extends z.ZodType>(
+async function withAdmin(
+  request: Request,
+  deps: GatewayDeps,
+  run: (principal: Principal) => Promise<Response>,
+): Promise<Response> {
+  return withHuman(request, deps, (principal) => {
+    if (principal.installationOwner !== true && principal.role !== 'admin') {
+      return Promise.resolve(
+        refuse(
+          'GATEWAY_IDENTITY_UNLINKED',
+          'household access management requires an admin',
+        ),
+      );
+    }
+    return run(principal);
+  });
+}
+
+async function withOwner(
+  request: Request,
+  deps: GatewayDeps,
+  run: (principal: Principal) => Promise<Response>,
+): Promise<Response> {
+  return withHuman(request, deps, (principal) => {
+    if (
+      (deps.owner && principal.id !== deps.owner.id) ||
+      principal.installationOwner === false ||
+      (principal.role !== undefined && principal.role !== 'admin')
+    ) {
+      return Promise.resolve(
+        refuse(
+          'GATEWAY_IDENTITY_UNLINKED',
+          'credential settings require the installation owner',
+        ),
+      );
+    }
+    return run(principal);
+  });
+}
+
+async function humanPost<Schema extends z.ZodType>(
   request: Request,
   deps: GatewayDeps,
   schema: Schema,
@@ -272,7 +394,21 @@ async function authenticatedPost<Schema extends z.ZodType>(
     principal: Principal,
   ) => Promise<AuthResult<unknown>>,
 ): Promise<Response> {
-  return withPrincipal(request, deps, (principal) =>
+  return withHuman(request, deps, (principal) =>
+    post(request, schema, (input) => run(input, principal)),
+  );
+}
+
+async function ownerPost<Schema extends z.ZodType>(
+  request: Request,
+  deps: GatewayDeps,
+  schema: Schema,
+  run: (
+    input: z.infer<Schema>,
+    principal: Principal,
+  ) => Promise<AuthResult<unknown>>,
+): Promise<Response> {
+  return withOwner(request, deps, (principal) =>
     post(request, schema, (input) => run(input, principal)),
   );
 }

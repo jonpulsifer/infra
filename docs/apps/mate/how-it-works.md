@@ -9,7 +9,7 @@ description: How Crew runs conversations and tools, limits access and recovers i
 
 ![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../../assets/crew-architecture.svg)
 
-Crew splits control, tool routing, and execution across `mate`, `agentgateway`, and Agent Substrate on Old School. Folly runs a separate `edge` replica for the `speechpi2` voice button.
+Crew splits control, tool routing, and execution across `mate`, `agentgateway`, and Agent Substrate on Old School. `kthx-engine-web` serves `https://crew.kthx.dev` directly and proxies chat, voice (`/talk`, `/talk/device`), and Rex terminals to `mate`.
 
 | Part | Job |
 | --- | --- |
@@ -19,7 +19,7 @@ Crew splits control, tool routing, and execution across `mate`, `agentgateway`, 
 | `mate-voice` | Connects Discord audio to Crew. Crew owns the gateway session. |
 | `mate-db` | Keeps conversations, settings and work in progress in Postgres. |
 
-The [speechpi2](../../runbooks/connect-mate-to-speechpi2.md) bridge on folly runs separately in `edge` mode without the session store.
+The [speechpi2](../../runbooks/connect-mate-to-speechpi2.md) button at folly connects over Site Magic directly to `wss://crew.kthx.dev/talk/device` on Old School.
 
 ## Agents
 
@@ -57,7 +57,7 @@ Crew checks `mate_wakes` for a due [wake](../mate.md#wakes) each minute. A resta
 
 ## Household workspace
 
-The console proxy authenticates the caller. Keep registry logins and linked platform IDs in `clusters/offsite/apps/mate/people.sops.yaml`. [Registry changes](../../runbooks/add-a-person-to-mate.md) take effect on restart. Retain the origin checks for writes and WebSocket upgrades because browsers send the login automatically.
+`kthx-engine-web` authenticates the caller via WebAuthn passkey session cookie and forwards a projected ServiceAccount JWT (`audience: mate`) plus verified identity headers to `mate`. Keep registry profiles and linked platform IDs in `clusters/offsite/apps/mate/people.sops.yaml`. [Registry changes](../../runbooks/add-a-person-to-mate.md) take effect on restart. Retain the origin checks for writes and WebSocket upgrades because browsers send the session cookie automatically.
 
 ## Inbound messages
 
@@ -133,7 +133,7 @@ Both clusters run standalone `agentgateway` on port `3000` at `/mcp` with strict
 
 Old School connects directly to ElevenLabs with owner OAuth. The grant stays in Crew. Only private owner chats can use these tools.
 
-1. In Settings → Voice & channels on `kthx.lolwtf.ca`, connect ElevenLabs. Choose the tools and save. If you see **Confirm tools**, review the selection and confirm it once. Until then, Personal chat also limits restricted agents.
+1. In Settings → Voice & channels on `crew.kthx.dev`, connect ElevenLabs. Choose the tools and save. If you see **Confirm tools**, review the selection and confirm it once. Until then, Personal chat also limits restricted agents.
 2. In Agent Builder → MCP tools, choose the subset each agent can use. Restricted agents can use only tools marked **Scoped**. Use **Add Flow helpers** in either list to keep existing picks.
 
 Removing a tool from the connection blocks it for every agent. Discovery adds no permissions. Reconnect if the grant expires.

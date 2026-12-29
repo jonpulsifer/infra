@@ -12,7 +12,11 @@ import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 const host = 'rex.example.ts.net';
 const tallboy = 'tallboy-rex.example.ts.net';
 const fleet = ['spore', 'capsule'];
-const headers = { 'x-mate-person': 'jo', 'x-mate-proxy-auth': 'Bearer valid' };
+const headers = {
+  'x-mate-person': 'jo',
+  'x-mate-login': 'owner@example.test',
+  'x-mate-proxy-auth': 'Bearer valid',
+};
 function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
   const people = parsePeople(
     {
@@ -52,7 +56,6 @@ function fixture(dial?: (host: string) => RexSocket, allowed = () => true) {
       isAdmin: (person: { superAdmin?: boolean }) => Boolean(person.superAdmin),
     },
     proxyAuth: { verify: async (token: string | null) => token === 'valid' },
-    crewProxyAuth: { verify: async (token: string | null) => token === 'crew' },
   } as unknown as WebApiDeps);
   return Bun.serve({
     hostname: '127.0.0.1',
@@ -136,10 +139,9 @@ test('Crew Rex upgrades relay only the direct owner to configured targets', asyn
   const crew = {
     host: 'crew.kthx.dev',
     origin: 'https://crew.kthx.dev',
-    'x-mate-proxy-auth': 'Bearer crew',
+    'x-mate-proxy-auth': 'Bearer valid',
     'x-mate-person': 'jo',
     'x-mate-login': 'owner@example.test',
-    'x-mate-crew-role': 'admin',
   };
   const connect = (path: string, extra: Record<string, string> = {}) =>
     new Promise<string | number>((resolve, reject) => {
@@ -168,12 +170,11 @@ test('Crew Rex upgrades relay only the direct owner to configured targets', asyn
     expect(await connect('/api/rex/tallboy')).toBe('3:hello');
     const denied: Record<string, string>[] = [
       { origin: 'https://foreign.example' },
-      { host: 'foreign.example', origin: 'https://foreign.example' },
-      { 'x-mate-crew-role': 'member' },
+      { host: 'foreign.example', origin: 'https://crew.kthx.dev' },
+      { 'x-mate-proxy-auth': 'Bearer crew' },
       {
         'x-mate-person': 'member',
         'x-mate-login': 'member@example.test',
-        'x-mate-crew-role': 'member',
       },
       { 'x-mate-member-view': '1' },
       { 'x-mate-login': 'alias@example.test' },
@@ -192,7 +193,7 @@ test('Crew Rex upgrades relay only the direct owner to configured targets', asyn
     }
     expect(
       (await fetch(new URL('/api/rex', server.url), { headers: crew })).status,
-    ).toBe(403);
+    ).toBe(426);
     expect(hosts).toEqual([host, 'spore.example.ts.net', tallboy]);
   } finally {
     await server.stop(true);

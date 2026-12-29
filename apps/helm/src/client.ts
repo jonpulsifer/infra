@@ -15,7 +15,7 @@ import {
 } from './deckhand.ts';
 import { runDeckhand, serialAPI } from './serial.ts';
 
-const consoleOrigin = 'https://kthx.lolwtf.ca';
+const consoleOrigin = 'https://crew.kthx.dev';
 const storage = 'deckhand.v1';
 const el = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;

@@ -105,8 +105,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
     const config: Config = {
       zone: ZONE,
       controlHost: null,
-      identityHost: null,
-      identityHeader: 'tailscale-user-login',
       bucket: null,
       sitesBucket: bucket,
       idAudiences: [AUDIENCE, GCLOUD_AUDIENCE],
@@ -128,7 +126,6 @@ export function withServer(overrides: Partial<Config> = {}): () => Harness {
       aiBuildModel: 'test-model',
       aiBuildFallbackModel: null,
       trustedProxies: [],
-      tailnetProxies: [],
       engine: null,
       internalSubjects: [],
       consoleUrl: null,

@@ -7,10 +7,15 @@ import type {
 } from '../auth/credential-admin.ts';
 import type { EnrolmentChallenge } from '../auth/enrol.ts';
 import type { SessionState } from '../auth/gateway.ts';
+import type {
+  CreatedInvite,
+  CreateInviteInput,
+  HouseholdUserSummary,
+  MemberInviteSummary,
+} from '../auth/invites.ts';
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
-import { isCrewHost } from './crew.ts';
 import { consolePath } from './impersonation.ts';
 
 export type AuthClientResult<Value> =
@@ -25,8 +30,6 @@ function decode(value: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
-export class CrewSignInRequired extends Error {}
-
 async function callAuth<Value>(
   act: AuthAct,
   init: RequestInit,
@@ -37,7 +40,6 @@ async function callAuth<Value>(
   });
 
   if (act === 'session' && response.ok === false) {
-    if (response.status === 401 && isCrewHost()) throw new CrewSignInRequired();
     throw new Error('Session lookup failed');
   }
   const body: unknown = await response.json().catch(() => null);
@@ -174,6 +176,44 @@ export async function enrol(
     token,
     ...(await createPasskey(begun.value)),
   });
+}
+
+export async function enrolInvite(
+  token: string,
+): Promise<AuthClientResult<{ principal: Principal }>> {
+  const begun = await postAuth<EnrolmentChallenge>('invite/begin', { token });
+  if (!begun.ok) return begun;
+
+  return postAuth('invite/complete', {
+    token,
+    ...(await createPasskey(begun.value)),
+  });
+}
+
+export function listInvites() {
+  return callAuth<readonly MemberInviteSummary[]>('invites', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+}
+
+export function createInvite(input: CreateInviteInput) {
+  return postAuth<CreatedInvite>('invites', input);
+}
+
+export function revokeInvite(id: string) {
+  return postAuth<{ revoked: boolean }>('invites/revoke', { id });
+}
+
+export function listHouseholdUsers() {
+  return callAuth<readonly HouseholdUserSummary[]>('users', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+}
+
+export function setUserDisabled(userId: string, disabled: boolean) {
+  return postAuth<HouseholdUserSummary>('users/disable', { userId, disabled });
 }
 
 export async function signIn(): Promise<

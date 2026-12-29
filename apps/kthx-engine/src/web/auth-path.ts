@@ -3,6 +3,12 @@ export const AUTH_PATH_PREFIX = '/internal/auth';
 export const AUTH_ACTS = [
   'enrol/begin',
   'enrol/complete',
+  'invite/begin',
+  'invite/complete',
+  'invites',
+  'invites/revoke',
+  'users',
+  'users/disable',
   'signin/begin',
   'signin/complete',
   'signout',

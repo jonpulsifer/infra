@@ -340,6 +340,12 @@
       automerge: true,
     },
     {
+      description: 'python: keep 3.12.x in mise.toml while apps/radio-folly uses stdlib audioop',
+      matchManagers: ['mise'],
+      matchPackageNames: ['python'],
+      allowedVersions: '<3.13',
+    },
+    {
       description: 'Test the Bun runtime and its types together, apart from library updates',
       matchDatasources: ['npm', 'github-releases'],
       matchPackageNames: ['bun', '@types/bun', 'oven-sh/bun'],

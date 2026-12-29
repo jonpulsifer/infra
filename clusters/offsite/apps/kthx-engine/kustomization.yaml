@@ -8,12 +8,8 @@ resources:
   - status-route.yaml
   - kthx-route-grant.yaml
   - ca-bundle.yaml
+  - oidc-jwks.yaml
   - secret.sops.yaml
-  - crew-oidc-secret.yaml
-  - crew-private-certificate.yaml
-  - crew-private
   - oci-repository.yaml
   - helm-release.yaml
-  - peer-service.yaml
-  - proxy.yaml
   - target-rbac.yaml

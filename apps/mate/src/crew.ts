@@ -19,7 +19,6 @@ import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
 import { crewToolNames } from './crew-mcp.ts';
-import { CrewSessions } from './crew-sessions.ts';
 import { DeliveryRecords } from './delivery-store.ts';
 import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
@@ -1153,7 +1152,6 @@ export class Crew {
       channels.web?.open({
         radio,
         audio,
-        ...(db.sql ? { crewSessions: new CrewSessions(db.sql) } : {}),
         threads,
         profiles: chat.profiles,
         configured,

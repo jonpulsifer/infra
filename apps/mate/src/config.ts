@@ -23,19 +23,9 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-export type MateRole = 'primary' | 'edge' | 'sessions';
-
 export interface McpGatewayConfig {
   readonly url: string;
   readonly tokenFile: string | null;
-}
-
-export interface EdgeConfig {
-  readonly port: number;
-  readonly webPort: number;
-  readonly voice: WebVoiceConfig;
-  readonly deviceVoiceTokenFile: string;
-  readonly mcp: McpGatewayConfig | null;
 }
 
 export interface PeerSandboxConfig {
@@ -79,7 +69,6 @@ export interface LeetifyConfig {
 }
 
 export interface WebConfig {
-  readonly bookmarkUrl?: string;
   readonly rexHost?: string;
   readonly rexTallboyHost?: string;
   readonly rexFleetHosts?: readonly string[];
@@ -88,9 +77,7 @@ export interface WebConfig {
   readonly ownerLogin?: string;
   readonly peopleFile: string | null;
   readonly deviceVoiceTokenFile?: string | null;
-  readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyAuthConfig | null;
-  readonly crewProxyIssuer?: string;
 }
 
 export interface VoiceRealtimeConfig {
@@ -1054,16 +1041,8 @@ const REX_FLEET_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
 export function readWebConfig(env: Env): WebConfig {
   const primaryIssuers = httpUrls(env, 'MATE_PROXY_ISSUER');
-  const extraIssuersRaw = httpUrls(env, 'MATE_PROXY_EXTRA_ISSUERS');
-  if (primaryIssuers.length === 0 && extraIssuersRaw.length > 0) {
-    throw new ConfigError(
-      'MATE_PROXY_EXTRA_ISSUERS requires MATE_PROXY_ISSUER',
-    );
-  }
-  const [issuer, ...restPrimary] = primaryIssuers;
-  const extraIssuers = [
-    ...new Set([...restPrimary, ...extraIssuersRaw]),
-  ].filter((entry) => entry !== issuer);
+  const issuer = primaryIssuers[0];
+  const jwksFile = env.MATE_PROXY_JWKS_FILE?.trim() || null;
   const rexHost = env.MATE_REX_HOST?.trim();
   if (rexHost && !/^rex\.[a-z0-9-]+\.ts\.net$/.test(rexHost))
     throw new ConfigError('MATE_REX_HOST must name the Rex tailnet device');
@@ -1089,10 +1068,8 @@ export function readWebConfig(env: Env): WebConfig {
       );
     }
   }
-  const bookmarkUrl = httpUrl(env, 'MATE_BOOKMARK_URL');
   const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
   return {
-    ...(bookmarkUrl ? { bookmarkUrl } : {}),
     ...(rexHost ? { rexHost } : {}),
     ...(rexTallboyHost ? { rexTallboyHost } : {}),
     ...(rexFleetHosts.length > 0 ? { rexFleetHosts } : {}),
@@ -1105,24 +1082,17 @@ export function readWebConfig(env: Env): WebConfig {
     ...(env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim()
       ? { deviceVoiceTokenFile: env.MATE_DEVICE_VOICE_TOKEN_FILE.trim() }
       : {}),
-    trustedProxies: (env.MATE_WEB_TRUSTED_PROXIES ?? '')
-      .split(',')
-      .map((entry) => entry.trim())
-      .filter(Boolean),
-    ...(env.MATE_CREW_PROXY_ISSUER?.trim()
-      ? { crewProxyIssuer: env.MATE_CREW_PROXY_ISSUER.trim() }
-      : {}),
     ...(issuer
       ? {
           proxyAuth: {
             issuer,
-            ...(extraIssuers.length > 0 ? { extraIssuers } : {}),
             audience: text(env, 'MATE_PROXY_AUDIENCE', 'mate'),
             subject: text(
               env,
               'MATE_PROXY_SUBJECT',
-              'system:serviceaccount:kthx-engine:kthx-proxy',
+              'system:serviceaccount:kthx-engine:kthx-engine',
             ),
+            ...(jwksFile ? { jwksFile } : {}),
           },
         }
       : {}),
@@ -1166,38 +1136,6 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
         .filter(Boolean),
     ),
   ];
-}
-
-export function readMateRole(env: Env): MateRole {
-  const raw = (env.MATE_ROLE ?? 'primary').trim().toLowerCase();
-  if (raw === 'primary' || raw === 'edge' || raw === 'sessions') return raw;
-  throw new ConfigError(
-    `MATE_ROLE must be primary, sessions or edge, got ${raw}`,
-  );
-}
-
-export function readEdgeConfig(env: Env): EdgeConfig {
-  refuseRenamed(env);
-  const voice = readVoiceConfig(env).web;
-  if (!voice) {
-    throw new ConfigError('MATE_ELEVENLABS_KEY_FILE is required in edge mode');
-  }
-  if (!voice.realtime) {
-    throw new ConfigError('MATE_VOICE_REALTIME_MODEL is required in edge mode');
-  }
-  const deviceVoiceTokenFile = env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim() || '';
-  if (!deviceVoiceTokenFile) {
-    throw new ConfigError(
-      'MATE_DEVICE_VOICE_TOKEN_FILE is required in edge mode',
-    );
-  }
-  return {
-    port: integer(env, 'MATE_PORT', 8080),
-    webPort: integer(env, 'MATE_WEB_PORT', 8081),
-    voice,
-    deviceVoiceTokenFile,
-    mcp: mcpGateway(env),
-  };
 }
 
 export function readConfig(env: Env): Config {

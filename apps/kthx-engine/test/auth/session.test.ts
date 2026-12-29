@@ -94,8 +94,8 @@ describe('a session lasts a day', () => {
     expect(await resolveSession(requestWith(token), deps)).toBeNull();
   });
 
-  test('and the lifetime is a day, stated once', () => {
-    expect(SESSION_LIFETIME_MS).toBe(24 * 60 * 60 * 1000);
+  test('and the lifetime is 30 days, stated once', () => {
+    expect(SESSION_LIFETIME_MS).toBe(30 * 24 * 60 * 60 * 1000);
   });
 
   test('and an expired session is not resurrected by asking again', async () => {
@@ -138,7 +138,7 @@ describe('the cookie it travels in', () => {
   test('is a __Host- cookie no sibling host can set', () => {
     expect(SESSION_COOKIE).toBe('__Host-kthx_session');
     expect(sessionCookie('a-token')).toBe(
-      '__Host-kthx_session=a-token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=86400',
+      '__Host-kthx_session=a-token; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000',
     );
   });
 

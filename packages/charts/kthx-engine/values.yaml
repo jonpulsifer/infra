@@ -8,6 +8,8 @@ serviceAccount:
     gcpAudience: ""
     gcpImpersonationUrl: ""
     kthxAudience: ""
+    mateAudience: ""
+    jwksConfigMap: ""
     expirationSeconds: 3600
     mountPath: /var/run/secrets/spindrift
     caConfigMap: kube-root-ca.crt
@@ -74,3 +76,8 @@ ingress:
   enabled: true
   clusterIssuer: letsencrypt-production
   gatewayClassName: cilium
+  dnsControllerHoldout: ""
+  gatewayRef:
+    name: ""
+    namespace: ""
+    sectionName: ""

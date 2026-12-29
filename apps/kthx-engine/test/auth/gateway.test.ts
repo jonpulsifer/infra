@@ -42,9 +42,15 @@ const request = (subject: string | null, extra: Record<string, string> = {}) =>
 async function operator(): Promise<Principal> {
   const [user] = await database()
     .db.insert(users)
-    .values({ displayName: 'Operator' })
+    .values({ displayName: 'Operator', role: 'admin', isOwner: true })
     .returning();
-  return { id: user!.id, displayName: user!.displayName };
+  return {
+    id: user!.id,
+    displayName: user!.displayName,
+    kind: 'human',
+    role: 'admin',
+    installationOwner: true,
+  };
 }
 
 beforeEach(() => database());
@@ -77,7 +83,7 @@ describe('resolving a Gateway assertion', () => {
     expect(await authenticateRequest(request('stranger'), deps())).toEqual({
       kind: 'forbidden',
       message:
-        'that Gateway identity is not linked to the operator on this installation',
+        'that Gateway identity is not linked to an active account on this installation',
     });
     expect(await database().db.select().from(users)).toHaveLength(1);
   });

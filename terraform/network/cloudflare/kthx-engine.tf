@@ -45,6 +45,22 @@ module "tunnel_kthx_engine" {
         publish_record = false
       },
       {
+        hostname       = "crew.${cloudflare_zone.kthx_dev.name}"
+        service        = "http_status:404"
+        publish_record = false
+      },
+      {
+        hostname       = "mcp.${cloudflare_zone.kthx_dev.name}"
+        path           = "^/mcp$"
+        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        publish_record = false
+      },
+      {
+        hostname       = "mcp.${cloudflare_zone.kthx_dev.name}"
+        service        = "http_status:404"
+        publish_record = false
+      },
+      {
         hostname = "*.${cloudflare_zone.kthx_dev.name}"
         service  = "http://cilium-gateway-kthx-apps.kthx-apps.svc.cluster.local"
       },
@@ -98,6 +114,16 @@ resource "cloudflare_dns_record" "kthx_apex" {
   zone_id = cloudflare_zone.kthx_dev.id
   comment = "terraform managed"
   name    = cloudflare_zone.kthx_dev.name
+  content = module.tunnel_kthx_engine.cloudflare_tunnel_url
+  type    = "CNAME"
+  proxied = true
+  ttl     = 1
+}
+
+resource "cloudflare_dns_record" "kthx_mcp" {
+  zone_id = cloudflare_zone.kthx_dev.id
+  comment = "terraform managed"
+  name    = "mcp.${cloudflare_zone.kthx_dev.name}"
   content = module.tunnel_kthx_engine.cloudflare_tunnel_url
   type    = "CNAME"
   proxied = true

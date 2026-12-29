@@ -32,7 +32,7 @@ export function OperatorPasskeys() {
     if (settings === null || busy) return;
     if (
       credentialId !== undefined &&
-      !window.confirm('Remove this passkey from the owner account?')
+      !window.confirm('Remove this passkey from your account?')
     )
       return;
     setBusy(true);
@@ -68,18 +68,12 @@ export function OperatorPasskeys() {
     }
   };
 
-  const onPasskeyOrigin =
-    settings !== null &&
-    typeof location !== 'undefined' &&
-    location.origin === settings.passkeyOrigin;
-
   return (
-    <section className="space-y-3" aria-label="Owner passkeys">
-      <h2 className="text-2xl font-semibold tracking-tight">Owner passkeys</h2>
+    <section className="space-y-3" aria-label="Passkeys">
+      <h2 className="text-2xl font-semibold tracking-tight">Passkeys</h2>
       <p className="text-sm text-muted-foreground">
-        Sign in to the public console as the same owner without Tailscale.
-        Passkeys do not grant a separate role. Changes require an existing
-        passkey.
+        Manage passkeys used to sign in to this console. Changes require an
+        existing passkey.
       </p>
       {error !== null && (
         <p role="alert" className="text-sm text-destructive">
@@ -96,8 +90,7 @@ export function OperatorPasskeys() {
         <>
           {settings.passkeys.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No passkeys enrolled. Set up your first passkey with the enrolment
-              token at the public sign-in screen.
+              No passkeys enrolled.
             </p>
           ) : (
             <ul className="divide-y divide-border border-y border-border">
@@ -118,43 +111,26 @@ export function OperatorPasskeys() {
                         : new Date(key.lastUsedAt).toLocaleDateString()}
                     </p>
                   </div>
-                  {onPasskeyOrigin && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || settings.passkeys.length === 1}
-                      onClick={() => void update(key.credentialId)}
-                    >
-                      Remove
-                    </Button>
-                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || settings.passkeys.length === 1}
+                    onClick={() => void update(key.credentialId)}
+                  >
+                    Remove
+                  </Button>
                 </li>
               ))}
             </ul>
           )}
-          {!onPasskeyOrigin ? (
-            <Button asChild variant="outline">
-              <a
-                href={
-                  new URL(
-                    settings.passkeys.length === 0 ? '/' : '/auth/passkeys',
-                    settings.passkeyOrigin,
-                  ).href
-                }
-              >
-                Open public console
-              </a>
-            </Button>
-          ) : settings.passkeys.length > 0 ? (
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => void update()}
-            >
-              Add passkey
-            </Button>
-          ) : null}
-          {onPasskeyOrigin && settings.passkeys.length === 1 && (
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => void update()}
+          >
+            Add passkey
+          </Button>
+          {settings.passkeys.length === 1 && (
             <p className="text-sm text-muted-foreground">
               Add another passkey before removing this one.
             </p>

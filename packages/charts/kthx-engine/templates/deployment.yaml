@@ -115,6 +115,12 @@ spec:
             {{- if $top.Values.serviceAccount.token.kthxAudience }}
             {{- include "kthx-engine.env" (dict "name" "KTHX_TOKEN_PATH" "value" (printf "%s/kthx-token" $top.Values.serviceAccount.token.mountPath)) | nindent 12 }}
             {{- end }}
+            {{- if $top.Values.serviceAccount.token.mateAudience }}
+            {{- include "kthx-engine.env" (dict "name" "MATE_TOKEN_PATH" "value" (printf "%s/mate-token" $top.Values.serviceAccount.token.mountPath)) | nindent 12 }}
+            {{- end }}
+            {{- if $top.Values.serviceAccount.token.jwksConfigMap }}
+            {{- include "kthx-engine.env" (dict "name" "PROXY_JWKS_FILE" "value" (printf "%s/jwks.json" $top.Values.serviceAccount.token.mountPath)) | nindent 12 }}
+            {{- end }}
             {{- end }}
             {{- if $top.Values.hostname }}
             {{- include "kthx-engine.env" (dict "name" "HOSTNAME" "value" $top.Values.hostname) | nindent 12 }}
@@ -202,6 +208,19 @@ spec:
                   audience: {{ $top.Values.serviceAccount.token.kthxAudience | quote }}
                   expirationSeconds: {{ $top.Values.serviceAccount.token.expirationSeconds }}
                   path: kthx-token
+              {{- end }}
+              {{- if $top.Values.serviceAccount.token.mateAudience }}
+              - serviceAccountToken:
+                  audience: {{ $top.Values.serviceAccount.token.mateAudience | quote }}
+                  expirationSeconds: {{ $top.Values.serviceAccount.token.expirationSeconds }}
+                  path: mate-token
+              {{- end }}
+              {{- if $top.Values.serviceAccount.token.jwksConfigMap }}
+              - configMap:
+                  name: {{ $top.Values.serviceAccount.token.jwksConfigMap }}
+                  items:
+                    - key: jwks.json
+                      path: jwks.json
               {{- end }}
         {{- end }}
 {{- end }}

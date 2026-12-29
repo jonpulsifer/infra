@@ -133,6 +133,7 @@ export const webauthnPurpose = pgEnum('webauthn_purpose', [
   'sign_in',
   'credential_admin',
   'add_passkey',
+  'invite_enrol',
 ]);
 
 export const installation = pgTable(
@@ -469,14 +470,38 @@ export const users = pgTable(
     displayName: text('display_name').notNull(),
     gatewayIdentity: text('gateway_identity'),
     ownerLogin: text('owner_login'),
+    personId: text('person_id'),
+    login: text('login'),
+    role: text('role').$type<'admin' | 'member'>().notNull().default('member'),
+    isOwner: boolean('is_owner').notNull().default(false),
+    disabledAt: timestamp('disabled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     unique('users_gateway_identity_unique').on(table.gatewayIdentity),
+    unique('users_person_id_unique').on(table.personId),
+    unique('users_login_unique').on(table.login),
   ],
 );
+
+export const memberInvites = pgTable('member_invites', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tokenHash: text('token_hash').notNull().unique(),
+  personId: text('person_id').notNull(),
+  login: text('login').notNull(),
+  displayName: text('display_name').notNull(),
+  role: text('role').$type<'admin' | 'member'>().notNull().default('member'),
+  createdBy: uuid('created_by').references(() => users.id, {
+    onDelete: 'set null',
+  }),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 export const creationDrafts = pgTable(
   'creation_drafts',

@@ -811,25 +811,30 @@ describe('config from the environment', () => {
 });
 
 describe('web and optional services', () => {
-  test('leaves the web channel off without a people file, and reads its trusted peers as a list', () => {
+  test('leaves the web channel off without a people file and reads MATE_PROXY_* config', () => {
     const off = readConfig(minimal);
     expect(off.web).toEqual({
       port: 8081,
       peopleFile: null,
-      trustedProxies: [],
     });
     const on = readConfig({
       ...minimal,
       MATE_OWNER_LOGIN: ' Owner@Example.test ',
       MATE_WEB_PORT: '9091',
       MATE_PEOPLE_FILE: ' /var/run/mate/people/people.json ',
-      MATE_WEB_TRUSTED_PROXIES: ' 10.101.0.0/20 , ,127.0.0.1 ',
+      MATE_PROXY_ISSUER: ' https://oidc.example.test/offsite/ ',
+      MATE_PROXY_JWKS_FILE: ' /var/run/secrets/mate-jwks/jwks.json ',
     });
     expect(on.web).toEqual({
       ownerLogin: 'owner@example.test',
       port: 9091,
       peopleFile: '/var/run/mate/people/people.json',
-      trustedProxies: ['10.101.0.0/20', '127.0.0.1'],
+      proxyAuth: {
+        issuer: 'https://oidc.example.test/offsite',
+        audience: 'mate',
+        subject: 'system:serviceaccount:kthx-engine:kthx-engine',
+        jwksFile: '/var/run/secrets/mate-jwks/jwks.json',
+      },
     });
   });
 

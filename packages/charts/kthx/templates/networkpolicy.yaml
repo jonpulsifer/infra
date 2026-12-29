@@ -1,8 +1,3 @@
-{{/*
-Default-deny ingress to the server except from this namespace, the site server and the tailnet proxy, so
-no other pod can skip the edge's rate limits, cache rules and `Origin` guard. Postgres is
-not selected: the CNPG operator, the scrape and its probes all need to reach it.
-*/}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -19,10 +14,6 @@ spec:
   ingress:
     - from:
         - podSelector: {}
-        {{/*
-        The site server in kthx-sites proxies `/api` and `/files` here. Namespace and pod
-        are one entry: two entries are an OR, admitting every pod of that namespace.
-        */}}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: kthx-sites
@@ -31,42 +22,21 @@ spec:
               app.kubernetes.io/name: kthx-sites
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: kthx-engine
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kthx-engine
+              app.kubernetes.io/component: web
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: mate
           podSelector:
             matchLabels:
               app.kubernetes.io/name: mate
-      {{- with and (not .Values.identity.consoleService) .Values.control.console }}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: {{ required "control.console.namespace names the console Service's namespace" .namespace }}
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: kthx-proxy
-      {{- end }}
-      {{- with .Values.identity.host }}
-      {{/*
-      The tailnet Ingress proxy runs in the tailscale namespace. Namespace and pod are
-      one entry: two entries are an OR, admitting every proxy the operator runs.
-      */}}
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: tailscale
-          podSelector:
-            matchLabels:
-              tailscale.com/managed: "true"
-              tailscale.com/parent-resource-type: ingress
-              tailscale.com/parent-resource: {{ include "kthx.fullname" $ }}-tailnet
-              tailscale.com/parent-resource-ns: {{ $.Release.Namespace }}
-      {{- end }}
       ports:
         - port: {{ .Values.port }}
           protocol: TCP
 ---
-{{/*
-Cilium's host-networked gateway Envoy reaches the pod as the `ingress` identity, which
-no NetworkPolicy selector matches; without this the listener answers 503.
-ponytail: `fromEntities` is Cilium-only; a non-Cilium cluster fails on the missing CRD.
-*/}}
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

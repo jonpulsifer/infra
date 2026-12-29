@@ -39,6 +39,16 @@ module "tunnel_folly" {
         service  = "http://oidc-discovery-provider.spire-oidc"
       },
       {
+        hostname       = "crew.${cloudflare_zone.kthx_dev.name}"
+        service        = "http_status:404"
+        publish_record = false
+      },
+      {
+        hostname       = "*.${cloudflare_zone.kthx_dev.name}"
+        service        = "http://cilium-gateway-kthx-apps.kthx-apps.svc.cluster.local"
+        publish_record = false
+      },
+      {
         service = "http_status:418"
       }
     ]

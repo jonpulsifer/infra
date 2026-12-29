@@ -9,7 +9,7 @@ DATABASE=${KTHX_DATABASE:-kthx}
 FRESH_SECONDS=${KTHX_FRESH_SECONDS:-30}
 
 APEX="https://$ZONE"
-CONTROL=${KTHX_CONTROL:-https://kthx.lolwtf.ca}
+CONTROL=${KTHX_CONTROL:-https://crew.kthx.dev}
 NAME=${1:-smoke-$(date -u +%s)}
 SITE="https://$NAME.$ZONE"
 

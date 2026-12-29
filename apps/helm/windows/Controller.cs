@@ -15,7 +15,7 @@ internal sealed class Controller : IDisposable
 {
     public const string InstanceName = @"Local\Deckhand.Tray";
     const string Editor = "https://deckhand.lolwtf.dev/";
-    const string ConsoleUrl = "https://kthx.lolwtf.ca/#";
+    const string ConsoleUrl = "https://crew.kthx.dev/#";
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Deckhand");
     static readonly string Cache = Path.Combine(Home, "profile.json");
     static readonly string PortFile = Path.Combine(Home, "port.txt");

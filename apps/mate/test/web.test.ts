@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import { AgentRegistry } from '../src/agents.ts';
 import { threadKey } from '../src/channel.ts';
@@ -30,8 +33,9 @@ import {
 import { createAdminControl } from '../src/web-admin.ts';
 import {
   busy,
-  LOGIN_HEADER,
   PING_MS,
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
   type ThreadSnapshotService,
   type ThreadSubagentService,
   WebApi,
@@ -53,7 +57,6 @@ import {
 
 const JO = 'jo@example.com';
 const KID = 'kid@example.com';
-const LOCAL = ['127.0.0.1/32', '::1'];
 const CODEX_MODEL = 'openai-codex/gpt-6-sol';
 const SPRITE = {
   role: 'Coder',
@@ -292,7 +295,6 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
       settings.setDefaultSprite(person, sprite),
     channel,
     people,
-    trustedProxies: opts.trusted ?? LOCAL,
     proxyAuth: { verify: async (token) => token === 'valid' },
     previewAvailable: () => opts.defaultVoice === true,
     defaultVoice: () => opts.defaultVoice ?? false,
@@ -335,7 +337,10 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     call: (path, init = {}) => {
       const headers: Record<string, string> = {};
       const login = init.login === undefined ? JO : init.login;
-      if (login !== null) headers[LOGIN_HEADER] = login;
+      if (login !== null) {
+        headers[PROXY_AUTH_HEADER] = 'Bearer valid';
+        headers[PROXY_LOGIN_HEADER] = login;
+      }
       if (init.body !== undefined)
         headers['content-type'] = init.type ?? 'application/json';
       const method = init.method ?? (init.body === undefined ? 'GET' : 'POST');
@@ -497,9 +502,13 @@ describe('the trust rule', () => {
         )
       ).status,
     ).toBe(403);
-    expect((await r.call('/api/impersonations', { login: owner })).status).toBe(
-      403,
-    );
+    expect(
+      (
+        await fetch(`${r.url}/api/impersonations`, {
+          headers: { 'x-mate-login': owner },
+        })
+      ).status,
+    ).toBe(403);
     expect(
       (await call('POST', target, { origin: 'https://other.example' })).status,
     ).toBe(403);
@@ -665,13 +674,16 @@ describe('the trust rule', () => {
       person: { id: 'jo', name: 'Jo' },
     });
   });
-  test('refuses a peer outside MATE_WEB_TRUSTED_PROXIES even with a known login', async () => {
-    const r = await rig({ trusted: ['10.101.0.0/20'] });
-    const res = await r.call('/api/me');
-    expect(res.status).toBe(403);
-    expect(await res.json()).toEqual({
-      error: 'this port answers only the tailnet proxy',
-    });
+  test('refuses unauthenticated requests even with tailscale-user-login or x-mate-login', async () => {
+    const r = await rig();
+    for (const headers of [
+      { 'tailscale-user-login': JO },
+      { [PROXY_LOGIN_HEADER]: JO },
+      { [PROXY_AUTH_HEADER]: 'Bearer invalid', [PROXY_LOGIN_HEADER]: JO },
+    ] as Record<string, string>[]) {
+      const res = await fetch(`${r.url}/api/me`, { headers });
+      expect(res.status).toBe(403);
+    }
   });
 
   test('refuses a request with no login, and a login nobody holds, on every route', async () => {
@@ -681,7 +693,7 @@ describe('the trust rule', () => {
       const res = await r.call(path, { login: 'stranger@example.com' });
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({
-        error: 'Crew does not know this tailnet login',
+        error: 'Crew does not know this person',
       });
     }
     const post = await r.call('/api/threads', {
@@ -1686,9 +1698,24 @@ test('a Personal thread is readable but not drivable by another person with the 
 
 test('an automation requires both the owning person and an admin session, even on a shared thread', async () => {
   const people = parsePeople({
-    people: registry()
-      .list()
-      .map((person) => ({ ...person, profile: 'operator', admin: true })),
+    people: [
+      ...registry()
+        .list()
+        .map((person) =>
+          person.id === 'jo'
+            ? { ...person, profile: 'operator', admin: true }
+            : { ...person, profile: 'operator', admin: false },
+        ),
+      {
+        id: 'other-admin',
+        name: 'Other Admin',
+        logins: ['other-admin@example.com'],
+        profile: 'operator',
+        voiceId: null,
+        admin: true,
+        dailyTurns: 50,
+      },
+    ],
   });
   const r = await rig({
     people,
@@ -1702,24 +1729,11 @@ test('an automation requires both the owning person and an admin session, even o
   });
   await r.rows.patch(row.key, { visibility: 'household', state: 'closed' });
   const path = `/api/threads/${id}`;
-  const member = (url: string, body?: object) =>
-    fetch(r.url + url, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        origin: r.url,
-        'content-type': 'application/json',
-        'x-mate-proxy-auth': 'Bearer valid',
-        'x-mate-login': JO,
-        'x-mate-person': 'jo',
-        'x-mate-crew-role': 'member',
-      },
-      body: body && JSON.stringify(body),
-    });
   expect(await (await r.call('/api/threads')).json()).toMatchObject({
     threads: [{ id, canDrive: true, canReply: true, canStop: true }],
   });
   for (const read of [
-    await member('/api/threads'),
+    await r.call('/api/threads', { login: 'other-admin@example.com' }),
     await r.call('/api/threads', { login: KID }),
   ])
     expect(await read.json()).toMatchObject({
@@ -1727,7 +1741,14 @@ test('an automation requires both the owning person and an admin session, even o
     });
   for (const action of ['messages', 'stop']) {
     const body = { text: 'refused' };
-    expect((await member(`${path}/${action}`, body)).status).toBe(403);
+    expect(
+      (
+        await r.call(`${path}/${action}`, {
+          login: 'other-admin@example.com',
+          body,
+        })
+      ).status,
+    ).toBe(403);
     expect(
       (await r.call(`${path}/${action}`, { login: KID, body })).status,
     ).toBe(403);
@@ -1945,7 +1966,11 @@ describe('Team reply attribution', () => {
     const author = { authorName: 'Skipper', authorId: 'operator' };
     await r.channel.canvas(ref, 'jo', author).final('All clear', 'done');
     const reconnect = await fetch(r.url + path, {
-      headers: { [LOGIN_HEADER]: KID, 'last-event-id': String(last) },
+      headers: {
+        [PROXY_AUTH_HEADER]: 'Bearer valid',
+        [PROXY_LOGIN_HEADER]: KID,
+        'last-event-id': String(last),
+      },
     });
     const events = (await reading).filter((e) => e.id !== null);
     expect(await readEvents(reconnect, 2)).toEqual(events);
@@ -2111,7 +2136,11 @@ describe('the event stream', () => {
           visibility === 'private',
         );
       const replay = await fetch(r.url + path, {
-        headers: { [LOGIN_HEADER]: JO, 'last-event-id': String(last) },
+        headers: {
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: JO,
+          'last-event-id': String(last),
+        },
       });
       expect(JSON.stringify(await readEvents(replay, 2))).not.toContain(
         'snapshotDetails',
@@ -2259,7 +2288,11 @@ describe('the event stream', () => {
     await r.channel.post(ref, 'three');
     const events = (lastId: string) =>
       fetch(`${r.url}/api/threads/${thread.id}/events`, {
-        headers: { [LOGIN_HEADER]: JO, 'last-event-id': lastId },
+        headers: {
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: JO,
+          'last-event-id': lastId,
+        },
       });
 
     const resumed = await readEvents(await events(String(mark)), 3);
@@ -2337,7 +2370,11 @@ describe('an idle event bus', () => {
     await clock.advance(BUS_IDLE_MS + 1_000);
     expect(r.channel.holds(thread.id)).toBe(false);
     const res = await fetch(`${r.url}/api/threads/${thread.id}/events`, {
-      headers: { [LOGIN_HEADER]: JO, 'last-event-id': String(seen) },
+      headers: {
+        [PROXY_AUTH_HEADER]: 'Bearer valid',
+        [PROXY_LOGIN_HEADER]: JO,
+        'last-event-id': String(seen),
+      },
     });
     const [reset] = await readEvents(res, 1);
     expect(reset?.event).toBe('reset');
@@ -3097,7 +3134,7 @@ describe('browser calls', () => {
       fallback: () => false,
       channel: r.channel,
       people: registry(),
-      trustedProxies: LOCAL,
+      proxyAuth: { verify: async (token) => token === 'valid' },
       voices: [
         { id: 'pvc', label: 'PVC', voiceId: 'WxSn1mAg3IRQM6KmJoAQ' },
         { id: 'spuds', label: 'Spuds Oxley', voiceId: 'NOpBlnGInO9m6vDvFkFC' },
@@ -3123,7 +3160,12 @@ describe('browser calls', () => {
       if (thread) url.searchParams.set('thread', thread);
       if (voice !== undefined) url.searchParams.set('voice', voice);
       return new Request(url, {
-        headers: { [LOGIN_HEADER]: login, origin, upgrade: 'websocket' },
+        headers: {
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: login,
+          origin,
+          upgrade: 'websocket',
+        },
       });
     };
     const bad = await api.call(
@@ -3173,7 +3215,12 @@ describe('browser calls', () => {
     });
     const proxied = (origin: string) =>
       new Request(`http://mate.example:8081/talk?thread=${id}`, {
-        headers: { [LOGIN_HEADER]: JO, origin, upgrade: 'websocket' },
+        headers: {
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: JO,
+          origin,
+          upgrade: 'websocket',
+        },
       });
     expect(
       (await api.call(proxied('https://mate.example'), server, upgrade))
@@ -3206,7 +3253,11 @@ describe('browser calls', () => {
       (await api.call(request('not-a-uuid'), server, upgrade))?.status,
     ).toBe(400);
     const plain = new Request(`${r.url}/talk`, {
-      headers: { [LOGIN_HEADER]: JO, origin: r.url },
+      headers: {
+        [PROXY_AUTH_HEADER]: 'Bearer valid',
+        [PROXY_LOGIN_HEADER]: JO,
+        origin: r.url,
+      },
     });
     expect((await api.call(plain, server, upgrade))?.status).toBe(426);
   });
@@ -3230,8 +3281,48 @@ describe('the web listener', () => {
         maxConcurrent: 3,
       },
     });
+    const pair = await crypto.subtle.generateKey(
+      { name: 'ECDSA', namedCurve: 'P-384' },
+      true,
+      ['sign', 'verify'],
+    );
+    const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+    const jwksDir = await mkdtemp(join(tmpdir(), 'mate-web-jwks-'));
+    const jwksFile = join(jwksDir, 'jwks.json');
+    await writeFile(
+      jwksFile,
+      JSON.stringify({
+        keys: [{ ...jwk, kid: 'k1', alg: 'ES384', use: 'sig' }],
+      }),
+    );
+    const head = Buffer.from(
+      JSON.stringify({ alg: 'ES384', typ: 'JWT', kid: 'k1' }),
+    ).toString('base64url');
+    const body = Buffer.from(
+      JSON.stringify({
+        iss: 'https://oidc.example.test',
+        aud: 'mate',
+        sub: 'system:serviceaccount:kthx-engine:kthx-engine',
+        exp: Math.floor(Date.now() / 1000) + 300,
+      }),
+    ).toString('base64url');
+    const sig = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-384' },
+      pair.privateKey,
+      new TextEncoder().encode(`${head}.${body}`),
+    );
+    const proxyToken = `${head}.${body}.${Buffer.from(sig).toString('base64url')}`;
     const listener = webSide({
-      config: { port: 0, peopleFile: '/unused', trustedProxies: LOCAL },
+      config: {
+        port: 0,
+        peopleFile: '/unused',
+        proxyAuth: {
+          issuer: 'https://oidc.example.test',
+          audience: 'mate',
+          subject: 'system:serviceaccount:kthx-engine:kthx-engine',
+          jwksFile,
+        },
+      },
       people,
       clock,
       log,
@@ -3249,7 +3340,8 @@ describe('the web listener', () => {
       const res = await fetch(`http://127.0.0.1:${listener.port}/api/threads`, {
         method: 'POST',
         headers: {
-          [LOGIN_HEADER]: JO,
+          [PROXY_AUTH_HEADER]: `Bearer ${proxyToken}`,
+          [PROXY_LOGIN_HEADER]: JO,
           'content-type': 'application/json',
           origin: `http://127.0.0.1:${listener.port}`,
         },
@@ -3262,7 +3354,8 @@ describe('the web listener', () => {
         {
           method: 'POST',
           headers: {
-            [LOGIN_HEADER]: JO,
+            [PROXY_AUTH_HEADER]: `Bearer ${proxyToken}`,
+            [PROXY_LOGIN_HEADER]: JO,
             'content-type': 'application/json',
             origin: `http://127.0.0.1:${listener.port}`,
           },
@@ -3272,6 +3365,7 @@ describe('the web listener', () => {
       expect(refused.status).toBe(503);
     } finally {
       await listener.close();
+      await rm(jwksDir, { recursive: true, force: true });
     }
   });
 });
@@ -3923,7 +4017,10 @@ describe('thread subagent routes and SSE replay', () => {
     r.streams.subagent(threadKey(webRef(thread.id)), subView);
     const abort = new AbortController();
     const sseRes = await fetch(`${r.url}/api/threads/${thread.id}/events`, {
-      headers: { [LOGIN_HEADER]: JO },
+      headers: {
+        [PROXY_AUTH_HEADER]: 'Bearer valid',
+        [PROXY_LOGIN_HEADER]: JO,
+      },
       signal: abort.signal,
     });
     expect(sseRes.status).toBe(200);
@@ -4154,7 +4251,8 @@ test('preview requires admin and voice availability and bypasses thread creation
       r.api.call(
         new Request(`${r.url}/talk?${query}`, {
           headers: {
-            [LOGIN_HEADER]: login,
+            [PROXY_AUTH_HEADER]: 'Bearer valid',
+            [PROXY_LOGIN_HEADER]: login,
             origin: r.url,
             upgrade: 'websocket',
           },

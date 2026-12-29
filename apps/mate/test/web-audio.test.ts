@@ -5,7 +5,11 @@ import { RADIO_PROFILE, RADIO_TOOL, type Radio } from '../src/radio.ts';
 import { PostgresMemberStore, PostgresThreadStore } from '../src/store.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import type { AdminControl } from '../src/web-admin.ts';
-import { LOGIN_HEADER, WebApi } from '../src/web-api.ts';
+import {
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
+  WebApi,
+} from '../src/web-api.ts';
 import { AudioTakes, TAKE_LIMIT } from '../src/web-audio.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
@@ -69,7 +73,7 @@ async function setup(radio?: Radio, admin?: AdminControl) {
     log,
     profiles,
     people,
-    trustedProxies: ['127.0.0.1/32'],
+    proxyAuth: { verify: async (token) => token === 'valid' },
     channel: new WebChannel({
       people,
       store: messages,
@@ -94,7 +98,8 @@ async function setup(radio?: Radio, admin?: AdminControl) {
         ...init,
         headers: {
           origin,
-          [LOGIN_HEADER]: login,
+          [PROXY_AUTH_HEADER]: 'Bearer valid',
+          [PROXY_LOGIN_HEADER]: login,
           'content-type': 'application/json',
           ...init.headers,
         },

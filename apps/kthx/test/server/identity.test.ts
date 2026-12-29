@@ -4,14 +4,11 @@ import { type Config, readConfig } from '../../server/env.ts';
 import { idToken } from '../harness/identity.ts';
 import { ask, withServer, ZONE } from '../harness/server.ts';
 
-const CONTROL = 'ops.kthx-private.test';
-const IDENTITY = 'kthx.tailnet.test';
+const CONTROL = 'crew.kthx-private.test';
 const PROXY = '10.42.0.7';
 
 const kthx = withServer({
   controlHost: CONTROL,
-  identityHost: IDENTITY,
-  tailnetProxies: ['10.42.0.0/16'],
 });
 
 const DAD = 'dad@example.test';
@@ -24,25 +21,26 @@ function peer(address: string): Bun.Server<unknown> {
   } as unknown as Bun.Server<unknown>;
 }
 
-function as(login: string | null): Record<string, string> {
-  return login === null ? {} : { 'tailscale-user-login': login };
-}
-
 async function json(response: Response) {
   return { status: response.status, body: await response.json() };
 }
 
-function ontailnet(
+async function onControl(
   path: string,
   login: string | null,
   init: Parameters<typeof ask>[1] = {},
 ) {
-  const { headers, ...rest } = init;
+  const token =
+    init.token !== undefined
+      ? init.token
+      : login === null
+        ? undefined
+        : await idToken(login);
   return kthx().fetch(
     ask(path, {
-      host: IDENTITY,
-      headers: { ...as(login), ...headers },
-      ...rest,
+      host: CONTROL,
+      ...init,
+      token,
     }),
     peer(PROXY),
   );
@@ -52,39 +50,29 @@ async function claimAs(login: string, label: string) {
   return kthx().site(label, login);
 }
 
-describe('the identity header', () => {
-  test('is read on the identity host and nowhere else', async () => {
-    const believed = await json(
-      await ontailnet('/api/whoami', DAD, { method: 'GET' }),
-    );
-    expect(believed).toEqual({ status: 200, body: { login: DAD } });
-
+describe('the two-door model', () => {
+  test('ignores tailscale-user-login on every host', async () => {
     for (const host of [ZONE, CONTROL]) {
       const response = await kthx().fetch(
-        ask('/api/whoami', { host, headers: as(DAD) }),
+        ask('/api/whoami', {
+          host,
+          headers: { 'tailscale-user-login': DAD },
+        }),
         peer(PROXY),
       );
       expect(response.status).toBe(401);
     }
   });
 
-  test('is ignored from a peer that is not the tailnet proxy', async () => {
-    const response = await kthx().fetch(
-      ask('/api/whoami', { host: IDENTITY, headers: as(DAD) }),
-      peer('10.99.0.3'),
-    );
-    expect(response.status).toBe(401);
-  });
-
-  test('is a 404 through the tunnel, as the control host is', async () => {
-    const response = await ontailnet('/api/whoami', DAD, {
+  test('returns 404 on the control host when cf-connecting-ip is present', async () => {
+    const response = await onControl('/api/whoami', DAD, {
       method: 'GET',
-      address: '203.0.113.9',
+      headers: { 'cf-connecting-ip': '203.0.113.9' },
     });
     expect(response.status).toBe(404);
   });
 
-  test('gives way to a verified ID token on every other door', async () => {
+  test('authenticates verified ID tokens (RS256 and ES384) on the control host', async () => {
     const response = await kthx().fetch(
       ask('/api/whoami', { host: CONTROL, token: await idToken(MOM) }),
       peer(PROXY),
@@ -106,10 +94,10 @@ describe('the identity header', () => {
 });
 
 describe('a site', () => {
-  test("is opened by its owner's login or ID token, and nothing else", async () => {
+  test("is opened by its owner's verified ID token, and nothing else", async () => {
     const dads = await claimAs(DAD, 'dads');
     expect(
-      (await json(await ontailnet(`/api/sites/${dads.name}`, DAD))).body,
+      (await json(await onControl(`/api/sites/${dads.name}`, DAD))).body,
     ).toMatchObject({ name: dads.name, owner: DAD });
 
     const byToken = await kthx().fetch(
@@ -119,27 +107,23 @@ describe('a site', () => {
     expect(byToken.status).toBe(200);
 
     const moms = await claimAs(MOM, 'moms');
-    expect((await ontailnet(`/api/sites/${moms.name}`, MOM)).status).toBe(200);
-    expect((await ontailnet(`/api/sites/${dads.name}`, MOM)).status).toBe(401);
-    const wrong = await ontailnet(`/api/sites/${dads.name}`, MOM, {
-      token: moms.token,
-    });
-    expect(wrong.status).toBe(403);
-    expect((await ontailnet(`/api/sites/${dads.name}`, null)).status).toBe(401);
+    expect((await onControl(`/api/sites/${moms.name}`, MOM)).status).toBe(200);
+    expect((await onControl(`/api/sites/${dads.name}`, MOM)).status).toBe(403);
+    expect((await onControl(`/api/sites/${dads.name}`, null)).status).toBe(401);
   });
 
   test('refuses a delete posted from another origin', async () => {
     const dads = await claimAs(DAD, 'crossed');
-    const refused = await ontailnet(`/api/sites/${dads.name}`, DAD, {
+    const refused = await onControl(`/api/sites/${dads.name}`, DAD, {
       method: 'DELETE',
       headers: { origin: 'https://evil.test' },
     });
     expect(refused.status).toBe(403);
     expect((await refused.json()).code).toBe('FORBIDDEN');
 
-    const allowed = await ontailnet(`/api/sites/${dads.name}`, DAD, {
+    const allowed = await onControl(`/api/sites/${dads.name}`, DAD, {
       method: 'DELETE',
-      headers: { origin: `https://${IDENTITY}` },
+      headers: { origin: `https://${CONTROL}` },
     });
     expect(allowed.status).toBe(204);
   });
@@ -150,22 +134,22 @@ describe('your websites', () => {
     const dads = await claimAs(DAD, 'mine-a');
     const moms = await claimAs(MOM, 'mine-b');
 
-    const listed = await json(await ontailnet('/api/sites?owner=me', DAD));
+    const listed = await json(await onControl('/api/sites?owner=me', DAD));
     expect(listed.status).toBe(200);
     const names = listed.body.items.map((item: { name: string }) => item.name);
     expect(names).toContain(dads.name);
     expect(names).not.toContain(moms.name);
 
-    const all = await json(await ontailnet('/api/sites', DAD));
+    const all = await json(await onControl('/api/sites', DAD));
     const seen = all.body.items as { name: string; owner: string | null }[];
     expect(seen.find((item) => item.name === dads.name)?.owner).toBe(DAD);
     expect(seen.find((item) => item.name === moms.name)?.owner).toBeNull();
   });
 
   test('needs a login, and takes no other owner', async () => {
-    expect((await ontailnet('/api/sites?owner=me', null)).status).toBe(401);
+    expect((await onControl('/api/sites?owner=me', null)).status).toBe(401);
     const other = await json(
-      await ontailnet(`/api/sites?owner=${encodeURIComponent(MOM)}`, DAD),
+      await onControl(`/api/sites?owner=${encodeURIComponent(MOM)}`, DAD),
     );
     expect(other).toMatchObject({
       status: 400,
@@ -195,7 +179,7 @@ describe('GET /api/names/:name', () => {
       yours: null,
     });
 
-    const removed = await ontailnet(`/api/sites/${taken.name}`, DAD, {
+    const removed = await onControl(`/api/sites/${taken.name}`, DAD, {
       method: 'DELETE',
     });
     expect(removed.status).toBe(204);
@@ -208,7 +192,7 @@ describe('GET /api/names/:name', () => {
   test('tells a person their own address apart from somebody else’s', async () => {
     const mine = await claimAs(DAD, 'mine-live');
     const asDad = async (name: string) =>
-      json(await ontailnet(`/api/names/${name}`, DAD));
+      json(await onControl(`/api/names/${name}`, DAD));
     expect((await asDad(mine.name)).body).toEqual({
       name: mine.name,
       available: false,
@@ -260,35 +244,21 @@ describe('the caller', () => {
     );
   }
 
-  test('keys its buckets by the login, then the tailnet address', () => {
-    const forwarded = { 'x-forwarded-for': '100.104.133.114' };
-    expect(resolve(IDENTITY, { ...as(DAD), ...forwarded }, PROXY).bucket).toBe(
-      DAD,
-    );
-    expect(resolve(IDENTITY, forwarded, PROXY).bucket).toBe('100.104.133.114');
-    expect(resolve(ZONE, forwarded, PROXY).bucket).toBe(PROXY);
-    expect(resolve(IDENTITY, forwarded, '10.99.0.3').bucket).toBe('10.99.0.3');
+  test('resolves control only on controlHost and never trusts tailscale headers', () => {
     expect(
-      resolve(
-        IDENTITY,
-        { 'x-forwarded-for': '198.51.100.9, 100.104.133.114' },
-        PROXY,
-      ).bucket,
-    ).toBe('100.104.133.114');
-  });
-
-  test('reads nothing at all when no identity host is configured', () => {
-    const caller = resolve(
-      IDENTITY,
-      { ...as(DAD), 'x-forwarded-for': '100.104.133.114' },
-      PROXY,
-      { identityHost: null },
-    );
-    expect(caller).toMatchObject({
-      door: 'public',
+      resolve(CONTROL, { 'tailscale-user-login': DAD }, PROXY),
+    ).toMatchObject({
+      door: 'control',
       login: null,
       bucket: PROXY,
     });
+    expect(resolve(ZONE, { 'tailscale-user-login': DAD }, PROXY)).toMatchObject(
+      {
+        door: 'public',
+        login: null,
+        bucket: PROXY,
+      },
+    );
   });
 });
 
@@ -300,42 +270,16 @@ describe('the config', () => {
     KTHX_SITES_BUCKET: 'sites',
   };
 
-  test('refuses an identity host inside the zone or on the control host', () => {
-    for (const host of ['kthx.dev', 'ops.kthx.dev']) {
-      expect(() => readConfig({ ...env, KTHX_IDENTITY_HOST: host })).toThrow(
-        'outside kthx.dev',
+  test('accepts a reserved single-label KTHX_CONTROL_HOST inside the zone', () => {
+    const read = readConfig({ ...env, KTHX_CONTROL_HOST: 'crew.kthx.dev' });
+    expect(read.controlHost).toBe('crew.kthx.dev');
+  });
+
+  test('rejects the apex or unreserved subdomains inside the zone', () => {
+    for (const host of ['kthx.dev', 'ops.kthx.dev', 'a.crew.kthx.dev']) {
+      expect(() => readConfig({ ...env, KTHX_CONTROL_HOST: host })).toThrow(
+        'reserved subdomain',
       );
     }
-    expect(() =>
-      readConfig({
-        ...env,
-        KTHX_CONTROL_HOST: CONTROL,
-        KTHX_IDENTITY_HOST: CONTROL.toUpperCase(),
-      }),
-    ).toThrow('must not be KTHX_CONTROL_HOST');
-  });
-
-  test('refuses an identity host with no hop to believe', () => {
-    expect(() => readConfig({ ...env, KTHX_IDENTITY_HOST: IDENTITY })).toThrow(
-      'KTHX_TAILNET_PROXIES',
-    );
-  });
-
-  test('defaults to the tailscale header, and keeps the two peer lists apart', () => {
-    const read = readConfig({
-      ...env,
-      KTHX_IDENTITY_HOST: ' KTHX.Tailnet.Test ',
-      KTHX_TAILNET_PROXIES: '10.42.0.7',
-    });
-    expect(read.identityHost).toBe(IDENTITY);
-    expect(read.identityHeader).toBe('tailscale-user-login');
-    const both = readConfig({
-      ...env,
-      KTHX_TRUSTED_PROXIES: '10.42.0.0/16',
-      KTHX_TAILNET_PROXIES: '10.42.0.7',
-    });
-    expect(both.trustedProxies).toEqual(['10.42.0.0/16']);
-    expect(both.tailnetProxies).toEqual(['10.42.0.7']);
-    expect(readConfig(env).tailnetProxies).toEqual([]);
   });
 });

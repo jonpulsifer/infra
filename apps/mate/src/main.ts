@@ -1,14 +1,6 @@
 import { GatewayOpcodes } from 'discord-api-types/v10';
 import { systemClock } from './clock.ts';
-import {
-  ConfigError,
-  type EdgeConfig,
-  readConfig,
-  readEdgeConfig,
-  readMateRole,
-  readSessionConfig,
-  type WebConfig,
-} from './config.ts';
+import { ConfigError, readConfig, type WebConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import {
   DISCORD_WEB_REPLY_LABEL,
@@ -17,7 +9,6 @@ import {
   discordWebReply,
   subtext,
 } from './discord.ts';
-import { startEdge } from './edge.ts';
 import { createGateway, INTENTS } from './gateway.ts';
 import { Health } from './health.ts';
 import { Routes } from './http.ts';
@@ -73,9 +64,9 @@ function loadPeople(web: WebConfig): People | null {
     log.info('no MATE_PEOPLE_FILE; the web channel is off');
     return null;
   }
-  if (web.trustedProxies.length === 0) {
+  if (!web.proxyAuth) {
     log.error(
-      'MATE_WEB_TRUSTED_PROXIES is empty, so no login header can be believed; the web channel is off',
+      'MATE_PROXY_ISSUER is empty, so no proxy credential can be verified; the web channel is off',
     );
     return null;
   }
@@ -97,39 +88,7 @@ function exitAfterFlush(code: number): void {
   );
 }
 
-let role: ReturnType<typeof readMateRole>;
-try {
-  role = readMateRole(process.env);
-} catch (error) {
-  exitOnConfigError(error);
-  throw error;
-}
-
-if (role === 'sessions') {
-  const { startSessions } = await import('./session-server.ts');
-  const stop = await startSessions(readSessionConfig(process.env));
-  process.once('SIGTERM', stop);
-  process.once('SIGINT', stop);
-} else if (role === 'edge') {
-  let edgeConfig: EdgeConfig;
-  try {
-    edgeConfig = readEdgeConfig(process.env);
-  } catch (error) {
-    exitOnConfigError(error);
-    throw error;
-  }
-  startTelemetry(process.env, log);
-  const edge = startEdge(edgeConfig, { log });
-  const shutdownEdge = async (signal: string) => {
-    log.info('shutting down', { signal });
-    await edge.stop();
-    exitAfterFlush(0);
-  };
-  process.on('SIGINT', () => void shutdownEdge('SIGINT'));
-  process.on('SIGTERM', () => void shutdownEdge('SIGTERM'));
-} else {
-  await runPrimary();
-}
+await runPrimary();
 
 async function runPrimary(): Promise<void> {
   const { config, people } = loadConfig();
@@ -163,7 +122,6 @@ async function runPrimary(): Promise<void> {
     await stopTelemetry().catch((error) =>
       log.warn('metrics shutdown failed', { error: plain(error) }),
     );
-    bookmarks?.stop(true);
     server.stop(true);
     process.exit(0);
   }
@@ -332,23 +290,6 @@ async function runPrimary(): Promise<void> {
       },
     },
   });
-  const { bookmarkUrl } = config.web;
-  const bookmarks = bookmarkUrl
-    ? Bun.serve({
-        port: 8082,
-        fetch: (request) =>
-          request.method === 'GET' || request.method === 'HEAD'
-            ? Response.redirect(bookmarkUrl, 302)
-            : new Response(null, {
-                status: 405,
-                headers: { allow: 'GET, HEAD' },
-              }),
-      })
-    : null;
-  const sessionUrl = bookmarkUrl
-    ? (key: string) =>
-        `${bookmarkUrl.replace(/\/$/, '')}/${encodeURIComponent(key)}`
-    : undefined;
   const discord = discordListener({
     gateway: { client, manager, budget, leave },
     api: discordApi,
@@ -360,7 +301,6 @@ async function runPrimary(): Promise<void> {
     ownerId: config.discordOwnerId,
     allowedUserIds: config.allowedUserIds,
     allowedChannelIds: config.allowedChannelIds,
-    ...(sessionUrl ? { sessionUrl } : {}),
     clock: systemClock,
     log,
   });

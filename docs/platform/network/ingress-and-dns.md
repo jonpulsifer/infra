@@ -17,7 +17,7 @@ For `<host>.lolwtf.ca`, OpenTofu reads Folly's [nodes file](../../reference/inve
 
 | Cloudflare Tunnel | Serves |
 | --- | --- |
-| folly | [SPIRE](../identity.md) discovery and keys at `spire.lolwtf.ca` |
+| folly | [SPIRE](../identity.md) discovery and keys at `spire.lolwtf.ca` and `reach: public` built apps on `*.kthx.dev` |
 | Old School | Atlantis at `tf.lolwtf.ca` and Crew's JWT-protected `voice.lolwtf.ca/speech-engine` |
 | [kthx](../../apps/kthx.md) Apps at Old School | Public Apps, sites, the GitHub webhook and [build queue](../../apps/bosun.md) |
 
@@ -39,7 +39,7 @@ For Kubernetes, `future` and `iot` clients at Folly, DHCP supplies `NS1_IP` and 
 
 ### Resolver behavior
 
-CoreDNS blocks the StevenBlack list and forwards over TLS to Cloudflare. Local overrides direct the [Smiirl counter](../../apps/smiirl.md) and [speechpi2](../../hosts/speechpi2.md) to Folly's Gateways. [cloudpi4](../../hosts/cloudpi4.md) tests the same configuration.
+CoreDNS blocks the StevenBlack list and forwards over TLS to Cloudflare. A local override directs the [Smiirl counter](../../apps/smiirl.md) to Folly's Gateway. [cloudpi4](../../hosts/cloudpi4.md) tests the same configuration.
 
 Chrony peers with the other anchors. Upstream servers must support Network Time Security on TCP 4460.
 

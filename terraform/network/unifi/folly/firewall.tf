@@ -469,6 +469,29 @@ resource "unifi_firewall_policy" "internal_to_nest_k8s" {
   }
 }
 
+resource "unifi_firewall_policy" "internal_to_nest_k8s_cidrs" {
+  name                 = "Allow Internal to Nest k8s CIDRs"
+  action               = "ALLOW"
+  protocol             = "all"
+  ip_version           = "BOTH"
+  create_allow_respond = true
+  enabled              = true
+  logging              = false
+
+  source = {
+    matching_target    = "ANY"
+    port_matching_type = "ANY"
+    zone_id            = data.unifi_firewall_zone.internal.id
+  }
+
+  destination = {
+    matching_target    = "IP"
+    ips                = local.nest_k8s_cidrs
+    port_matching_type = "ANY"
+    zone_id            = data.unifi_firewall_zone.vpn.id
+  }
+}
+
 resource "unifi_firewall_policy" "teleport_cidr_to_lab" {
   name                 = "Allow Teleport CIDR to Lab"
   action               = "ALLOW"

@@ -19,9 +19,8 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 | --- | --- | --- |
 | Sites | `https://<name>.kthx.dev` | Anyone for public and unlisted sites. Internal and private sites require [sign-in](kthx/sites.md#use-it). |
 | Directory, SDK, agent reference and CLI | `https://kthx.dev` | Anyone |
-| Fallback console | `https://kthx.lolwtf.ca` | The owner with a passkey on the lab or Old School LAN |
-| Household console, Crew and sites | [`https://kthx.<tailnet>`](../hosts/index.md#reach-a-host) and `https://kthx-folly.<tailnet>` | Household registry members |
-| Built apps over Model Context Protocol (MCP) | `https://kthx-engine.lolwtf.dev/mcp` | Internet clients with an agent token |
+| Unified console and Crew | `https://crew.kthx.dev` (`10.89.0.69`) | Enrolled household members with a WebAuthn passkey on LAN, Site Magic or the tailnet |
+| Built apps over Model Context Protocol (MCP) | `https://mcp.kthx.dev/mcp` | Internet clients with an agent token |
 
 - Settings → Account shows your sign-in, access and activity. Use My assistant for instructions and the default model, and Appearance for theme and avatar.
 - Settings → Privacy & memory manages [private memories](mate.md#scoped-memory). Shared knowledge keeps agent, workflow and lab notes separate from your own.
@@ -31,7 +30,7 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 
 ## How it works
 
-Sites and built apps share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on Old School. The console proxy routes household requests to the engine, Crew and sites. On Folly it also handles Rex WebSockets locally.
+Sites share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on Old School. Built apps on `kthx.dev` publish exact `DNSEndpoint` records pointing at whichever site hosts them (Old School or Folly). The `kthx-engine-web` server serves `https://crew.kthx.dev` directly, authenticates household members with built-in WebAuthn passkeys, and proxies Crew (`/api/mate/*`, `/talk`, `/talk/device`) and sites (`/api/kthx-sites/*`, `/cli/*`) inside Old School.
 
 Flux installs sites from git and the engine from an OCI chart. The engine deploys Apps and reports drift. Correcting drift requires another Deploy. [Build and release](../platform/build-and-release.md#rules) covers chart changes.
 
@@ -50,5 +49,5 @@ The two Old School CloudNativePG clusters, `kthx-db` and `spindrift`, have async
 
 - Sites: `apps/kthx/`, `packages/kthx/`, `packages/charts/kthx/`, `clusters/offsite/apps/kthx/`. Image `ghcr.io/jonpulsifer/kthx`.
 - Built apps: `apps/kthx-engine/`, `packages/charts/kthx-engine/`, `packages/charts/kthx-app/`, `clusters/offsite/apps/kthx-engine/`, `clusters/base/platform/kthx-engine-target/`. Image `ghcr.io/jonpulsifer/kthx-engine`.
-- Proxy: `apps/kthx-proxy/`, `clusters/offsite/apps/kthx-engine/proxy.yaml`, `clusters/folly/apps/kthx-proxy/deployment.yaml`
+- Proxy: `apps/kthx-proxy/` (GCS static-site edge for `kthx-sites`) and `apps/kthx-engine/src/web/console-proxy.ts` (in-process console routing)
 - Cloud: `terraform/network/cloudflare/kthx.dev.tf`, `terraform/network/cloudflare/kthx-engine.tf`, `terraform/gcp/projects/bluenose/`

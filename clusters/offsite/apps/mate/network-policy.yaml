@@ -35,25 +35,9 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: tailscale
-            tailscale.com/managed: "true"
-            tailscale.com/parent-resource-type: ingress
-            tailscale.com/parent-resource: mate
-            tailscale.com/parent-resource-ns: mate
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: kthx
-            app.kubernetes.io/name: kthx-proxy
-      toPorts:
-        - ports:
-            - port: "8081"
-              protocol: TCP
-    - fromCIDR:
-        - ${CILIUM_NATIVE_ROUTING_CIDR}
+            io.kubernetes.pod.namespace: kthx-engine
+            app.kubernetes.io/name: kthx-engine
+            app.kubernetes.io/component: web
       toPorts:
         - ports:
             - port: "8081"

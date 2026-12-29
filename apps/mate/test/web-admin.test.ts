@@ -29,7 +29,13 @@ import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import { type AdminControlDeps, createAdminControl } from '../src/web-admin.ts';
-import { busy, LOGIN_HEADER, WebApi, type WebCore } from '../src/web-api.ts';
+import {
+  busy,
+  PROXY_AUTH_HEADER,
+  PROXY_LOGIN_HEADER,
+  WebApi,
+  type WebCore,
+} from '../src/web-api.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
@@ -47,7 +53,6 @@ const database = withDatabase();
 const ADMIN = 'jo@example.com';
 const OTHER_OP = 'alex@example.com';
 const KID = 'kid@example.com';
-const LOCAL = ['127.0.0.1/32', '::1'];
 const DEPLOYED = 'openai-codex/gpt-6-sol';
 const FALLBACK = 'aperture/gpt-6-luna';
 const USER_CODE = 'WEB7-K9LM';
@@ -477,7 +482,6 @@ describe('web admin API', () => {
       analytics: options.analytics,
       channel,
       people,
-      trustedProxies: LOCAL,
       proxyAuth: { verify: async (token) => token === 'valid' },
       fallback: () => setup.router?.status().now.route === 'fallback',
       clock,
@@ -502,12 +506,9 @@ describe('web admin API', () => {
       } = {},
     ) => {
       const headers = new Headers();
-      headers.set(LOGIN_HEADER, init.login ?? ADMIN);
+      headers.set(PROXY_AUTH_HEADER, 'Bearer valid');
+      headers.set(PROXY_LOGIN_HEADER, init.proxyLogin ?? init.login ?? ADMIN);
       if (init.memberView) headers.set('x-mate-member-view', 'member');
-      if (init.proxyLogin) {
-        headers.set('x-mate-proxy-auth', 'Bearer valid');
-        headers.set('x-mate-login', init.proxyLogin);
-      }
       const method = init.method ?? 'GET';
       if (method !== 'GET' && init.origin !== null) {
         headers.set('origin', init.origin ?? origin);

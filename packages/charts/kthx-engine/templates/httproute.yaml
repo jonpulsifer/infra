@@ -1,21 +1,29 @@
-{{/*
-One route, and the client owns everything below it.
-
-`src/web/routes.ts` serves one HTML document, a health probe, and the generated
-command surface; navigation is a hash router. There is nothing for a second
-rule to route to, so the edge does no path matching.
-*/}}
 {{- if and .Values.ingress.enabled .Values.hostname }}
-apiVersion: gateway.networking.k8s.io/v1beta1
+apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: {{ include "kthx-engine.fullname" . }}-http-route
   namespace: {{ include "kthx-engine.namespace" . }}
   labels:
     {{- include "kthx-engine.labels" . | nindent 4 }}
+  {{- with .Values.ingress.dnsControllerHoldout }}
+  annotations:
+    external-dns.alpha.kubernetes.io/controller: {{ . | quote }}
+    external-dns.kubernetes.io/controller: {{ . | quote }}
+  {{- end }}
 spec:
   parentRefs:
+    {{- if .Values.ingress.gatewayRef.name }}
+    - name: {{ .Values.ingress.gatewayRef.name }}
+      {{- with .Values.ingress.gatewayRef.namespace }}
+      namespace: {{ . }}
+      {{- end }}
+      {{- with .Values.ingress.gatewayRef.sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+    {{- else }}
     - name: {{ include "kthx-engine.fullname" . }}-gateway
+    {{- end }}
   hostnames:
     - {{ .Values.hostname }}
   rules:

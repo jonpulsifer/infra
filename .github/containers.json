@@ -52,20 +52,14 @@
       "clusters/offsite/apps/kthx-engine/helm-release.yaml"
     ],
     "kthx-proxy": [
-      "clusters/offsite/apps/kthx-engine/proxy.yaml",
-      "clusters/offsite/apps/kthx-engine/crew-private/native.yaml",
-      "clusters/offsite/apps/kthx-sites/deployment.yaml",
-      "clusters/folly/apps/kthx-proxy/deployment.yaml"
+      "clusters/offsite/apps/kthx-sites/deployment.yaml"
     ],
     "mate": [
-      "clusters/offsite/apps/mate/deployment.yaml",
-      "clusters/offsite/apps/mate/sessions.yaml",
-      "clusters/folly/apps/mate/deployment.yaml"
+      "clusters/offsite/apps/mate/deployment.yaml"
     ],
     "mate-sandbox": [
       "clusters/offsite/apps/mate/sandbox-image.yaml",
-      "clusters/offsite/apps/mate/git-mirror.yaml",
-      "clusters/folly/apps/mate/git-mirror.yaml"
+      "clusters/offsite/apps/mate/git-mirror.yaml"
     ],
     "mate-voice": [
       "clusters/offsite/apps/mate/voice-deployment.yaml"

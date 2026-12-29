@@ -79,7 +79,6 @@ function table(db: Database) {
 function mount(db: Database) {
   return scopeToHost(table(db), {
     controlPlane: CONTROL_PLANE,
-    tailnet: ['kthx-a.tail.example.test', 'kthx-b.tail.example.test'],
     public: PUBLIC_NAME,
     inCluster: IN_CLUSTER,
   });
@@ -175,18 +174,14 @@ describe('the control plane answers on its own name', () => {
     expect(await client.text()).toBe(CLIENT_DOCUMENT);
   });
 
-  test('every declared tailnet hostname answers', async () => {
-    for (const host of [
-      'kthx-a.tail.example.test',
-      'kthx-b.tail.example.test',
-    ]) {
-      const client = await send(host, '/');
-      expect(await client.text()).toBe(CLIENT_DOCUMENT);
+  test('rejects requests carrying cf-connecting-ip with 404', async () => {
+    for (const path of ['/', authPathFor('session')]) {
+      const response = await send(CONTROL_PLANE, path, {
+        headers: { 'cf-connecting-ip': '203.0.113.9' },
+      });
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe('not found\n');
     }
-    await expectStatusPage(
-      await send('kthx-c.tail.example.test', '/'),
-      'unknown tailnet host',
-    );
   });
 });
 

@@ -10,8 +10,7 @@ Crew is the household's coding and operations assistant. A thread keeps the conv
 
 | Channel | Address | Who can reach it |
 | --- | --- | --- |
-| Web | `https://kthx.<tailnet>/mate` or `https://kthx-folly.<tailnet>/mate` | [Registered people](../runbooks/add-a-person-to-mate.md) on the [tailnet](../hosts/index.md#reach-a-host) |
-| Web | `https://kthx.lolwtf.ca/mate` | The enrolled owner |
+| Web | `https://crew.kthx.dev/mate` (`10.89.0.69`) | Enrolled household members with a passkey on LAN, Site Magic or the tailnet |
 | Discord | `#general` in `homelab` | `MATE_ALLOWED_USER_IDS` |
 
 Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord, mention Crew to start a thread. Put `+agent-id` or `+team:team-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
@@ -56,7 +55,7 @@ Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a
 
 Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount.
 
-For [ElevenLabs](elevenlabs.md), the owner connects on `kthx.lolwtf.ca` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
+For [ElevenLabs](elevenlabs.md), the owner connects on `crew.kthx.dev` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
 
 ## Personal SOUL.md
 
@@ -173,5 +172,5 @@ Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop ch
 ## Reference
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Manifests: `clusters/offsite/apps/mate/`, `clusters/folly/apps/mate/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
+- Manifests: `clusters/offsite/apps/mate/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
 - [Deckhand](../runbooks/connect-deckhand.md) and [kthx access](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token)

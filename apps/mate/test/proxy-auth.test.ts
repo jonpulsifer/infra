@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readWebConfig } from '../src/config.ts';
 import { OidcTokenVerifier } from '../src/oidc.ts';
 import { parsePeople } from '../src/people.ts';
@@ -6,9 +9,7 @@ import { MemoryThreadStore } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { WebChannel } from '../src/web.ts';
 import {
-  LOGIN_HEADER,
   PROXY_AUTH_HEADER,
-  PROXY_CREW_ROLE_HEADER,
   PROXY_LOGIN_HEADER,
   PROXY_PERSON_HEADER,
   WebApi,
@@ -28,6 +29,7 @@ async function makeSigningFixture(
     ['sign', 'verify'],
   );
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  const publicJwk = { ...jwk, kid, alg: 'ES384', use: 'sig' };
   const jwksUri = `${issuer}/jwks`;
 
   const fetchMock = async (url: string) => {
@@ -35,9 +37,7 @@ async function makeSigningFixture(
       return Response.json({ issuer, jwks_uri: jwksUri });
     }
     if (url === jwksUri) {
-      return Response.json({
-        keys: [{ ...jwk, kid, alg: 'ES384', use: 'sig' }],
-      });
+      return Response.json({ keys: [publicJwk] });
     }
     return new Response('not found', { status: 404 });
   };
@@ -55,7 +55,7 @@ async function makeSigningFixture(
     return `${head}.${body}.${Buffer.from(sig).toString('base64url')}`;
   }
 
-  return { issuer, fetchMock, sign };
+  return { issuer, publicJwk, fetchMock, sign };
 }
 
 const servers: Bun.Server<unknown>[] = [];
@@ -64,18 +64,18 @@ afterEach(() => {
 });
 
 describe('mate projected SA proxy auth and /api/internal/people', () => {
-  test('reads MATE_PROXY_* config with defaults', () => {
+  test('reads MATE_PROXY_* config with kthx-engine defaults', () => {
     const cfg = readWebConfig({
-      MATE_PROXY_ISSUER: 'https://oidc.lolwtf.ca/offsite/',
+      MATE_PROXY_ISSUER: 'https://oidc.example.test/offsite/',
     });
     expect(cfg.proxyAuth).toEqual({
-      issuer: 'https://oidc.lolwtf.ca/offsite',
+      issuer: 'https://oidc.example.test/offsite',
       audience: 'mate',
-      subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      subject: 'system:serviceaccount:kthx-engine:kthx-engine',
     });
   });
 
-  test('accepts projected SA token + X-Mate-Person and blocks spoofed requests', async () => {
+  test('requires a valid X-Mate-Proxy-Auth JWT and rejects raw login headers', async () => {
     const { issuer, fetchMock, sign } = await makeSigningFixture();
     const now = 1_760_000_000_000;
     const clock = new FakeClock();
@@ -90,6 +90,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           profile: 'operator',
           voiceId: null,
           admin: true,
+          dailyTurns: 50,
         },
         {
           id: 'kid',
@@ -98,6 +99,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           profile: 'investigator',
           voiceId: null,
           admin: false,
+          dailyTurns: 10,
         },
       ],
     });
@@ -133,20 +135,11 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       messages,
       channel,
       people,
-      trustedProxies: ['127.0.0.1/32', '::1'],
-      crewProxyAuth: new OidcTokenVerifier(
-        {
-          issuer,
-          audience: 'crew-mate',
-          subject: 'system:serviceaccount:kthx:crew-proxy-native',
-        },
-        { fetch: fetchMock, now: () => now, singleAudience: true },
-      ),
       proxyAuth: new OidcTokenVerifier(
         {
           issuer,
           audience: 'mate',
-          subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
+          subject: 'system:serviceaccount:kthx-engine:kthx-engine',
         },
         { fetch: fetchMock, now: () => now },
       ),
@@ -164,7 +157,7 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
     const token = await sign({
       iss: issuer,
       aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
+      sub: 'system:serviceaccount:kthx-engine:kthx-engine',
       exp: now / 1000 + 300,
     });
 
@@ -172,142 +165,37 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       headers: {
         [PROXY_AUTH_HEADER]: `Bearer ${token}`,
         [PROXY_PERSON_HEADER]: 'kid',
+        [PROXY_LOGIN_HEADER]: 'kid@example.test',
       },
     });
     expect(me.status).toBe(200);
     expect(await me.json()).toMatchObject({
-      person: { id: 'kid', name: 'Kid', profile: 'investigator' },
+      person: { id: 'kid', name: 'Kid', profile: 'investigator', admin: false },
     });
 
-    const memberHeaders = {
-      [PROXY_AUTH_HEADER]: `Bearer ${token}`,
-      [PROXY_PERSON_HEADER]: 'kid',
-      [PROXY_LOGIN_HEADER]: 'kid@example.test',
-      [PROXY_CREW_ROLE_HEADER]: 'member',
-    };
-    const crewMember = await fetch(new URL('/api/me', server.url), {
-      headers: memberHeaders,
-    });
-    expect(crewMember.status).toBe(200);
-    expect((await crewMember.json()).person).toMatchObject({
-      id: 'kid',
-      admin: false,
-    });
-    const refusedAdmin = await fetch(new URL('/api/me', server.url), {
-      headers: { ...memberHeaders, [PROXY_CREW_ROLE_HEADER]: 'admin' },
-    });
-    expect(refusedAdmin.status).toBe(403);
-
-    const crewClaims = {
-      iss: issuer,
-      aud: ['crew-mate'],
-      sub: 'system:serviceaccount:kthx:crew-proxy-native',
-      exp: now / 1000 + 300,
-    };
-    const crewToken = await sign(crewClaims);
-    const crewCall = (path: string, origin = 'https://crew.kthx.dev') =>
-      api.call(
-        new Request(`https://crew.kthx.dev${path}`, {
-          headers: {
-            ...memberHeaders,
-            [PROXY_AUTH_HEADER]: `Bearer ${crewToken}`,
-            Origin: origin,
-            Upgrade: 'websocket',
-          },
-        }),
-        server,
-        (person) => new Response(person.id),
-      );
-    expect((await crewCall('/talk/device'))?.status).toBe(403);
-    expect((await crewCall('/talk', 'https://other.test'))?.status).toBe(403);
-    const call = await crewCall('/talk');
-    expect(call?.status).toBe(200);
-    expect(await call?.text()).toBe('kid');
-
-    const crewRequest = (
-      path: string,
-      options: {
-        credential?: string;
-        host?: string;
-        role?: string;
-        method?: string;
-      } = {},
-    ) =>
-      api.fetch(
-        new Request(`http://${options.host ?? 'crew.kthx.dev'}${path}`, {
-          method: options.method,
-          headers: {
-            ...memberHeaders,
-            [PROXY_AUTH_HEADER]: `Bearer ${options.credential ?? crewToken}`,
-            [PROXY_CREW_ROLE_HEADER]: options.role ?? 'member',
-          },
-        }),
-        server,
-      );
-    expect((await crewRequest('/api/me')).status).toBe(200);
-    expect(
-      (
-        await crewRequest('/api/internal/people', {
-          host: 'mate.mate.svc.cluster.local',
-        })
-      ).status,
-    ).toBe(200);
-    expect(
-      (await crewRequest('/api/internal/crew-session', { method: 'POST' }))
-        .status,
-    ).toBe(503);
-    expect((await crewRequest('/api/internal/crew-session')).status).toBe(403);
-    expect((await crewRequest('/api/internal/people?extra=1')).status).toBe(
-      403,
-    );
-    expect((await crewRequest('/api/impersonations')).status).toBe(403);
-    expect(
-      (await crewRequest('/api/me', { host: 'legacy.example.test' })).status,
-    ).toBe(403);
-    expect((await crewRequest('/api/me', { role: '' })).status).toBe(403);
-    expect((await crewRequest('/api/me', { role: 'admin' })).status).toBe(403);
-    for (const override of [
-      { aud: ['crew-engine'] },
-      { aud: ['crew-mate', 'mate'] },
-      { sub: 'legacy' },
-      { iss: `${issuer}/other` },
-    ]) {
-      expect(
-        (
-          await crewRequest('/api/me', {
-            credential: await sign({ ...crewClaims, ...override }),
-          })
-        ).status,
-      ).toBe(403);
-    }
-
-    const spoofed = await fetch(new URL('/api/me', server.url), {
+    const forged = await fetch(new URL('/api/me', server.url), {
       headers: {
         [PROXY_AUTH_HEADER]: 'Bearer forged',
         [PROXY_PERSON_HEADER]: 'jo',
-        [LOGIN_HEADER]: 'jo@example.test',
+        'tailscale-user-login': 'jo@example.test',
       },
     });
-    expect(spoofed.status).toBe(403);
+    expect(forged.status).toBe(403);
 
-    const sessions = new URL('/api/internal/crew-session', server.url);
-    expect(
-      (
-        await fetch(sessions, {
-          method: 'POST',
-          headers: { [LOGIN_HEADER]: 'jo@example.test' },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await fetch(sessions, { method: 'POST', headers: memberHeaders }))
-        .status,
-    ).toBe(503);
+    const rawTailscale = await fetch(new URL('/api/me', server.url), {
+      headers: { 'tailscale-user-login': 'jo@example.test' },
+    });
+    expect(rawTailscale.status).toBe(403);
+
+    const rawMateLogin = await fetch(new URL('/api/me', server.url), {
+      headers: { [PROXY_LOGIN_HEADER]: 'jo@example.test' },
+    });
+    expect(rawMateLogin.status).toBe(403);
 
     const directPeople = await fetch(
       new URL('/api/internal/people', server.url),
       {
-        headers: { [LOGIN_HEADER]: 'jo@example.test' },
+        headers: { 'tailscale-user-login': 'jo@example.test' },
       },
     );
     expect(directPeople.status).toBe(403);
@@ -327,7 +215,6 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           logins: ['jo@example.test'],
           profile: 'operator',
           admin: true,
-          crewAdmin: true,
         },
         {
           id: 'kid',
@@ -335,86 +222,41 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
           logins: ['kid@example.test'],
           profile: 'investigator',
           admin: false,
-          crewAdmin: false,
         },
       ],
     });
-
-    const directMe = await fetch(new URL('/api/me', server.url), {
-      headers: { [LOGIN_HEADER]: 'jo@example.test' },
-    });
-    expect(directMe.status).toBe(200);
-    expect(await directMe.json()).toMatchObject({
-      person: { id: 'jo', name: 'Jo' },
-    });
   });
 
-  test('verifies primary and extra issuers independently', async () => {
-    const primary = await makeSigningFixture(
-      'https://oidc.example.test/offsite',
-      'k-offsite',
-    );
-    const secondary = await makeSigningFixture(
-      'https://oidc.example.test/folly',
-      'k-folly',
-    );
+  test('falls back to offline jwksFile when OIDC discovery is unreachable', async () => {
+    const { issuer, publicJwk, sign } = await makeSigningFixture();
     const now = 1_760_000_000_000;
-    const verifier = new OidcTokenVerifier(
-      {
-        issuer: primary.issuer,
-        extraIssuers: [secondary.issuer],
-        audience: 'mate',
-        subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      },
-      {
-        fetch: async (url) => {
-          const r1 = await primary.fetchMock(url);
-          if (r1.ok) return r1;
-          return secondary.fetchMock(url);
+    const dir = await mkdtemp(join(tmpdir(), 'mate-jwks-'));
+    const jwksFile = join(dir, 'jwks.json');
+    try {
+      await writeFile(jwksFile, JSON.stringify({ keys: [publicJwk] }));
+      const verifier = new OidcTokenVerifier(
+        {
+          issuer,
+          audience: 'mate',
+          subject: 'system:serviceaccount:kthx-engine:kthx-engine',
+          jwksFile,
         },
-        now: () => now,
-      },
-    );
-
-    const cfg = readWebConfig({
-      MATE_PROXY_ISSUER: primary.issuer,
-      MATE_PROXY_EXTRA_ISSUERS: `${secondary.issuer}/, ${primary.issuer}`,
-    });
-    expect(cfg.proxyAuth).toEqual({
-      issuer: primary.issuer,
-      extraIssuers: [secondary.issuer],
-      audience: 'mate',
-      subject: 'system:serviceaccount:kthx-engine:kthx-proxy',
-    });
-
-    const pToken = await primary.sign({
-      iss: primary.issuer,
-      aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const sToken = await secondary.sign({
-      iss: secondary.issuer,
-      aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const unknownIssuer = await primary.sign({
-      iss: 'https://oidc.example.test/other',
-      aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-    const crossSigned = await primary.sign({
-      iss: secondary.issuer,
-      aud: 'mate',
-      sub: 'system:serviceaccount:kthx-engine:kthx-proxy',
-      exp: now / 1000 + 300,
-    });
-
-    expect(await verifier.verify(pToken)).toBe(true);
-    expect(await verifier.verify(sToken)).toBe(true);
-    expect(await verifier.verify(unknownIssuer)).toBe(false);
-    expect(await verifier.verify(crossSigned)).toBe(false);
+        {
+          fetch: async () => {
+            throw new Error('network unreachable');
+          },
+          now: () => now,
+        },
+      );
+      const token = await sign({
+        iss: issuer,
+        aud: 'mate',
+        sub: 'system:serviceaccount:kthx-engine:kthx-engine',
+        exp: now / 1000 + 300,
+      });
+      expect(await verifier.verify(token)).toBe(true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

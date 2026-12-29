@@ -10,6 +10,7 @@ resources:
   - sandbox-rbac.yaml
   - external-secret.yaml
   - people.sops.yaml
+  - oidc-jwks.yaml
   - kthx-deployer.yaml
   - network-policy.yaml
   - voice-network-policy.yaml
@@ -21,8 +22,5 @@ resources:
   - npm-cache.yaml
   - turbo-cache.yaml
   - service.yaml
-  - peer-service.yaml
   - deployment.yaml
-  - sessions.yaml
   - voice-deployment.yaml
-  - tailnet-ingress.yaml

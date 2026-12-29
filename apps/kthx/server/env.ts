@@ -1,4 +1,5 @@
 import { GOOGLE_JWKS } from './identity.ts';
+import { RESERVED_NAMES } from './names.ts';
 
 export class ConfigError extends Error {
   override readonly name = 'ConfigError';
@@ -7,8 +8,6 @@ export class ConfigError extends Error {
 export interface Config {
   readonly zone: string;
   readonly controlHost: string | null;
-  readonly identityHost: string | null;
-  readonly identityHeader: string;
   readonly bucket: string | null;
   readonly sitesBucket: string;
   readonly idAudiences: readonly string[];
@@ -30,7 +29,6 @@ export interface Config {
   readonly aiBuildModel: string;
   readonly aiBuildFallbackModel: string | null;
   readonly trustedProxies: readonly string[];
-  readonly tailnetProxies: readonly string[];
   readonly engine: EngineConfig | null;
   readonly internalSubjects: readonly string[];
   readonly consoleUrl: string | null;
@@ -39,9 +37,9 @@ export interface Config {
 
 export interface EngineConfig {
   readonly issuer: string;
-  readonly extraIssuers?: readonly string[];
   readonly audience: string;
   readonly subject: string;
+  readonly jwksFile?: string | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -98,25 +96,8 @@ function engineConfig(
   controlHost: string | null,
 ): EngineConfig | null {
   const primaryRaw = peers(env.KTHX_ENGINE_ISSUER);
-  const extraRaw = peers(env.KTHX_ENGINE_EXTRA_ISSUERS);
-  if (primaryRaw.length === 0) {
-    if (extraRaw.length > 0) {
-      throw new ConfigError(
-        'KTHX_ENGINE_EXTRA_ISSUERS needs KTHX_ENGINE_ISSUER',
-      );
-    }
-    return null;
-  }
-  const primaryList = primaryRaw.map((entry) =>
-    validateIssuerUrl(entry, 'KTHX_ENGINE_ISSUER'),
-  );
-  const extraList = extraRaw.map((entry) =>
-    validateIssuerUrl(entry, 'KTHX_ENGINE_EXTRA_ISSUERS'),
-  );
-  const issuer = primaryList[0]!;
-  const extraIssuers = [
-    ...new Set([...primaryList.slice(1), ...extraList]),
-  ].filter((entry) => entry !== issuer);
+  if (primaryRaw.length === 0) return null;
+  const issuer = validateIssuerUrl(primaryRaw[0]!, 'KTHX_ENGINE_ISSUER');
   const audience = env.KTHX_ENGINE_AUDIENCE?.trim() || null;
   const subject = env.KTHX_ENGINE_SUBJECT?.trim() || null;
   if (audience === null || subject === null) {
@@ -127,11 +108,12 @@ function engineConfig(
   if (controlHost === null) {
     throw new ConfigError('KTHX_ENGINE_ISSUER needs KTHX_CONTROL_HOST');
   }
+  const jwksFile = env.KTHX_ENGINE_JWKS_FILE?.trim() || null;
   return {
     issuer,
-    ...(extraIssuers.length > 0 ? { extraIssuers } : {}),
     audience,
     subject,
+    ...(jwksFile ? { jwksFile } : {}),
   };
 }
 
@@ -150,30 +132,26 @@ function consoleUrl(env: Env): string | null {
   return url.href;
 }
 
+function isReservedZoneControlHost(controlHost: string, zone: string): boolean {
+  const suffix = `.${zone}`;
+  if (!controlHost.endsWith(suffix)) return false;
+  const label = controlHost.slice(0, -suffix.length);
+  return !label.includes('.') && RESERVED_NAMES.has(label);
+}
+
 export function readConfig(env: Env = Bun.env): Config {
   const previous = env.KTHX_ME_KEY_PREVIOUS?.trim();
   const zone = env.KTHX_ZONE?.trim().toLowerCase() || 'kthx.dev';
   const controlHost = env.KTHX_CONTROL_HOST?.trim().toLowerCase() || null;
   if (
     controlHost !== null &&
-    (controlHost === zone || controlHost.endsWith(`.${zone}`))
+    (controlHost === zone ||
+      (controlHost.endsWith(`.${zone}`) &&
+        !isReservedZoneControlHost(controlHost, zone)))
   ) {
-    throw new ConfigError(`KTHX_CONTROL_HOST must be outside ${zone}`);
-  }
-  const identityHost = env.KTHX_IDENTITY_HOST?.trim().toLowerCase() || null;
-  const tailnetProxies = peers(env.KTHX_TAILNET_PROXIES);
-  if (identityHost !== null) {
-    if (identityHost === zone || identityHost.endsWith(`.${zone}`)) {
-      throw new ConfigError(`KTHX_IDENTITY_HOST must be outside ${zone}`);
-    }
-    if (identityHost === controlHost) {
-      throw new ConfigError('KTHX_IDENTITY_HOST must not be KTHX_CONTROL_HOST');
-    }
-    if (tailnetProxies.length === 0) {
-      throw new ConfigError(
-        'KTHX_IDENTITY_HOST needs KTHX_TAILNET_PROXIES: the hop whose identity header is believed',
-      );
-    }
+    throw new ConfigError(
+      `KTHX_CONTROL_HOST must be outside ${zone} or a reserved subdomain`,
+    );
   }
   const aiModel = env.KTHX_AI_MODEL?.trim() || 'minimax-m3';
   const aiModels = (env.KTHX_AI_MODELS ?? '')
@@ -197,9 +175,6 @@ export function readConfig(env: Env = Bun.env): Config {
   return {
     zone,
     controlHost,
-    identityHost,
-    identityHeader:
-      env.KTHX_IDENTITY_HEADER?.trim().toLowerCase() || 'tailscale-user-login',
     bucket: env.KTHX_BUCKET?.trim() || null,
     sitesBucket: required(env, 'KTHX_SITES_BUCKET'),
     idAudiences: peers(env.KTHX_ID_AUDIENCES),
@@ -230,7 +205,6 @@ export function readConfig(env: Env = Bun.env): Config {
     aiBuildModel,
     aiBuildFallbackModel,
     trustedProxies: peers(env.KTHX_TRUSTED_PROXIES),
-    tailnetProxies,
     engine: engineConfig(env, controlHost),
     internalSubjects:
       env.KTHX_INTERNAL_SUBJECTS !== undefined
@@ -240,7 +214,7 @@ export function readConfig(env: Env = Bun.env): Config {
               ? [env.KTHX_ENGINE_SUBJECT.trim()]
               : []),
             'system:serviceaccount:mate:mate',
-            'system:serviceaccount:kthx-engine:kthx-proxy',
+            'system:serviceaccount:kthx-engine:kthx-engine',
           ],
     consoleUrl: consoleUrl(env),
     port: Number(env.PORT?.trim() || 8080),

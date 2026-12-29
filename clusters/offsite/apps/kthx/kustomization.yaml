@@ -4,8 +4,6 @@ kind: Kustomization
 namespace: kthx
 resources:
   - namespace.yaml
-  - proxy-network-policy.yaml
-  - peer-network-policy.yaml
-  - peer-service.yaml
+  - oidc-jwks.yaml
   - external-secret.yaml
   - helm-release.yaml

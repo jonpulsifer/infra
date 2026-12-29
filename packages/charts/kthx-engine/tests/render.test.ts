@@ -581,3 +581,74 @@ describe('engine variables carry the kthx-engine names', () => {
     ).toBe(false);
   });
 });
+
+describe('unified crew console wiring', () => {
+  test('projects mateAudience token and offline jwksConfigMap when configured', async () => {
+    const objects = await render({
+      serviceAccount: {
+        token: {
+          mateAudience: 'mate',
+          jwksConfigMap: 'kthx-engine-oidc-jwks',
+        },
+      },
+    });
+    const pod = one(objects, 'Deployment', 'spindrift-web').spec.template.spec;
+    const sources = pod.volumes.find(
+      (v: { name: string }) => v.name === 'federated-identity',
+    ).projected.sources;
+    expect(sources).toContainEqual({
+      serviceAccountToken: {
+        audience: 'mate',
+        expirationSeconds: 3600,
+        path: 'mate-token',
+      },
+    });
+    expect(sources).toContainEqual({
+      configMap: {
+        name: 'kthx-engine-oidc-jwks',
+        items: [{ key: 'jwks.json', path: 'jwks.json' }],
+      },
+    });
+    expect(envOf(objects, 'spindrift-web')).toContainEqual({
+      name: 'KTHX_ENGINE_MATE_TOKEN_PATH',
+      value: '/var/run/secrets/spindrift/mate-token',
+    });
+    expect(envOf(objects, 'spindrift-web')).toContainEqual({
+      name: 'KTHX_ENGINE_PROXY_JWKS_FILE',
+      value: '/var/run/secrets/spindrift/jwks.json',
+    });
+  });
+
+  test('binds HTTPRoute to external gatewayRef with dnsControllerHoldout without creating a Gateway', async () => {
+    const objects = await render({
+      hostname: 'crew.example.test',
+      ingress: {
+        enabled: true,
+        gatewayRef: {
+          name: 'kthx-apps',
+          namespace: 'kthx-apps',
+          sectionName: 'kthx-apps-tls-kthx-dev',
+        },
+        dnsControllerHoldout: 'none',
+      },
+    });
+    expect(objects.some((object) => object.kind === 'Gateway')).toBe(false);
+    const route = one(objects, 'HTTPRoute', 'spindrift-http-route');
+    expect(route.spec.hostnames).toEqual(['crew.example.test']);
+    expect(route.spec.parentRefs).toEqual([
+      {
+        name: 'kthx-apps',
+        namespace: 'kthx-apps',
+        sectionName: 'kthx-apps-tls-kthx-dev',
+      },
+    ]);
+    expect(
+      route.metadata.annotations?.[
+        'external-dns.alpha.kubernetes.io/controller'
+      ],
+    ).toBe('none');
+    expect(
+      route.metadata.annotations?.['external-dns.kubernetes.io/controller'],
+    ).toBe('none');
+  });
+});

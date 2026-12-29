@@ -141,7 +141,7 @@ resource "cloudflare_dns_record" "crew_kthx_dev" {
   comment = "terraform managed"
   name    = "crew.kthx.dev"
   type    = "A"
-  content = local.topology.offsite.CREW_TAILNET_IPV4
+  content = "10.89.0.69"
   proxied = false
   ttl     = 60
 }

@@ -14,7 +14,7 @@ let
     nix
     nixos-rebuild
     opentofu
-    python3
+    python312
     sops
   ];
 in

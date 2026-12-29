@@ -30,11 +30,6 @@ import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { crewToolNames } from './crew-mcp.ts';
-import {
-  type CrewSessions,
-  handleCrewSession,
-  hasCrewAdminGrant,
-} from './crew-sessions.ts';
 import { deckhandPairing } from './deckhand.ts';
 import { deliveryLookup, deliveryScope } from './delivery.ts';
 import type { DeliveryRecords } from './delivery-store.ts';
@@ -170,11 +165,9 @@ import {
 } from './web-rex.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
-export const LOGIN_HEADER = 'tailscale-user-login';
 export const PROXY_AUTH_HEADER = 'x-mate-proxy-auth';
 export const PROXY_PERSON_HEADER = 'x-mate-person';
 export const PROXY_LOGIN_HEADER = 'x-mate-login';
-export const PROXY_CREW_ROLE_HEADER = 'x-mate-crew-role';
 export const PING_MS = 15_000;
 export const TITLE_MAX = 60;
 export const PAGE_DEFAULT = 50;
@@ -241,7 +234,6 @@ export interface WebCore {
   readonly radio?: Radio;
   readonly audio?: AudioTakes;
   readonly teams?: TeamRegistry;
-  readonly crewSessions?: CrewSessions;
   readonly repoSources?: RepoSources;
   readonly analytics?: (
     days: number,
@@ -319,9 +311,7 @@ export interface WebApiDeps extends WebCore {
   readonly rexFleetHosts?: readonly string[];
   readonly channel: WebChannel;
   readonly people: People;
-  readonly trustedProxies: readonly string[];
   readonly proxyAuth?: ProxyTokenVerifier | null;
-  readonly crewProxyAuth?: ProxyTokenVerifier | null;
   readonly clock: Clock;
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
@@ -633,7 +623,6 @@ export class WebApi {
   }
   private readonly access: ThreadAccessPolicy;
   private readonly impersonations: Impersonations;
-  private warned = false;
   private stopped = false;
 
   constructor(private readonly deps: WebApiDeps) {
@@ -650,25 +639,16 @@ export class WebApi {
 
   async fetch(
     request: Request,
-    server: Pick<Bun.Server<unknown>, 'requestIP'>,
+    _server: Pick<Bun.Server<unknown>, 'requestIP'>,
   ): Promise<Response> {
-    const { pathname, search } = new URL(request.url);
+    const { pathname } = new URL(request.url);
     const { method } = request;
     if (pathname.startsWith('/api/radio-folly/'))
       return (
         this.deps.radio?.feed(request) ?? new Response(null, { status: 404 })
       );
-    if (pathname === '/api/internal/crew-session' && method === 'POST') {
-      if (!(await this.verifyProxy(request, search === '')))
-        return failed(403, 'proxy credential required');
-      return handleCrewSession(
-        request,
-        this.deps.crewSessions,
-        this.deps.people,
-      );
-    }
     if (pathname === '/api/internal/people' && method === 'GET') {
-      const ok = await this.verifyProxy(request, search === '');
+      const ok = await this.verifyProxy(request);
       if (!ok) return failed(403, 'proxy credential required');
       return json({
         people: this.deps.people.list().map((person) => ({
@@ -677,11 +657,10 @@ export class WebApi {
           logins: person.logins,
           profile: person.profile,
           admin: this.deps.admin?.isAdmin(person) ?? person.admin ?? false,
-          crewAdmin: hasCrewAdminGrant(person),
         })),
       });
     }
-    const who = await this.identify(request, server);
+    const who = await this.identify(request);
     if (who instanceof Response) return who;
     const viewId = request.headers.get('x-mate-member-view');
     if (
@@ -2108,99 +2087,33 @@ export class WebApi {
     return failed(404, 'no such route');
   }
 
-  private async verifyProxy(
-    request: Request,
-    allowCrew = false,
-  ): Promise<boolean> {
+  private async verifyProxy(request: Request): Promise<boolean> {
     const raw = request.headers.get(PROXY_AUTH_HEADER)?.trim();
     if (!raw) return false;
     const bearer = raw.startsWith('Bearer ')
       ? raw.slice('Bearer '.length).trim()
       : null;
-    if (await this.deps.proxyAuth?.verify(bearer)) return true;
-    return (
-      allowCrew && (await this.deps.crewProxyAuth?.verify(bearer)) === true
-    );
+    return (await this.deps.proxyAuth?.verify(bearer)) === true;
   }
 
-  private async identify(
-    request: Request,
-    server: Pick<Bun.Server<unknown>, 'requestIP'>,
-  ): Promise<PersonEntry | Response> {
-    if (request.headers.has(PROXY_AUTH_HEADER)) {
-      const { host, pathname } = new URL(request.url);
-      const crewRole = request.headers.get(PROXY_CREW_ROLE_HEADER);
-      const rexUpgrade =
-        (pathname === REX_PATH || REX_TARGET_PATH.test(pathname)) &&
-        crewRole === 'admin' &&
-        request.method === 'GET' &&
-        request.headers.get('upgrade')?.toLowerCase() === 'websocket';
-      const allowCrew =
-        host === 'crew.kthx.dev' &&
-        (crewRole === 'member' || crewRole === 'admin') &&
-        !request.headers.has('x-mate-member-view') &&
-        (pathname === TALK_PATH ||
-          rexUpgrade ||
-          (pathname.startsWith('/api/') &&
-            !/^\/api\/(?:internal|impersonations|rex(?:-local)?)(?:\/|$)/.test(
-              pathname,
-            )));
-      if (!(await this.verifyProxy(request, allowCrew))) {
-        return failed(403, 'the proxy credential was refused');
-      }
-      const personId = request.headers.get(PROXY_PERSON_HEADER)?.trim();
-      const login = request.headers
-        .get(PROXY_LOGIN_HEADER)
-        ?.trim()
-        .toLowerCase();
-      const person =
-        (personId ? this.deps.people.get(personId) : undefined) ??
-        (login ? this.deps.people.signedIn(login) : undefined);
-      if (
-        !person ||
-        (personId && person.id !== personId) ||
-        (login && !person.logins.includes(login))
-      )
-        return failed(403, 'Crew does not know this person');
-      if (crewRole !== null) {
-        if (
-          !personId ||
-          !login ||
-          (crewRole !== 'member' && crewRole !== 'admin')
-        ) {
-          return failed(403, 'Crew proxy identity is incomplete');
-        }
-        if (crewRole === 'admin' && !hasCrewAdminGrant(person)) {
-          return failed(403, 'Crew administrator grant is missing');
-        }
-        if (crewRole === 'member') {
-          const { ownerLogin: _ownerLogin, ...member } = person;
-          return {
-            ...member,
-            agentAccess: { all: false, ids: member.agentAccess?.ids ?? [] },
-            superAdmin: false,
-            admin: false,
-          };
-        }
-      }
-      return person;
+  private async identify(request: Request): Promise<PersonEntry | Response> {
+    if (!request.headers.has(PROXY_AUTH_HEADER)) {
+      return failed(403, 'proxy credential required');
     }
-
-    const peer = server.requestIP(request)?.address ?? '';
-    if (!peer || !trustedPeer(peer, this.deps.trustedProxies)) {
-      if (!this.warned) {
-        this.warned = true;
-        this.deps.log.warn(
-          'the web port refused a peer outside MATE_WEB_TRUSTED_PROXIES',
-          { peer },
-        );
-      }
-      return failed(403, 'this port answers only the tailnet proxy');
+    if (!(await this.verifyProxy(request))) {
+      return failed(403, 'the proxy credential was refused');
     }
-    const login = request.headers.get(LOGIN_HEADER)?.trim().toLowerCase();
-    if (!login) return failed(403, 'no tailnet login came with the request');
-    const person = this.deps.people.signedIn(login);
-    if (!person) return failed(403, 'Crew does not know this tailnet login');
+    const personId = request.headers.get(PROXY_PERSON_HEADER)?.trim();
+    const login = request.headers.get(PROXY_LOGIN_HEADER)?.trim().toLowerCase();
+    const person =
+      (personId ? this.deps.people.get(personId) : undefined) ??
+      (login ? this.deps.people.signedIn(login) : undefined);
+    if (
+      !person ||
+      (personId && person.id !== personId && !login) ||
+      (login && !person.logins.includes(login))
+    )
+      return failed(403, 'Crew does not know this person');
     return person;
   }
 
@@ -2264,13 +2177,12 @@ export class WebApi {
   }
 
   private directOwner(person: PersonEntry, request: Request) {
-    const header = request.headers.has(PROXY_AUTH_HEADER)
-      ? PROXY_LOGIN_HEADER
-      : LOGIN_HEADER;
     return (
       !!person.ownerLogin &&
+      request.headers.has(PROXY_AUTH_HEADER) &&
       !request.headers.has('x-mate-member-view') &&
-      request.headers.get(header)?.trim().toLowerCase() === person.ownerLogin
+      request.headers.get(PROXY_LOGIN_HEADER)?.trim().toLowerCase() ===
+        person.ownerLogin
     );
   }
 
@@ -3161,7 +3073,7 @@ export class WebApi {
     if (this.stopped) return failed(503, 'Crew is restarting');
     if (!request.headers.has(PROXY_AUTH_HEADER))
       return failed(403, 'Console sign-in required');
-    const who = await this.identify(request, server);
+    const who = await this.identify(request);
     if (who instanceof Response) return who;
     const url = new URL(request.url);
     if (url.search) return failed(400, 'Invalid terminal target');
@@ -3174,12 +3086,7 @@ export class WebApi {
     const allowed = () =>
       this.canUseRex(who) &&
       this.rexRegistry().rows.some((r) => r.enabled && r.host === host);
-    if (
-      !host ||
-      !allowed() ||
-      (request.headers.has(PROXY_CREW_ROLE_HEADER) &&
-        !this.directOwner(who, request))
-    )
+    if (!host || !allowed() || !this.directOwner(who, request))
       return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');
@@ -3197,7 +3104,7 @@ export class WebApi {
 
   async call(
     request: Request,
-    server: Bun.Server<unknown>,
+    _server: Bun.Server<unknown>,
     upgrade: (
       person: PersonEntry & {
         threadProfile: string;
@@ -3209,7 +3116,7 @@ export class WebApi {
       mode: CallMode | 'preview',
     ) => Response | undefined,
   ): Promise<Response | undefined> {
-    const who = await this.identify(request, server);
+    const who = await this.identify(request);
     if (who instanceof Response) return who;
     if (this.stopped) return failed(503, 'Crew is restarting');
     if (
@@ -3800,14 +3707,7 @@ export class WebApi {
       row.ref.channel === 'web' &&
       ((row.visibility ?? 'private') !== 'private' ||
         (await this.members.countByThreads([row.key])).get(row.key)! > 0);
-    const login = request.headers
-      .get(
-        request.headers.has(PROXY_AUTH_HEADER)
-          ? PROXY_LOGIN_HEADER
-          : LOGIN_HEADER,
-      )
-      ?.trim()
-      .toLowerCase();
+    const login = request.headers.get(PROXY_LOGIN_HEADER)?.trim().toLowerCase();
     const privateViewer =
       !shared &&
       row.ref.channel === 'web' &&
@@ -4146,7 +4046,6 @@ export function webSide(options: WebSideOptions): WebSide {
         ...core,
         channel,
         people,
-        trustedProxies: config.trustedProxies,
         ...(config.rexHost ? { rexHost: config.rexHost } : {}),
         ...(config.rexTallboyHost
           ? { rexTallboyHost: config.rexTallboyHost }
@@ -4154,16 +4053,6 @@ export function webSide(options: WebSideOptions): WebSide {
         ...(config.rexFleetHosts
           ? { rexFleetHosts: config.rexFleetHosts }
           : {}),
-        crewProxyAuth: config.crewProxyIssuer
-          ? new OidcTokenVerifier(
-              {
-                issuer: config.crewProxyIssuer,
-                audience: 'crew-mate',
-                subject: 'system:serviceaccount:kthx:crew-proxy-native',
-              },
-              { singleAudience: true },
-            )
-          : null,
         proxyAuth: config.proxyAuth
           ? new OidcTokenVerifier(config.proxyAuth)
           : null,
