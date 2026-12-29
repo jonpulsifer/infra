@@ -14,40 +14,93 @@ export const RADIO_TOOL = 'radio_folly';
 const INBOX = 'radio-folly-inbox';
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
 const names = z.array(id).max(64);
+const plain = z
+  .string()
+  .max(96)
+  .refine((s) => /^[\p{L}\p{N}\p{P}\p{S} ]*$/u.test(s))
+  .refine((s) => s.trim() === s && !/[<>"&`]/.test(s));
+const asset = z.strictObject({
+  id,
+  kind: z.enum(['music', 'dj', 'ad']),
+  title: plain.min(1),
+});
 const program = z.strictObject({
-  assets: z
-    .array(
-      z.strictObject({
-        id,
-        kind: z.enum(['music', 'dj', 'ad']),
-        title: z
-          .string()
-          .min(1)
-          .max(96)
-          .refine((s) => /^[\p{L}\p{N}\p{P}\p{S} ]+$/u.test(s))
-          .refine((s) => s.trim() === s && !/[<>"&`]/.test(s)),
-      }),
-    )
-    .max(64),
+  assets: z.array(asset).max(64),
   stations: z.array(names).length(3),
   ads: names,
   links: z.record(id, id),
   dayOnly: names,
   songsPerBreak: z.number().int().min(2).max(12),
 });
-const request = z.strictObject({
-  action: z.enum(['status', 'listen', 'preview', 'publish', 'rollback']),
-  track: id.optional(),
-  program: program.optional(),
-  expected: z
-    .string()
-    .regex(/^[0-9]{1,20}$/)
-    .optional(),
-  preview: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .optional(),
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const revisionId = z.string().regex(/^[0-9]{1,20}$/);
+const ui = z.strictObject({
+  headline: plain,
+  accent: z.enum(['mint', 'peach', 'gold']),
 });
+const draft = program.extend({
+  assets: z
+    .array(
+      z.union([
+        asset.extend({ take: z.uuid() }),
+        asset.extend({ sha256: digest }),
+      ]),
+    )
+    .max(64),
+  ui,
+});
+const maxTake = 2 * 1024 * 1024;
+const maxAudio = 20 * 1024 * 1024;
+const published = z.strictObject({
+  version: z.literal(1),
+  ...program.shape,
+  assets: z
+    .array(
+      asset.extend({
+        bytes: z.number().int().positive().max(maxTake),
+        sha256: digest,
+      }),
+    )
+    .max(64),
+  ui,
+});
+const status = z.strictObject({
+  generation: z.string().min(1),
+  revision: revisionId,
+  program: published.nullable(),
+  history: z
+    .array(z.strictObject({ revision: revisionId, at: z.string() }))
+    .max(50),
+});
+export type RadioProgram = z.infer<typeof published>;
+export type RadioStatus = z.infer<typeof status>;
+const empty: RadioProgram = {
+  version: 1,
+  assets: [],
+  stations: [[], [], []],
+  ads: [],
+  links: {},
+  dayOnly: [],
+  songsPerBreak: 4,
+  ui: { headline: '', accent: 'peach' },
+};
+const request = z.strictObject({
+  target: z.enum(['household', 'rack']).optional(),
+  action: z.enum([
+    'status',
+    'listen',
+    'takes',
+    'preview',
+    'publish',
+    'rollback',
+  ]),
+  track: id.optional(),
+  program: z.union([program, draft]).optional(),
+  expected: revisionId.optional(),
+  restore: revisionId.optional(),
+  preview: digest.optional(),
+});
+type Input = z.infer<typeof request>;
 const sha = (data: Buffer | string) =>
   createHash('sha256').update(data).digest('hex');
 function check(ok: unknown): asserts ok {
@@ -116,8 +169,12 @@ export function checkMp3(data: Buffer, maxSeconds: number) {
 export class Radio {
   constructor(
     private sql: SQL,
-    private sites: Pick<KthxSitesClient, 'readFiles'>,
-    private reader: () => Promise<string>,
+    private sites: Pick<
+      KthxSitesClient,
+      'readFiles' | 'radioStatus' | 'releaseRadio'
+    >,
+    private reader?: () => Promise<string>,
+    private ownerLogin?: (person: string) => string | undefined,
   ) {}
 
   private async load(requested: z.infer<typeof program>['assets']) {
@@ -172,22 +229,259 @@ export class Radio {
     return { manifest, blobs, preview: sha(manifest) };
   }
 
+  private async stage(
+    sql: SQL,
+    studio: Studio,
+    input: Input,
+    manifest: string,
+    revision: string,
+    createdBy?: string,
+  ) {
+    check(studio.person);
+    await sql`INSERT INTO mate_radio_proposals (thread,owner,session,id,request,program,expires)
+      VALUES (${studio.key},${studio.person},${studio.sessionId},${crypto.randomUUID()},
+        ${JSON.stringify({ ...input, createdBy })},${manifest}::text::jsonb,now()+interval '30 minutes')
+      ON CONFLICT (thread) DO UPDATE SET owner=excluded.owner, session=excluded.session,
+        id=excluded.id, request=excluded.request, program=excluded.program, expires=excluded.expires`;
+    return {
+      revision,
+      pendingApproval: true,
+      message:
+        'No change made. Owner must review and approve in private chat audio panel within 30 minutes.',
+    };
+  }
+
   async pending(studio: Studio) {
     if (!studio.person) return null;
     const [row] = await this.sql`
-      SELECT id, request::json->>'action' AS action, request::json->>'expected' AS expected, program
+      SELECT id, request, program
       FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
         AND session=${studio.sessionId} AND expires>now()`;
-    return row ?? null;
+    if (!row) return null;
+    const {
+      target = 'rack',
+      restore,
+      action,
+      expected,
+      program,
+      createdBy,
+    } = JSON.parse(row.request);
+    if (
+      target === 'household' &&
+      (!createdBy || this.ownerLogin?.(studio.person) !== createdBy)
+    )
+      return null;
+    const sources =
+      target === 'household' && action === 'publish'
+        ? Object.fromEntries(
+            draft
+              .parse(program)
+              .assets.flatMap((a) => ('take' in a ? [[a.id, a.take]] : [])),
+          )
+        : undefined;
+    return {
+      id: row.id,
+      target,
+      action,
+      expected,
+      restore,
+      program: row.program,
+      sources,
+    };
   }
 
-  async approve(studio: Studio, id: string, authorize: () => Promise<boolean>) {
+  async approve(
+    studio: Studio,
+    id: string,
+    authorize: () => Promise<boolean>,
+    target: 'rack' | 'household' = 'rack',
+  ) {
     check(studio.person && (await authorize()));
     const [row] = await this.sql`
       DELETE FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
-        AND session=${studio.sessionId} AND expires>now() AND id=${id} RETURNING request`;
+        AND session=${studio.sessionId} AND expires>now() AND id=${id}
+        AND coalesce(request::json->>'target','rack')=${target} RETURNING request`;
     check(row);
-    return this.command(JSON.parse(row.request), authorize);
+    const { createdBy, ...args } = JSON.parse(row.request);
+    if (target === 'household') {
+      check(createdBy && createdBy === this.ownerLogin?.(studio.person));
+      return this.#release(request.parse(args), studio, createdBy, authorize);
+    }
+    return this.command(args, authorize);
+  }
+
+  private caller(createdBy: string) {
+    return {
+      ownerLogin: RADIO_PRINCIPAL,
+      role: 'member',
+      principalKind: 'agent',
+      createdBy,
+    } as const;
+  }
+
+  private async status(createdBy: string, restore?: string) {
+    check(this.sites.radioStatus);
+    const live = status.parse(
+      await this.sites.radioStatus(this.caller(createdBy), restore),
+    );
+    if (live.program) validate(live.program);
+    return live;
+  }
+
+  private async prepareHousehold(
+    input: Input,
+    studio: Studio,
+    live: RadioStatus,
+  ) {
+    const blobs: Record<string, string> = {};
+    let program: RadioProgram;
+    if (input.action === 'rollback') {
+      check(input.restore !== undefined && !input.program);
+      const restored = input.restore === '0' ? empty : live.program;
+      check(restored);
+      program = restored;
+    } else {
+      check(
+        input.restore === undefined &&
+          (input.action === 'preview' || input.action === 'publish'),
+      );
+      const plan = draft.parse(input.program);
+      validate(plan);
+      const assets: RadioProgram['assets'] = [];
+      let total = 0;
+      for (const item of plan.assets) {
+        const { id, kind, title } = item;
+        if ('take' in item) {
+          const [row] = await this
+            .sql`SELECT audio FROM mate_audio_takes WHERE id=${item.take}
+            AND thread=${studio.key} AND owner=${studio.person} AND octet_length(audio)<=${maxTake}`;
+          check(row);
+          const data = Buffer.from(row.audio);
+          checkMp3(data, kind === 'music' ? 600 : 120);
+          const sha256 = sha(data);
+          total += data.length;
+          check(total <= maxAudio);
+          blobs[sha256] = data.toString('base64');
+          assets.push({ id, kind, title, bytes: data.length, sha256 });
+        } else {
+          const source = live.program?.assets.find(
+            (a) => a.kind === kind && a.sha256 === item.sha256,
+          );
+          check(source);
+          total += source.bytes;
+          check(total <= maxAudio);
+          assets.push({
+            id,
+            kind,
+            title,
+            bytes: source.bytes,
+            sha256: source.sha256,
+          });
+        }
+      }
+      program = published.parse({ version: 1, ...plan, assets });
+    }
+    check(
+      program.assets.reduce((sum, a) => sum + a.bytes, 0) <= maxAudio &&
+        Buffer.byteLength(JSON.stringify(program)) <= 65536,
+    );
+    const preview = sha(
+      JSON.stringify([live.generation, live.revision, program]),
+    );
+    return { program, blobs, preview };
+  }
+
+  private async household(
+    input: Input,
+    studio: Studio,
+    authorize: () => Promise<boolean>,
+  ) {
+    check(
+      studio.person &&
+        input.action !== 'listen' &&
+        (!input.restore ||
+          input.action === 'rollback' ||
+          input.action === 'status'),
+    );
+    const login = this.ownerLogin?.(studio.person);
+    check(login);
+    const live = await this.status(
+      login,
+      input.restore === '0' ? undefined : input.restore,
+    );
+    const { revision } = live;
+    if (input.action === 'status') {
+      check((await authorize()) && this.ownerLogin?.(studio.person) === login);
+      return live;
+    }
+    if (input.action === 'takes') {
+      const takes = await this
+        .sql`SELECT id,name,octet_length(audio) AS bytes FROM mate_audio_takes
+        WHERE owner=${studio.person} AND thread=${studio.key} ORDER BY created_at DESC,id`;
+      check((await authorize()) && this.ownerLogin?.(studio.person) === login);
+      return { revision, takes };
+    }
+    const { program, preview } = await this.prepareHousehold(
+      input,
+      studio,
+      live,
+    );
+    check((await authorize()) && this.ownerLogin?.(studio.person) === login);
+    if (input.action === 'preview') return { revision, program, preview };
+    check(
+      input.expected === revision &&
+        (input.action === 'rollback' || input.preview === preview),
+    );
+    return this.stage(
+      this.sql,
+      studio,
+      { ...input, preview },
+      JSON.stringify(program),
+      revision,
+      login,
+    );
+  }
+
+  async #release(
+    input: Input,
+    studio: Studio,
+    login: string,
+    authorize: () => Promise<boolean>,
+  ) {
+    check(
+      input.target === 'household' &&
+        (input.action === 'publish' || input.action === 'rollback') &&
+        studio.person &&
+        this.sites.releaseRadio,
+    );
+    const live = await this.status(
+      login,
+      input.restore === '0' ? undefined : input.restore,
+    );
+    const { program, blobs, preview } = await this.prepareHousehold(
+      input,
+      studio,
+      live,
+    );
+    check(
+      input.preview === preview &&
+        input.expected === live.revision &&
+        (await authorize()) &&
+        this.ownerLogin?.(studio.person) === login,
+    );
+    const { generation, revision } = await this.status(login);
+    check(
+      generation === live.generation &&
+        revision === live.revision &&
+        (await authorize()) &&
+        this.ownerLogin?.(studio.person) === login,
+    );
+    return this.sites.releaseRadio(this.caller(login), {
+      generation,
+      expected: revision,
+      program,
+      blobs,
+    });
   }
 
   async command(
@@ -198,6 +492,13 @@ export class Radio {
   ) {
     check(await authorize());
     const input = request.parse(args);
+    if (input.target === 'household') {
+      check(propose?.person);
+      return this.household(input, propose, authorize);
+    }
+    check(
+      this.reader && input.action !== 'takes' && input.restore === undefined,
+    );
     const [current, previous] = await this
       .sql`SELECT revision::text AS id, manifest FROM mate_radio ORDER BY revision DESC LIMIT 2`;
     const revision = current?.id ?? '0';
@@ -245,19 +546,13 @@ export class Radio {
         await tx`SELECT revision::text AS id FROM mate_radio ORDER BY revision DESC LIMIT 1`;
       check((live?.id ?? '0') === revision && (await authorize()));
       if (propose) {
-        check(propose.person);
-        const manifest = candidate ? candidate.manifest : previous.manifest;
-        await tx`INSERT INTO mate_radio_proposals (thread,owner,session,id,request,program,expires)
-          VALUES (${propose.key},${propose.person},${propose.sessionId},${crypto.randomUUID()},
-            ${JSON.stringify(input)},${manifest}::text::jsonb,now()+interval '30 minutes')
-          ON CONFLICT (thread) DO UPDATE SET owner=excluded.owner, session=excluded.session,
-            id=excluded.id, request=excluded.request, program=excluded.program, expires=excluded.expires`;
-        return {
+        return this.stage(
+          tx,
+          propose,
+          input,
+          candidate ? candidate.manifest : previous.manifest,
           revision,
-          pendingApproval: true,
-          message:
-            'No change made. Owner must review and approve in private chat audio panel within 30 minutes.',
-        };
+        );
       }
       if (candidate) {
         await tx`DELETE FROM mate_radio WHERE revision < ${revision}`;
@@ -281,7 +576,7 @@ export class Radio {
     return {
       name: RADIO_TOOL,
       description:
-        'Program Radio Folly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat without publishing. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the entire program; publish the same program with expected=revision and preview hash. Rollback with expected=revision. Publish and rollback require explicit owner approval in the private chat audio panel within 30 minutes. Status reads the feed, not the speaker.',
+        'Program Radio Folly. Set target=household for the household site, preserving the station and Pip. Status returns live programming and history. Takes lists MP3s from this private chat only. For each household asset provide take UUID (2 MiB each, 20 MiB total) or sha256 of same-kind live audio; include ui.headline and ui.accent. Preview and publish the same complete draft; rollback with expected and restore revision (0 clears programming). Site audio is retained after take deletion. Default target=rack: IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat without publishing. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the entire program; publish the same program with expected=revision and preview hash. Rollback with expected=revision. Publish and rollback require explicit owner approval in the private chat audio panel within 30 minutes. Status reads the feed, not the speaker.',
       parameters: z.toJSONSchema(request, {
         target: 'draft-7',
         io: 'input',
@@ -314,7 +609,7 @@ export class Radio {
       /^\/api\/radio-folly\/(manifest\.json|blobs\/[a-f0-9]{64})$/.exec(
         pathname,
       )?.[1];
-    if (!key || req.method !== 'GET' || search) return deny();
+    if (!this.reader || !key || req.method !== 'GET' || search) return deny();
     try {
       const token = /^Bearer ([a-zA-Z0-9._~-]{32,256})$/.exec(
         req.headers.get('authorization') ?? '',

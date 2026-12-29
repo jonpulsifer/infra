@@ -10,9 +10,19 @@ export type Take = {
 export type RadioProposal = {
   id: string;
   action: 'publish' | 'rollback';
+  target?: 'household' | 'rack';
+  restore?: string | null;
+  sources?: Record<string, string>;
   expected: string;
   program: {
-    assets: { id: string; title: string; kind: string }[];
+    assets: {
+      id: string;
+      title: string;
+      kind: string;
+      sha256?: string;
+      bytes?: number;
+    }[];
+    ui?: { headline: string; accent: 'mint' | 'peach' | 'gold' };
     stations: string[][];
     ads: string[];
     links: Record<string, string>;

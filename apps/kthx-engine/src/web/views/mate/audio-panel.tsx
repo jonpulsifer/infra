@@ -22,6 +22,8 @@ function RadioReview({
   approve: () => void;
 }) {
   const { action, program, expected } = proposal;
+  const household = proposal.target === 'household';
+  const destination = household ? 'Radio Folly household site' : 'live radio';
   const verb = action === 'publish' ? 'Publish' : 'Roll back';
   const links = Object.entries(program.links).map(
     ([track, dj]) => `${track} → ${dj}`,
@@ -30,13 +32,32 @@ function RadioReview({
     <details className="rounded-lg border border-primary/30 bg-primary/5 p-2">
       <summary className="cursor-pointer font-medium text-primary">
         <Radio className="mx-1 inline size-4" />
-        Review radio {action} · {program.assets.length} assets
+        Review {household ? destination : 'radio'} {action} ·{' '}
+        {program.assets.length} assets
       </summary>
       <div className="mt-2 space-y-2 [overflow-wrap:anywhere]">
         <p>
-          Changes live radio from revision <strong>{expected}</strong>. Saving a
-          take privately does not publish it.
+          Changes {destination} from revision <strong>{expected}</strong>.
+          Saving a take privately does not publish it.
         </p>
+        {household && (
+          <>
+            <p>
+              Household listeners will hear this program. Published audio stays
+              in site history even after you delete the private take.
+            </p>
+            {action === 'rollback' && (
+              <p>
+                <strong>Restore revision {proposal.restore}</strong>
+                {proposal.restore === '0' && ' (empty program)'}
+              </p>
+            )}
+            <p>
+              <strong>Headline:</strong> {program.ui?.headline || 'None'} ·{' '}
+              <strong>Accent:</strong> {program.ui?.accent}
+            </p>
+          </>
+        )}
         <ul className="space-y-1">
           {program.assets.map((asset) => (
             <li key={asset.id}>
@@ -44,6 +65,14 @@ function RadioReview({
               <span className="font-mono text-muted-foreground">
                 {asset.kind} · {asset.id}
               </span>
+              {household && (
+                <div className="font-mono text-muted-foreground">
+                  {proposal.sources?.[asset.id]
+                    ? `Take ${proposal.sources[asset.id]}`
+                    : 'Retained audio'}{' '}
+                  · {asset.bytes} bytes · SHA-256 {asset.sha256}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -69,13 +98,13 @@ function RadioReview({
           onClick={() => {
             if (
               window.confirm(
-                `${verb} live radio from revision ${expected} using the programming you reviewed?`,
+                `${verb} ${destination} from revision ${expected}${household && action === 'rollback' ? ` to ${proposal.restore}` : ''} using the programming you reviewed?`,
               )
             )
               approve();
           }}
         >
-          {verb} live radio…
+          {verb} {destination}…
         </Button>
       </div>
     </details>
@@ -279,7 +308,11 @@ export const AudioPanel = memo(function AudioPanel({
                   disabled={busy || !!loadError}
                   approve={() =>
                     void change(async () => {
-                      await api.approveAudio(thread, proposal.id);
+                      await api.approveAudio(
+                        thread,
+                        proposal.id,
+                        proposal.target,
+                      );
                       setApplied(
                         proposal.action === 'publish'
                           ? 'Radio programming published.'

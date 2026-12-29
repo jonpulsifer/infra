@@ -850,12 +850,18 @@ export class Crew {
       log,
     });
     const radioVerifier = Bun.env.MATE_RADIO_READER_SHA256_FILE?.trim();
+    const reader =
+      radioVerifier && (await Bun.file(radioVerifier).exists())
+        ? () => Bun.file(radioVerifier).text()
+        : undefined;
     const radio =
-      db.sql &&
-      kthxSites &&
-      radioVerifier &&
-      (await Bun.file(radioVerifier).exists())
-        ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
+      db.sql && kthxSites
+        ? new Radio(
+            db.sql,
+            kthxSites,
+            reader,
+            (person) => this.edges.channels.web?.people.get(person)?.ownerLogin,
+          )
         : undefined;
     const audio = db.sql ? new AudioTakes(db.sql) : undefined;
     const brain = new PiBrain({

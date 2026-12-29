@@ -1381,11 +1381,17 @@ export class WebApi {
       );
     }
     if (take === 'approve' && method === 'POST') {
-      const { id } = await this.body(request, z.strictObject({ id: z.uuid() }));
+      const { id, target } = await this.body(
+        request,
+        z.strictObject({
+          id: z.uuid(),
+          target: z.enum(['rack', 'household']).optional(),
+        }),
+      );
       if (!radio || !(await studio()))
         return failed(403, 'Studio access required.');
       try {
-        await radio.approve(row, id, studio);
+        await radio.approve(row, id, studio, target);
         return json({ ok: true });
       } catch (error) {
         if (

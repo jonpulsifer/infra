@@ -5,6 +5,7 @@ import type {
 import type { SQL } from 'bun';
 import { Type } from 'typebox';
 import { type Clock, systemClock } from './clock.ts';
+import type { RadioProgram, RadioStatus } from './radio.ts';
 
 export type ArtifactVisibility =
   'private' | 'household' | 'unlisted' | 'public';
@@ -368,6 +369,16 @@ interface SiteDocumentWrite {
 }
 
 export interface KthxSitesClient {
+  radioStatus?(caller: CallerIdentity, revision?: string): Promise<RadioStatus>;
+  releaseRadio?(
+    caller: CallerIdentity,
+    input: {
+      generation: string;
+      expected: string;
+      program: RadioProgram;
+      blobs: Record<string, string>;
+    },
+  ): Promise<{ revision: string }>;
   createSite(
     caller: CallerIdentity,
     input: {
@@ -563,7 +574,17 @@ export function createHttpKthxSitesClient(
     return parsed as T;
   }
 
+  const radioPath = '/api/internal/sites/radio-folly/radio';
   return {
+    radioStatus: (caller, revision) =>
+      requestJson(
+        caller,
+        revision === undefined
+          ? radioPath
+          : `${radioPath}?revision=${encodeURIComponent(revision)}`,
+      ),
+    releaseRadio: (caller, body) =>
+      requestJson(caller, radioPath, { method: 'PUT', body }),
     createSite: (caller, input) =>
       requestJson(
         caller,

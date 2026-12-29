@@ -665,10 +665,10 @@ export const api = {
       signal: AbortSignal.timeout(30_000),
     }),
 
-  approveAudio: (thread: string, id: string) =>
+  approveAudio: (thread: string, id: string, target?: 'household' | 'rack') =>
     call<{ ok: true }>(`${audioPath(thread)}/approve`, {
       method: 'POST',
-      body: { id },
+      body: { id, target },
       signal: AbortSignal.timeout(90_000),
     }),
 
