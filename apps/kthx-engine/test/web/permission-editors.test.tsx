@@ -28,6 +28,7 @@ async function edit(
   change: (root: FakeNode, body: FakeNode) => void | Promise<void>,
   template = false,
   denied = false,
+  siteTools: string[] = [],
 ) {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
@@ -60,7 +61,7 @@ async function edit(
               ],
             }
           : undefined,
-        tools: ['subagent_*', 'weather_*'],
+        tools: ['subagent_*', 'weather_*', ...siteTools],
         mcpPatterns: ['weather_*', 'tides_*'],
         privateMcpPrefixes: ['kthx_', 'elevenlabs_'],
         definition: {
@@ -505,14 +506,57 @@ test('GitHub picker searches selected and available repos and keeps filtered gra
   });
 });
 
-test('live app and site picks save names without changing the command scope', async () => {
-  const result = await edit(<AgentsTab />, async (root, body) => {
-    const picker = (label: string) =>
-      nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
-    await chooseMenuOption(picker('Add apps'), body, 'one');
-    await chooseMenuOption(picker('Add apps'), body, 'two');
-    await chooseMenuOption(picker('Add sites'), body, 'notes');
+test('preview agents pick one read-only source and cannot grant live edits', async () => {
+  const result = await edit(
+    <AgentsTab />,
+    async (root, body) => {
+      const picker = (label: string) =>
+        nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+      expect(root.textContent).not.toContain('Site role ceiling');
+      expect(root.textContent).not.toContain('site_write_files');
+      expect(root.textContent).toContain('never the live site');
+      expect(picker('Private previews').textContent).toContain('Off');
+      await chooseMenuOption(picker('Read-only source'), body, 'notes');
+      await chooseMenuOption(
+        picker('Private previews'),
+        body,
+        'Create and edit',
+      );
+      const reset = nodes(root).find(
+        (n) => n.tagName === 'BUTTON' && n.textContent === 'Reset local tools',
+      )!;
+      act(() => props(reset).onClick());
+    },
+    false,
+    false,
+    ['site_read_files', 'site_create', 'site_write_files'],
+  );
+  expect(result).toMatchObject({
+    tools: [
+      'subagent_*',
+      'weather_*',
+      'site_read_files',
+      'site_create',
+      'site_write_files',
+    ],
+    siteAccess: { maxRole: 'viewer', allowedSites: ['notes'] },
   });
+});
+
+test('live app and site picks save names without changing the command scope', async () => {
+  const result = await edit(
+    <AgentsTab />,
+    async (root, body) => {
+      const picker = (label: string) =>
+        nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+      await chooseMenuOption(picker('Add apps'), body, 'one');
+      await chooseMenuOption(picker('Add apps'), body, 'two');
+      await chooseMenuOption(picker('Add sites'), body, 'notes');
+    },
+    false,
+    false,
+    ['site_*'],
+  );
   expect(result).toMatchObject({
     enginePolicy: {
       role: 'viewer',
