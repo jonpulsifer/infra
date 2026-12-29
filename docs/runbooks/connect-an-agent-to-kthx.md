@@ -72,6 +72,21 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: The endpoint's private and public URLs, and the site origin and zone.
 
+## Connect from Windows over stdio
+
+The public endpoint requires TLS 1.3. If a Windows client supports standard input and output (stdio) but fails during the HTTPS handshake, use PowerShell 7.4 or later for the connection.
+
+1. From the repository root, run:
+
+   ```powershell
+   pwsh -NoProfile -File scripts/kthx-mcp.ps1 -Setup
+   ```
+
+2. Paste the token without `Bearer`. The script checks `tools/list` before saving the token with Windows Data Protection (DPAPI) in `%LOCALAPPDATA%\kthx-mcp.dpapi`. Processes under your Windows account can decrypt it.
+3. Copy the printed TOML entry into your client's configuration. Keep the script at that path. Restart the client and check that `kthx_external` lists tools.
+
+Run setup again to replace the token. To disconnect, remove the entry and the DPAPI file and [revoke the token](#revoke-a-token).
+
 ## Give Crew a token
 
 [Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew reaches the engine through `agentgateway` on Old School. `mate` presents a projected ServiceAccount token (`audience: agentgateway`), and `agentgateway` checks `jwt.sub == "system:serviceaccount:mate:mate"` before forwarding to `kthx-engine` with its own projected token (`audience: kthx-engine`, admitted by `KTHX_ENGINE_AGENT_SUBJECTS=system:serviceaccount:agentgateway:agentgateway`).
