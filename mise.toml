@@ -17,6 +17,7 @@ kubectl = { version = "1.38.0", lazy = true }
 opentofu = { version = "1.13.13", lazy = true }
 powershell = { version = "7.7.1", lazy = true }
 promtool = { version = "3.17.0", lazy = true }
+python = { version = "3.12.16", lazy = true }
 rust = { version = "1.101.0", lazy = true }
 shellcheck = { version = "0.12.0", lazy = true }
 shfmt = { version = "3.15.0", lazy = true }
@@ -408,7 +409,7 @@ description = "Run Python unittest suites (Keylime policy, Radio Folly, radio re
 run = [
   "python3 -m unittest discover -s apps/keylime-policy -v",
   "python3 -m unittest discover -s apps/radio-folly -v",
-  "python3 -m unittest scripts/test_radio_reader.py -v",
+  "python3 -m unittest discover -s scripts -p test_radio_reader.py -v",
 ]
 
 [tasks."check:dotnet"]
@@ -416,7 +417,7 @@ description = "Run .NET checks (Lookout Core tests and Deckhand checks)"
 env = { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1", DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1" }
 run = [
   "dotnet test apps/lookout/tests/Lookout.Core.Tests --configuration Release",
-  "dotnet run --project apps/helm/windows/checks/Checks.csproj",
+  "cd apps/helm && bun src/build-profile.ts && cd dist && dotnet run --project ../windows/checks/Checks.csproj",
 ]
 
 [tasks."check:pbx"]
