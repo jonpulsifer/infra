@@ -35,8 +35,9 @@ import {
   isConsoleProxyPath,
   proxyWebSocketHandlers,
 } from './console-proxy.ts';
-import { inClusterHostnames, scopeToHost } from './host-scope.ts';
+import { hostOf, inClusterHostnames, scopeToHost } from './host-scope.ts';
 import { type ClientRoute, webRoutes } from './routes.ts';
+import { STATUS_PATH } from './status-route.ts';
 import { type StreamSocketData, streamWebSocket } from './streams.ts';
 
 export const ENROLMENT_TOKEN_VAR = engineEnvVar('KTHX_ENGINE_ENROLMENT_TOKEN');
@@ -109,6 +110,42 @@ export function instrumentRoutes<T extends Record<string, any>>(routes: T): T {
     }
   }
   return instrumented as T;
+}
+
+export function mountConsoleRoutes<T extends Record<string, unknown>>(
+  scoped: T,
+  controlPlane: string,
+  consoleProxy: (
+    request: Request,
+    server: Bun.Server<ConsoleSocketData>,
+  ) => Promise<Response | undefined>,
+): {
+  routes: Omit<T, typeof STATUS_PATH>;
+  fetch: (
+    request: Request,
+    server: Bun.Server<ConsoleSocketData>,
+  ) => Response | Promise<Response | undefined>;
+} {
+  const { [STATUS_PATH]: fallback, ...routes } = scoped;
+  const controlHost = controlPlane.toLowerCase();
+  return {
+    routes: routes as Omit<T, typeof STATUS_PATH>,
+    fetch(request, srv) {
+      const pathname = new URL(request.url).pathname;
+      if (hostOf(request) === controlHost && isConsoleProxyPath(pathname)) {
+        return consoleProxy(request, srv);
+      }
+      if (typeof fallback === 'function') {
+        return (
+          fallback as (
+            req: Request,
+            server: Bun.Server<ConsoleSocketData>,
+          ) => Response | Promise<Response>
+        )(request, srv);
+      }
+      return new Response('not found\n', { status: 404 });
+    },
+  };
 }
 
 export async function start(
@@ -367,25 +404,26 @@ export async function start(
     },
   };
 
+  const scoped = development
+    ? instrumented
+    : scopeToHost(instrumented, {
+        controlPlane: manifest.controlPlane.hostname,
+        public: manifest.controlPlane.publicHostname,
+        hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
+        builds: Bun.env.KTHX_BUILDS_HOSTNAME,
+        inCluster: inClusterHostnames(Bun.env),
+      });
+  const mounted = mountConsoleRoutes(
+    scoped,
+    manifest.controlPlane.hostname,
+    consoleProxy,
+  );
+
   const server = Bun.serve<ConsoleSocketData>({
     port: Number(Bun.env.PORT ?? 3000),
     development,
-    routes: development
-      ? instrumented
-      : scopeToHost(instrumented, {
-          controlPlane: manifest.controlPlane.hostname,
-          public: manifest.controlPlane.publicHostname,
-          hooks: Bun.env.KTHX_HOOKS_HOSTNAME,
-          builds: Bun.env.KTHX_BUILDS_HOSTNAME,
-          inCluster: inClusterHostnames(Bun.env),
-        }),
-    fetch(request, srv) {
-      const pathname = new URL(request.url).pathname;
-      if (isConsoleProxyPath(pathname)) {
-        return consoleProxy(request, srv);
-      }
-      return new Response('not found\n', { status: 404 });
-    },
+    routes: mounted.routes as never,
+    fetch: mounted.fetch,
     websocket,
     maxRequestBodySize: 32 * 1024 * 1024,
   });
