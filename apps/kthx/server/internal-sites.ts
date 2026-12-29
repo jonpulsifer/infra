@@ -39,6 +39,7 @@ import { householdPersonOf, mintHandoffToken } from './me.ts';
 import { contentType } from './mime.ts';
 import { nameProblem } from './names.ts';
 import { notHere } from './pages.ts';
+import { RADIO_SITE, radioApi } from './radio.ts';
 import {
   isSiteToken,
   mintSiteToken,
@@ -117,16 +118,17 @@ function bearerFrom(request: Request): string | null {
 export async function verifyInternalCaller(
   request: Request,
   ctx: Ctx,
-  _segments?: readonly string[],
+  mateOnly = false,
 ): Promise<boolean> {
   if (ctx.engine === null) return false;
   const bearer = bearerFrom(request);
   if (bearer === null) return false;
-  const subjects = request.headers.has('x-kthx-private-preview')
-    ? ctx.config.internalSubjects.filter(
-        (subject) => subject === 'system:serviceaccount:mate:mate',
-      )
-    : ctx.config.internalSubjects;
+  const subjects =
+    mateOnly || request.headers.has('x-kthx-private-preview')
+      ? ctx.config.internalSubjects.filter(
+          (subject) => subject === 'system:serviceaccount:mate:mate',
+        )
+      : ctx.config.internalSubjects;
   const verdict = await ctx.engine.verify(bearer, subjects);
   return verdict.ok;
 }
@@ -424,9 +426,12 @@ export async function internalSitesApi(
   ctx: Ctx,
   segments: readonly string[],
 ): Promise<Response> {
-  if (!(await verifyInternalCaller(request, ctx, segments))) {
+  const radio =
+    segments.join('/') === `/api/internal/sites/${RADIO_SITE}/radio`;
+  if (!(await verifyInternalCaller(request, ctx, radio))) {
     return refuse('FORBIDDEN', ctx.id);
   }
+  if (radio) return radioApi(request, ctx);
   const login = actingOwner(request);
   if (login === null) return refuse('UNAUTHENTICATED', ctx.id);
 

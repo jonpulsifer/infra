@@ -49,6 +49,7 @@ import {
 } from './me.ts';
 import { decodePath, faviconResponse, notHere } from './pages.ts';
 import { Pg } from './pg.ts';
+import { serveRadio } from './radio.ts';
 import { type SocketData, socketsFull, websocket } from './realtime.ts';
 import {
   type Ctx,
@@ -292,6 +293,9 @@ async function site(
     internalSiteRequest(request, name, ctx.config.zone)
   )
     return refuse('NOT_FOUND', ctx.id);
+  if (path.startsWith('/api/radio/')) {
+    return serveRadio(request, ctx, marker, path);
+  }
   return siteApi(request, ctx, name, path, marker);
 }
 
