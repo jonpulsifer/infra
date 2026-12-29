@@ -17,8 +17,7 @@ export interface AuthDeps {
 }
 
 export type AuthFailureCode =
-  | 'TOKEN_INVALID'
-  | 'TOKEN_SPENT'
+  | 'ALREADY_CLAIMED'
   | 'CHALLENGE_UNKNOWN'
   | 'CEREMONY_REFUSED'
   | 'CREDENTIAL_UNKNOWN'

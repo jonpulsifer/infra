@@ -59,18 +59,19 @@ describe('installation sign-in', () => {
       <Gate claimed={false} onSignedIn={() => undefined} />,
     );
     expect(markup).toContain('Claim this installation');
-    expect(markup).toContain('name="enrolment-token"');
-    expect(markup).toContain('Enrol a passkey');
+    expect(markup).toContain('Claim &amp; create passkey');
+    expect(markup).not.toContain('name="enrolment-token"');
     expect(markup).not.toContain('Tailscale');
   });
 
-  test('renders passkey sign-in and recovery when claimed', () => {
+  test('renders passkey sign-in and reset help when claimed', () => {
     const markup = renderToStaticMarkup(
       <Gate claimed={true} onSignedIn={() => undefined} />,
     );
     expect(markup).toContain('Continue with a passkey');
-    expect(markup).toContain('Recover owner access with a rotated token');
-    expect(markup).toContain('name="recovery-token"');
+    expect(markup).toContain('Lost your passkey?');
+    expect(markup).toContain('reset-owner.ts');
+    expect(markup).not.toContain('name="recovery-token"');
     expect(markup).not.toContain('Tailscale');
     expect(markup).not.toContain('/__crew/login');
   });

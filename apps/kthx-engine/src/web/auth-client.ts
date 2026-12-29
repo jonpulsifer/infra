@@ -166,16 +166,13 @@ async function assertPasskey(
   };
 }
 
-export async function enrol(
-  token: string,
-): Promise<AuthClientResult<{ principal: Principal }>> {
-  const begun = await postAuth<EnrolmentChallenge>('enrol/begin', { token });
+export async function enrol(): Promise<
+  AuthClientResult<{ principal: Principal }>
+> {
+  const begun = await postAuth<EnrolmentChallenge>('enrol/begin', {});
   if (!begun.ok) return begun;
 
-  return postAuth('enrol/complete', {
-    token,
-    ...(await createPasskey(begun.value)),
-  });
+  return postAuth('enrol/complete', await createPasskey(begun.value));
 }
 
 export async function enrolInvite(

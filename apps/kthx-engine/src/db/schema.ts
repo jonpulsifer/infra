@@ -537,6 +537,7 @@ export const credentials = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     credentialId: text('credential_id').notNull(),
+    rpId: text('rp_id'),
     publicKey: text('public_key').notNull(),
     algorithm: integer('algorithm').notNull(),
     signCount: bigint('sign_count', { mode: 'number' }).notNull().default(0),

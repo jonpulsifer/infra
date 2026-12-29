@@ -8,7 +8,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 ## Before you start
 
 - Get Atlantis access ([Apply an OpenTofu change](apply-an-opentofu-change.md)), the operator age key ([Manage SOPS secrets](manage-sops-secrets.md)), and Old School access ([Get cluster admin access](get-cluster-admin-access.md)).
-- Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. The fallback passkey uses kthx's `control.host` in `clusters/offsite/apps/kthx/helm-release.yaml`.
+- Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. Passkeys are scoped to `hostname` (`crew.kthx.dev`).
 - `<public-hostname>` is the `KTHX_ENGINE_PUBLIC_HOSTNAME` value in `helm-release.yaml`. The Cloudflare tunnel forwards the GitHub webhook and `/mcp` to it.
 - For another namespace, change `spindrift` in `namespace.yaml` and on each line that this command prints:
 
@@ -22,9 +22,9 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 `clusters/offsite/apps/kthx-engine/` is the installation, and `packages/charts/kthx-engine/values.yaml` describes its values. A Target is where kthx deploys built apps.
 
-1. In `helm-release.yaml`, set `hostname` to `<hostname>` and `ingress.enabled` to `false`.
+1. In `helm-release.yaml`, set `hostname` to `crew.kthx.dev` and `ingress.enabled` to `true`.
 
-   kthx's `kthx-control` route is the console's edge. `control.console` in `clusters/offsite/apps/kthx/helm-release.yaml` names this Service, and `kthx-route-grant.yaml` admits the route.
+   The `kthx-apps` Gateway routes `crew.kthx.dev` directly to `kthx-engine-web`. `kthx-engine` proxies `/api/mate/*`, `/talk`, and `/api/kthx-sites/*` in-process.
 
 2. Make sure each Kubernetes Target cluster declares an Apps Gateway and binds the Target ClusterRoles.
 
@@ -36,13 +36,9 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 | Key | Value |
 | --- | --- |
-| `KTHX_ENGINE_ENROLMENT_TOKEN` | Claims the installation |
 | `KTHX_ENGINE_CREDENTIAL_KEYRING` | Encrypts stored credentials |
 | `KTHX_ENGINE_GITHUB_APP_ID`, `KTHX_ENGINE_GITHUB_APP_PRIVATE_KEY`, `KTHX_ENGINE_GITHUB_WEBHOOK_SECRET` | Optional. Adopts a GitHub App |
 | `KTHX_ENGINE_VERCEL_TOKEN`, `KTHX_ENGINE_CLOUDFLARE_TOKEN` | Optional. Vercel and Cloudflare Pages tokens |
-
-> [!WARNING]
-> A copied enrolment token lets its holder claim the installation. Make a new token for each installation.
 
 > [!WARNING]
 > The chart keeps the CNPG Cluster `spindrift-db` after an uninstall. A new keyring cannot open the credentials in it.
@@ -56,7 +52,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
    Result: `NotFound` for a new installation.
 
 > [!WARNING]
-> Steps 2 and 3 print secrets. Do not run them through an agent or in a logged terminal.
+> Step 2 prints a secret. Do not run it through an agent or in a logged terminal.
 
 2. If the database does not exist, make a keyring.
 
@@ -68,25 +64,17 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
    Result: A JSON line with `active` and `keys`.
 
-3. Make an enrolment token.
-
-   ```bash
-   bun -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-   ```
-
-   Result: A 43-character base64url string.
-
-4. Open the Secret in your editor.
+3. Open the Secret in your editor.
 
    ```bash
    SOPS_AGE_KEY_FILE=~/.config/age/keys.txt sops clusters/offsite/apps/kthx-engine/secret.sops.yaml
    ```
 
-5. Set each key under `stringData`. Save the file and close the editor.
+4. Set each key under `stringData`. Save the file and close the editor.
 
    Result: sops encrypts the file again.
 
-6. Open a pull request with these changes.
+5. Open a pull request with these changes.
 
 ## Apply the OpenTofu roots
 
@@ -139,18 +127,23 @@ The roots `terraform/gcp/projects/bluenose/` and `terraform/gcp/projects/trusted
 
    Result: The page shows "This installation is configured."
 
-## Set up a fallback passkey
+## Claim the console
 
-Use this if you need browser access without Tailscale. An existing passkey still works.
+The console is reachable only on the private LAN/Tailscale address (`crew.kthx.dev`), and `cf-connecting-ip` requests are refused. The first visitor to claim an unclaimed installation (or one whose owner has no passkey for the current hostname) becomes the owner.
 
-1. Open the fallback console from [kthx](../apps/kthx.md#use-it).
-2. Select "Set up a fallback passkey" and enter `KTHX_ENGINE_ENROLMENT_TOKEN`.
-3. Select "Enrol a passkey" and register it in the browser.
+1. Open `https://crew.kthx.dev/`.
+2. Select "Claim & create passkey" and register a passkey in the browser.
+3. Household members join later from an admin-issued invite link.
 
-To add or remove passkeys, open `/#/auth/passkeys` on the fallback console and sign in. Verify with an existing passkey. Add a replacement before removing the last one.
+To add or remove passkeys, open `/auth/passkeys` and sign in. Verify with an existing passkey. Add a replacement before removing the last one.
 
-> [!NOTE]
-> The enrolment token works once. Recovery with a new token replaces every passkey and ends every session.
+To reset owner access after losing every owner passkey, run:
+
+```bash
+kubectl --context offsite -n kthx-engine exec deploy/kthx-engine-web -- bun run src/auth/reset-owner.ts
+```
+
+This clears the owner's passkeys and browser sessions while keeping household member accounts and agent tokens intact, then reopens the claim button on `https://crew.kthx.dev/`.
 
 ## Connect GitHub and Targets
 
@@ -170,7 +163,7 @@ To add or remove passkeys, open `/#/auth/passkeys` on the fallback console and s
 | Symptom | Cause | Action |
 | --- | --- | --- |
 | A credential fails with "cannot be opened by this keyring". | The keyring lost its key. | Restore that key. |
-| You lose the fallback passkey. | The browser has no credential for the fallback address. | Use the household console. To replace the passkey, rotate the enrolment token in `secret.sops.yaml` and merge. Select "Use a passkey instead", then "Recover with a rotated token". |
+| You lose every owner passkey. | No enrolled passkey matches the current console hostname. | Run `kubectl --context offsite -n kthx-engine exec deploy/kthx-engine-web -- bun run src/auth/reset-owner.ts`, reload `https://crew.kthx.dev/`, and select "Claim & create passkey". |
 
 ## Related
 

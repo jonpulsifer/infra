@@ -477,6 +477,13 @@
       "when": 1786969900000,
       "tag": "0067_household_passkeys",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1786970000000,
+      "tag": "0068_credential_rp_id",
+      "breakpoints": true
     }
   ]
 }

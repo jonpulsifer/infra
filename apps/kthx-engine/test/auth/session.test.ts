@@ -46,7 +46,6 @@ function depsWith(clock: { now: () => Date }): EnrolmentDeps {
     db: database().db,
     clock,
     relyingParty: RELYING_PARTY,
-    enrolmentToken: 'the-token-in-the-installation-secret',
   };
 }
 
@@ -56,17 +55,17 @@ async function enrolled(clock: { now: () => Date }): Promise<{
   token: string;
 }> {
   const deps = depsWith(clock);
-  const begun = await beginEnrolment(deps, { token: deps.enrolmentToken! });
+  const begun = await beginEnrolment(deps);
   if (!begun.ok) throw new Error('the fixture could not begin an enrolment');
 
   const authenticator = await createAuthenticator({
     rpId: RELYING_PARTY.id,
     origin: RELYING_PARTY.origin,
   });
-  const completed = await completeEnrolment(deps, {
-    token: deps.enrolmentToken!,
-    ...(await authenticator.register(begun.value.challenge)),
-  });
+  const completed = await completeEnrolment(
+    deps,
+    await authenticator.register(begun.value.challenge),
+  );
   if (!completed.ok) throw new Error('the fixture could not enrol');
 
   return { deps, authenticator, token: completed.value.token };

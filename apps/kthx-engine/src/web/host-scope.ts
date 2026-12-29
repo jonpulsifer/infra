@@ -92,7 +92,7 @@ function asHandler(path: string, route: unknown): Handler {
   throw new TypeError(`${path} is a route no handler can scope to a host`);
 }
 
-function hostOf(request: Request): string | null {
+export function hostOf(request: Request): string | null {
   const host = (request.headers.get('host') ?? '').toLowerCase();
   const match = /^(\[[0-9a-f:.]+\]|[^:[\]]+)(?::\d+)?$/.exec(host);
   return match?.[1] ?? null;

@@ -25,8 +25,6 @@ const RELYING_PARTY = {
   origin: 'https://spindrift.example.test',
 } as const;
 
-const SHIPPED_TOKEN = 'the-token-in-the-installation-secret';
-
 const CLIENT = { '/': new Response('the client document') };
 
 function serve() {
@@ -34,7 +32,6 @@ function serve() {
     db: database().db,
     clock: { now: () => new Date('2026-01-01T00:00:00Z') },
     relyingParty: RELYING_PARTY,
-    enrolmentToken: SHIPPED_TOKEN,
     gateway: null,
   };
 
@@ -124,9 +121,7 @@ function cookieFrom(response: Response): string | null {
 type Routes = Record<string, unknown>;
 
 async function enrolOverHttp(routes: Routes): Promise<Response> {
-  const begun = await call(routes, authPathFor('enrol/begin'), {
-    token: SHIPPED_TOKEN,
-  });
+  const begun = await call(routes, authPathFor('enrol/begin'), {});
   const body = (await begun.json()) as { value: { challenge: string } };
 
   const authenticator = await createAuthenticator({
@@ -134,10 +129,11 @@ async function enrolOverHttp(routes: Routes): Promise<Response> {
     origin: RELYING_PARTY.origin,
   });
 
-  return call(routes, authPathFor('enrol/complete'), {
-    token: SHIPPED_TOKEN,
-    ...(await authenticator.register(body.value.challenge)),
-  });
+  return call(
+    routes,
+    authPathFor('enrol/complete'),
+    await authenticator.register(body.value.challenge),
+  );
 }
 
 function handlerFor(
@@ -315,31 +311,27 @@ describe('a session under the former cookie name', () => {
 });
 
 describe('the auth surface refuses what it should', () => {
-  test('a wrong token gets no challenge', async () => {
+  test('unexpected fields on enrol/begin are refused', async () => {
     const { routes } = serve();
     const response = await call(routes, authPathFor('enrol/begin'), {
-      token: 'a guess',
+      token: 'unexpected',
     });
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(422);
   });
 
   test('a second enrolment reads as a conflict, not as bad input', async () => {
     const { routes } = serve();
     await enrolOverHttp(routes);
 
-    const response = await call(routes, authPathFor('enrol/begin'), {
-      token: SHIPPED_TOKEN,
-    });
+    const response = await call(routes, authPathFor('enrol/begin'), {});
     expect(response.status).toBe(409);
     const body = (await response.json()) as { failure: { code: string } };
-    expect(body.failure.code).toBe('TOKEN_SPENT');
+    expect(body.failure.code).toBe('ALREADY_CLAIMED');
   });
 
   test('a body missing its fields is refused before any ceremony', async () => {
     const { routes } = serve();
-    const response = await call(routes, authPathFor('enrol/complete'), {
-      token: SHIPPED_TOKEN,
-    });
+    const response = await call(routes, authPathFor('enrol/complete'), {});
     expect(response.status).toBe(422);
   });
 

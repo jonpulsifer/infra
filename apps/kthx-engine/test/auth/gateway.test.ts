@@ -118,6 +118,7 @@ describe('resolving a Gateway assertion', () => {
     await database().db.insert(credentials).values({
       userId: principal.id,
       credentialId: 'credential-1',
+      rpId: 'spindrift.example.test',
       publicKey: 'public-key',
       algorithm: -7,
     });

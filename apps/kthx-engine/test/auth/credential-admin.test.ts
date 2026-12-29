@@ -20,7 +20,6 @@ import {
 import { withIsolatedDatabase } from '../harness/db.ts';
 
 const database = withIsolatedDatabase();
-const TOKEN = 'the-token-in-the-installation-secret';
 const RELYING_PARTY = {
   id: 'spindrift.example.test',
   name: 'Spindrift',
@@ -50,17 +49,14 @@ async function enrolled(): Promise<{
     rpId: RELYING_PARTY.id,
     origin: RELYING_PARTY.origin,
   });
-  const begun = await beginEnrolment(
-    { ...deps(), enrolmentToken: TOKEN },
-    { token: TOKEN },
-  );
+  const begun = await beginEnrolment(deps());
   expect(begun.ok).toBe(true);
   if (!begun.ok) throw new Error('enrolment did not begin');
 
   const root = await auth;
   const complete = await completeEnrolment(
-    { ...deps(), enrolmentToken: TOKEN },
-    { token: TOKEN, ...(await root.register(begun.value.challenge)) },
+    deps(),
+    await root.register(begun.value.challenge),
   );
   expect(complete.ok).toBe(true);
   if (!complete.ok) throw new Error('enrolment did not complete');

@@ -375,11 +375,15 @@ export async function endSession(
 }
 
 export async function isClaimed(deps: AuthDeps): Promise<boolean> {
-  const [any] = await deps.db
+  const [ownerCred] = await deps.db
     .select({ id: credentials.id })
     .from(credentials)
+    .innerJoin(users, eq(credentials.userId, users.id))
+    .where(
+      and(eq(users.isOwner, true), eq(credentials.rpId, deps.relyingParty.id)),
+    )
     .limit(1);
-  return any !== undefined;
+  return ownerCred !== undefined;
 }
 
 export interface SignInChallenge {
@@ -393,11 +397,12 @@ export async function beginSignIn(
   const [enrolled] = await deps.db
     .select({ id: credentials.id })
     .from(credentials)
+    .where(eq(credentials.rpId, deps.relyingParty.id))
     .limit(1);
   if (enrolled === undefined) {
     return authFailed(
       'NOT_ENROLLED',
-      'nobody has enrolled a passkey on this installation yet — enrol with the token from the installation Secret',
+      'nobody has enrolled a passkey on this installation yet — claim it first',
     );
   }
 
@@ -438,7 +443,12 @@ export async function verifyPasskeyAssertion(
   const [credential] = await deps.db
     .select()
     .from(credentials)
-    .where(eq(credentials.credentialId, response.credentialId));
+    .where(
+      and(
+        eq(credentials.credentialId, response.credentialId),
+        eq(credentials.rpId, deps.relyingParty.id),
+      ),
+    );
 
   if (
     credential === undefined ||

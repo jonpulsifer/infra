@@ -8,6 +8,9 @@ import {
   createConsoleProxy,
   proxyWebSocketHandlers,
 } from '../../src/web/console-proxy.ts';
+import { scopeToHost } from '../../src/web/host-scope.ts';
+import { mountConsoleRoutes } from '../../src/web/serve.ts';
+import { STATUS_PATH } from '../../src/web/status-route.ts';
 
 const CONTROL = 'crew.example.test';
 const VIEW_UUID = '11111111-2222-4333-8444-555555555555';
@@ -353,5 +356,102 @@ describe('in-process console proxy', () => {
       text: 'echo:ping',
       binary: [1, 2, 3],
     });
+  });
+
+  test('routes console proxy paths before the status fallback when mounted with scopeToHost', async () => {
+    const mate = startMateStub();
+    const kthx = startKthxStub();
+    const mateTokenPath = await writeTokenFile('mate-sa-jwt');
+    const kthxTokenPath = await writeTokenFile('kthx-sa-jwt');
+    const owner: Principal = {
+      id: 'user-1',
+      displayName: 'Owner',
+      kind: 'human',
+      role: 'admin',
+      installationOwner: true,
+      personId: 'owner',
+      personLogin: 'owner@example.test',
+    };
+
+    const consoleProxy = createConsoleProxy({
+      controlPlane: CONTROL,
+      mateUpstream: mate.server.url.origin,
+      mateTokenPath,
+      kthxUpstream: kthx.url.origin,
+      kthxTokenPath,
+      radioFeedPath: RADIO_PREFIX,
+      authenticate: async () => ({ kind: 'authenticated', principal: owner }),
+    });
+
+    const scoped = scopeToHost(
+      {
+        '/': () => new Response('console-root'),
+        '/healthz': () => new Response('ok\n'),
+        [STATUS_PATH]: () => new Response('status-fallback', { status: 404 }),
+      },
+      {
+        controlPlane: CONTROL,
+        public: 'mcp.example.test',
+        inCluster: [],
+      },
+    );
+    const mounted = mountConsoleRoutes(scoped, CONTROL, consoleProxy);
+
+    const server = Bun.serve<ConsoleSocketData>({
+      port: 0,
+      routes: mounted.routes as never,
+      fetch: mounted.fetch,
+      websocket: proxyWebSocketHandlers,
+    });
+    servers.push(server);
+
+    const sdk = await fetch(new URL('/sdk.js', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(sdk.status).toBe(200);
+    expect(((await sdk.json()) as { path: string }).path).toBe('/sdk.js');
+
+    const mateMe = await fetch(new URL('/api/mate/me', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(mateMe.status).toBe(200);
+    expect(((await mateMe.json()) as { path: string }).path).toBe('/api/me');
+
+    const sites = await fetch(new URL('/api/kthx-sites', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(sites.status).toBe(200);
+    expect(((await sites.json()) as { path: string }).path).toBe(
+      '/api/internal/sites',
+    );
+
+    const root = await fetch(new URL('/', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(root.status).toBe(200);
+    expect(await root.text()).toBe('console-root');
+
+    const health = await fetch(new URL('/healthz', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(health.status).toBe(200);
+    expect(await health.text()).toBe('ok\n');
+
+    const unknown = await fetch(new URL('/unknown-path', server.url), {
+      headers: { host: CONTROL },
+    });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toBe('status-fallback');
+
+    const wrongHost = await fetch(new URL('/sdk.js', server.url), {
+      headers: { host: 'someapp.example.test' },
+    });
+    expect(wrongHost.status).toBe(404);
+    expect(await wrongHost.text()).toBe('status-fallback');
+
+    const cfBlocked = await fetch(new URL('/api/mate/me', server.url), {
+      headers: { host: CONTROL, 'cf-connecting-ip': '203.0.113.10' },
+    });
+    expect(cfBlocked.status).toBe(404);
   });
 });
