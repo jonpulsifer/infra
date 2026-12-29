@@ -3086,12 +3086,7 @@ export class WebApi {
     const allowed = () =>
       this.canUseRex(who) &&
       this.rexRegistry().rows.some((r) => r.enabled && r.host === host);
-    if (
-      !host ||
-      !allowed() ||
-      (request.headers.has(PROXY_CREW_ROLE_HEADER) &&
-        !this.directOwner(who, request))
-    )
+    if (!host || !allowed() || !this.directOwner(who, request))
       return failed(403, 'Owner access required');
     if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
       return failed(403, 'Invalid terminal origin');

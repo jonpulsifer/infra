@@ -15,7 +15,6 @@ import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { HouseholdAccess } from '../auth/household-access.tsx';
-import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { InstallationSettings } from '../auth/installation.tsx';
 import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { useSessionSnapshot } from '../mate/lib/sessions-store.ts';

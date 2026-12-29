@@ -142,29 +142,24 @@ async function mount(): Promise<{ text: () => string; unmount: () => void }> {
 }
 
 describe('the installation decides which application is rendered', () => {
-  test('expired Crew sessions offer household sign-in rather than passkey setup', async () => {
+  test('expired Crew sessions return to passkey sign-in without Tailscale reload', async () => {
     browserLocation.origin = 'https://crew.kthx.dev';
     sessionFailure = 'expired';
     const screen = await mount();
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(0);
     expect(screen.text()).not.toContain('Continue on Tailscale');
     screen.unmount();
-    const fallback = await mount();
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(fallback.text()).toContain('Sign in to Crew');
-    expect(fallback.text()).toContain('Continue on Tailscale');
-    expect(fallback.text()).not.toContain('passkey');
-    fallback.unmount();
   });
 
-  test('simultaneous Crew expiry events retry once without flashing the login screen', async () => {
+  test('simultaneous Crew expiry events show passkey sign-in without reloading', async () => {
     browserLocation.origin = 'https://crew.kthx.dev';
     const screen = await mount();
     act(() => {
       reportSessionExpired();
       reportSessionExpired();
     });
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reload).toHaveBeenCalledTimes(0);
+    expect(screen.text()).toContain('Continue with a passkey');
     expect(screen.text()).not.toContain('Continue on Tailscale');
     screen.unmount();
   });

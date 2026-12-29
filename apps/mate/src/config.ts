@@ -23,7 +23,6 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
-
 export interface McpGatewayConfig {
   readonly url: string;
   readonly tokenFile: string | null;
@@ -1138,7 +1137,6 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
     ),
   ];
 }
-
 
 export function readConfig(env: Env): Config {
   refuseRenamed(env);

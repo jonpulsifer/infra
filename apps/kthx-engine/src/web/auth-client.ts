@@ -16,7 +16,6 @@ import type {
 import type { AuthFailure } from '../auth/types.ts';
 import type { Principal } from '../commands/types.ts';
 import { AUTH_PATH_PREFIX, type AuthAct } from './auth-path.ts';
-import { isCrewHost } from './crew.ts';
 import { consolePath } from './impersonation.ts';
 
 export type AuthClientResult<Value> =

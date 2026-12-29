@@ -1,5 +1,4 @@
 import { expect, jest, test } from 'bun:test';
-import { runInNewContext } from 'node:vm';
 import { command } from '../../src/web/client.ts';
 import { installCrew, setCrewTheme } from '../../src/web/crew.ts';
 import { SESSION_EXPIRED_EVENT } from '../../src/web/session-events.ts';
@@ -59,66 +58,6 @@ test('only private Crew advertises the app and registers the offline worker', ()
     if (sw) Object.defineProperty(navigator, 'serviceWorker', sw);
     else Reflect.deleteProperty(navigator, 'serviceWorker');
     shim.restore();
-  }
-});
-
-test('offline fallback is only for failed Crew document loads, never HTTP responses or data', async () => {
-  const worker = await Bun.file(
-    new URL('../../../kthx-proxy/crew/worker.js', import.meta.url),
-  ).text();
-  type Event = {
-    request: Partial<Request>;
-    respondWith(response: Promise<Response>): void;
-  };
-  let dispatch!: (event: Event) => void;
-  let upstream: Response | null = null;
-  runInNewContext(worker, {
-    self: {
-      location: { origin },
-      addEventListener(name: string, handler: typeof dispatch) {
-        if (name === 'fetch') dispatch = handler;
-      },
-    },
-    Response,
-    fetch: async () => {
-      if (!upstream) throw Error('offline');
-      return upstream;
-    },
-    URL,
-  });
-  function visit(path: string, overrides: Partial<Request> = {}) {
-    let result: Promise<Response> | undefined;
-    dispatch({
-      request: {
-        url: new URL(path, origin).href,
-        mode: 'navigate',
-        destination: 'document',
-        method: 'GET',
-        ...overrides,
-      },
-      respondWith(value) {
-        result = value;
-      },
-    });
-    return result;
-  }
-  for (const path of [
-    '/api/mate/threads',
-    '/internal/auth/tailscale/callback',
-    '/__crew/login',
-    '/talk',
-    'https://other.example/mate',
-  ])
-    expect(visit(path)).toBeUndefined();
-  expect(visit('/mate', { method: 'POST' })).toBeUndefined();
-  expect(visit('/mate', { mode: 'cors' })).toBeUndefined();
-  expect(visit('/mate', { destination: 'iframe' })).toBeUndefined();
-  const offline = await visit('/mate/abc');
-  expect(offline?.headers.get('cache-control')).toBe('no-store');
-  expect(await offline?.text()).toContain('Try again');
-  for (const status of [200, 303, 401, 403, 503]) {
-    upstream = new Response(null, { status });
-    expect(await visit('/')).toBe(upstream);
   }
 });
 

@@ -12,7 +12,7 @@ export const elevenLabs = {
   revoke: 'https://api.us.elevenlabs.io/v1/oauth/revoke',
   client: 'https://docs.kthx.dev/assets/crew-oauth.json',
   redirect:
-    'https://kthx.lolwtf.ca/api/mate/admin/connectors/elevenlabs/callback',
+    'https://crew.kthx.dev/api/mate/admin/connectors/elevenlabs/callback',
   scope: 'convai_read text_to_speech voice_generation flows',
 };
 

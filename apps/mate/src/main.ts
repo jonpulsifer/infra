@@ -1,10 +1,6 @@
 import { GatewayOpcodes } from 'discord-api-types/v10';
 import { systemClock } from './clock.ts';
-import {
-  ConfigError,
-  readConfig,
-  type WebConfig,
-} from './config.ts';
+import { ConfigError, readConfig, type WebConfig } from './config.ts';
 import { Crew } from './crew.ts';
 import {
   DISCORD_WEB_REPLY_LABEL,

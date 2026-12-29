@@ -122,8 +122,6 @@ describe('mate projected SA proxy auth and /api/internal/people', () => {
       log,
       config: {
         quietMs: 60_000,
-        maxTurnsPerThread: 10,
-        maxTurnsPerDay: 50,
         maxConcurrent: 2,
       },
       editCadenceMs: 1_000,
