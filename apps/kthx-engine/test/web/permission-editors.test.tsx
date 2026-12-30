@@ -35,6 +35,7 @@ async function edit(
   const root = createRoot(container as unknown as Element);
   const original = globalThis.fetch;
   const catalogue = {
+    radioConfigured: true,
     terminalTargets: ['forge.example.ts.net', 'homepi4.example.ts.net'],
     models: ['fast'],
     subagentRoles: [
@@ -515,6 +516,9 @@ test('site tools use the agent identity and do not save a second set of grants',
       expect(root.textContent).not.toContain('Read-only source');
       expect(root.textContent).not.toContain('site_write_files');
       expect(root.textContent).toContain('helper-agent@kthx.dev');
+      expect(root.textContent).not.toContain(
+        'Publish and roll back the physical radio feed',
+      );
       expect(root.textContent).toContain('Editor to write');
       for (const label of ['Read site files', 'Write site files']) {
         const field = nodes(root).find(
@@ -1158,6 +1162,106 @@ test('the picker stages a persona, tool and color without changing agent permiss
     enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
   });
 });
+
+test.each([
+  { configured: false, granted: false },
+  { configured: true, granted: false },
+  { configured: false, granted: true },
+])(
+  'Disco feed access follows the reader and can be revoked while offline: %o',
+  async ({ configured, granted }) => {
+    const dom = installDomShim();
+    const host = dom.document.createElement('div');
+    const root = createRoot(host as unknown as Element);
+    const original = globalThis.fetch;
+    const confirm = window.confirm;
+    const writes: unknown[] = [];
+    const base = {
+      prompt: '',
+      setup: '',
+      skills: [],
+      repositories: [],
+      tools: ['site_read_files', 'site_write_files'],
+    };
+    let live = { ...base, ...(granted ? { radioPublishing: true } : {}) };
+    try {
+      globalThis.fetch = (async (input, init) => {
+        const path = String(input);
+        if (path.endsWith('/admin/agents/disco-studio/versions')) {
+          if (init?.method !== 'POST')
+            return Response.json({
+              revision: 7 + writes.length,
+              live,
+              history: [],
+            });
+          const body = JSON.parse(String(init.body));
+          writes.push(body);
+          live = body.definition;
+        } else if (!path.endsWith('/admin/agents'))
+          return Response.json({ rows: [], repositories: [], servers: [] });
+        return Response.json({
+          versioning: true,
+          radioConfigured: configured,
+          settings: {
+            radioPublishing: {
+              label: 'Station publishing',
+              description: 'Publish to the radio feed.',
+            },
+          },
+          agents: [
+            {
+              id: 'disco-studio',
+              mode: 'interactive',
+              tools: [...base.tools, 'site_create'],
+              definition: live,
+            },
+          ],
+          repositories: [],
+          skills: [],
+          customTools: [],
+        });
+      }) as typeof fetch;
+      await act(async () => root.render(<AgentsTab />));
+      const label = nodes(host).find(
+        (n) =>
+          n.tagName === 'LABEL' &&
+          n.textContent === 'Publish and roll back the physical radio feed',
+      )!;
+      const toggle = nodes(label).find((n) => n.tagName === 'INPUT')!;
+      expect(props(toggle)).toMatchObject({
+        checked: granted,
+        disabled: !configured && !granted,
+      });
+      expect(host.textContent).toContain('Station publishing');
+      expect(host.textContent).toContain('including in shared chats');
+      if (!configured)
+        expect(host.textContent).toContain('Configure the radio reader first.');
+      if (!configured && !granted) return;
+      act(() => props(toggle).onChange({ target: { checked: !granted } }));
+      window.confirm = () => true;
+      await act(async () =>
+        props(nodes(host).find((n) => n.tagName === 'FORM')!).onSubmit({
+          preventDefault() {},
+        }),
+      );
+      expect(writes).toEqual([
+        {
+          action: 'publish',
+          expected: 7,
+          definition: {
+            ...base,
+            ...(granted ? {} : { radioPublishing: true }),
+          },
+        },
+      ]);
+    } finally {
+      await act(async () => root.unmount());
+      window.confirm = confirm;
+      globalThis.fetch = original;
+      dom.restore();
+    }
+  },
+);
 
 test('host access starts off and saves only the selected mode and host', async () => {
   const result = await edit(<AgentsTab />, (root) => {

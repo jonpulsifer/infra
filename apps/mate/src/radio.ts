@@ -1,5 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import type { ToolRegistration } from '@earendil-works/pi-durable';
+import type {
+  ConversationId,
+  ToolRegistration,
+} from '@earendil-works/pi-durable';
 import type { SQL } from 'bun';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
@@ -48,6 +51,9 @@ const request = z.strictObject({
     .regex(/^[a-f0-9]{64}$/)
     .optional(),
 });
+const publishingRequest = request
+  .omit({ track: true })
+  .extend({ action: request.shape.action.exclude(['listen']) });
 const sha = (data: Buffer | string) =>
   createHash('sha256').update(data).digest('hex');
 function check(ok: unknown): asserts ok {
@@ -300,6 +306,46 @@ export class Radio {
               {
                 type: 'text',
                 text: 'Radio request failed. Check the private MP3s and programming, then preview again.',
+              },
+            ],
+          };
+        }
+      },
+    };
+  }
+
+  publishingTool(
+    guard: (id: ConversationId) => () => Promise<boolean>,
+  ): ToolRegistration {
+    return {
+      name: RADIO_TOOL,
+      description:
+        'Program the physical Radio Folly feed using approved radio-folly-inbox MP3 IDs without extensions (2 MiB each, 32 MiB total). Three ordered station lists prepend music to local songs. Links map music IDs to DJ IDs. Read status, preview the complete program, then publish the same program with expected=revision and preview hash. Rollback uses expected=revision. Changes are immediate on the feed, not proof the speaker synced. Check status before retrying.',
+      parameters: z.toJSONSchema(publishingRequest, {
+        target: 'draft-7',
+        io: 'input',
+      }) as unknown as TSchema,
+      replay: 'unsafe',
+      execute: async (args, api, context) => {
+        const allowed = guard(api.conversationId);
+        const authorize = async () =>
+          /^[a-f0-9]{64}$/.test((await this.reader()).trim()) &&
+          (await allowed()) &&
+          !context.abortSignal?.aborted;
+        try {
+          const result = await this.command(
+            publishingRequest.parse(args),
+            authorize,
+          );
+          check(await authorize());
+          return { output: [{ type: 'text', text: JSON.stringify(result) }] };
+        } catch {
+          return {
+            isError: true,
+            output: [
+              {
+                type: 'text',
+                text: 'Radio feed request not confirmed. Check status, reader configuration and inbox access before previewing again.',
               },
             ],
           };

@@ -32,6 +32,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
       'siteAccess',
       'enginePolicy',
       'terminalHosts',
+      'radioPublishing',
     ].sort(),
   );
   const automation = tools.find((t) => t.name === 'kthx_crewSaveAutomation')!;
@@ -43,9 +44,13 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
   );
 });
 
-test('scoped edits cannot grant or clear terminal access', () => {
+test('scoped edits cannot grant radio publishing or change terminal access', () => {
   const patch = { displayName: 'Notes' };
   expect(ScopedAgentSettingsSchema.safeParse(patch).success).toBe(true);
+  expect(
+    ScopedAgentSettingsSchema.safeParse({ ...patch, radioPublishing: true })
+      .success,
+  ).toBe(false);
   for (const terminalHosts of [
     [],
     [{ host: 'forge.example.ts.net', access: 'shell' }],

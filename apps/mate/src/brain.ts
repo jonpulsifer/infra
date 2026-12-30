@@ -257,7 +257,7 @@ export interface PiBrainDeps {
   kthxPublicZone?: string;
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
-  radio?: Pick<Radio, 'tool'>;
+  radio?: Pick<Radio, 'tool' | 'publishingTool'>;
   terminalTargets?: () => readonly string[];
   terminalDial?: Parameters<typeof agentTerminal>[2];
   audio?: Pick<AudioTakes, 'add'>;
@@ -2819,14 +2819,13 @@ Continue only the interrupted request from the saved conversation. Check the act
         ).filter((t) => !hasKiosk || t.name !== 'radio_reload_ui'),
       );
     }
-    return [...registrations, ...this.terminalTools(row, profile)];
+    return [...registrations, ...this.agentActions(row, profile)];
   }
 
-  private terminalTools(row: ThreadRow, profile: Profile): BridgedTool[] {
+  private agentActions(row: ThreadRow, profile: Profile): BridgedTool[] {
     const targets = this.deps.terminalTargets;
     if (
-      !targets ||
-      !profile.terminalHosts?.length ||
+      (!profile.radioPublishing && !profile.terminalHosts?.length) ||
       profile.personalChat ||
       profile.team ||
       profile.id !== row.profile ||
@@ -2834,82 +2833,110 @@ Continue only the interrupted request from the saved conversation. Check the act
       row.automationSlug?.match(/^scoped-[a-f0-9]{32}$/)
     )
       return [];
-    const enabled = targets();
-    const hosts = profile.terminalHosts.filter(
+    const enabled = targets?.() ?? [];
+    const hosts = (profile.terminalHosts ?? []).filter(
       (g) =>
         enabled.includes(g.host) &&
         (g.access === 'diagnostics' ||
           g.access === 'shell' ||
           profile.id === RADIO_PROFILE),
     );
-    return agentTerminal(
-      hosts,
-      (conversation) => {
-        const turn = this.threads.get(row.key)?.turn;
-        return async (grant) => {
-          if (!turn || conversation !== ROOT_CONVERSATION_ID) return false;
-          const shell = grant.access === 'shell';
-          const [current, members] = await Promise.all([
-            this.deps.store.get(row.key),
-            shell ? this.deps.members?.listForThread(row.key) : undefined,
-          ]);
-          const actor = this.deps.activePerson?.(row.ref.channel, turn.asker);
-          const access = actor && this.deps.crewAccess?.(actor);
-          const live = current && this.declaredProfile(current)?.profile;
-          const identity = turn.turnContext?.identity;
-          if (
-            current?.state !== 'open' ||
-            current.turn?.team ||
-            current.archived ||
-            current.sessionId !== row.sessionId ||
-            current.profile !== profile.id ||
-            current.automationId !== row.automationId ||
-            !live ||
-            live.team ||
-            live.personalChat ||
-            live.id !== profile.id ||
-            authorizationId(live) !== profile.id ||
-            !access ||
-            access.person.id !== actor ||
-            (!access.person.agentAccess &&
-              access.person.profile !== profile.id) ||
-            !canRunThreadProfile(
-              access.person,
-              live,
-              this.deps.profiles.get(access.person.profile)?.profile,
-              undefined,
-              !!current.automationId,
-            ) ||
-            identity?.kind !== 'agent' ||
-            identity.agentId !== profile.id ||
-            identity.email !== this.identityEmailForRow(live, current) ||
-            this.threads.get(row.key)?.turn !== turn ||
-            turn.stopped ||
-            turn.cancelRequested ||
-            turn.timedOut ||
-            turn.abandoned ||
-            turn.leaseStop.signal.aborted ||
-            !targets().includes(grant.host) ||
-            !live.terminalHosts?.some(
-              (g) => g.host === grant.host && g.access === grant.access,
-            )
-          )
-            return false;
+    const guard = (conversation: typeof ROOT_CONVERSATION_ID) => {
+      const turn = this.threads.get(row.key)?.turn;
+      return async (
+        grant: NonNullable<Profile['terminalHosts']>[number] | 'publish',
+      ) => {
+        if (!turn || conversation !== ROOT_CONVERSATION_ID) return false;
+        const shell = grant !== 'publish' && grant.access === 'shell';
+        const [current, members] = await Promise.all([
+          this.deps.store.get(row.key),
+          shell ? this.deps.members?.listForThread(row.key) : undefined,
+        ]);
+        const actor = this.deps.activePerson?.(row.ref.channel, turn.asker);
+        const access = actor && this.deps.crewAccess?.(actor);
+        const live = current && this.declaredProfile(current)?.profile;
+        const identity = turn.turnContext?.identity;
+        if (
+          current?.state !== 'open' ||
+          current.turn?.team ||
+          current.archived ||
+          current.sessionId !== row.sessionId ||
+          current.profile !== profile.id ||
+          current.automationId !== row.automationId ||
+          !live ||
+          live.team ||
+          live.personalChat ||
+          live.id !== profile.id ||
+          authorizationId(live) !== profile.id ||
+          !access ||
+          access.person.id !== actor ||
+          (!access.person.agentAccess &&
+            access.person.profile !== profile.id) ||
+          !canRunThreadProfile(
+            access.person,
+            live,
+            this.deps.profiles.get(access.person.profile)?.profile,
+            undefined,
+            !!current.automationId,
+          ) ||
+          identity?.kind !== 'agent' ||
+          identity.agentId !== profile.id ||
+          identity.email !== this.identityEmailForRow(live, current) ||
+          this.threads.get(row.key)?.turn !== turn ||
+          turn.stopped ||
+          turn.cancelRequested ||
+          turn.timedOut ||
+          turn.abandoned ||
+          turn.leaseStop.signal.aborted
+        )
+          return false;
+        if (grant === 'publish')
           return (
-            !shell ||
-            (current.ref.channel === 'web' &&
-              !current.spaceId &&
-              (current.visibility ?? 'private') === 'private' &&
-              current.person === actor &&
-              members?.every((m) => m.personId === actor) === true &&
-              live.sandbox.network !== 'mate-sandbox-reader' &&
-              access.admin.isSuperAdmin?.(access.person) === true &&
-              access.admin.canManageAgents?.(access.person) === true)
+            live.radioPublishing === true &&
+            live.id === RADIO_PROFILE &&
+            !live.radio &&
+            !current.automationId &&
+            !current.automationOrigin &&
+            identity.email === RADIO_PRINCIPAL
           );
-        };
-      },
-      this.deps.terminalDial,
-    );
+        if (
+          !targets?.().includes(grant.host) ||
+          !live.terminalHosts?.some(
+            (g) => g.host === grant.host && g.access === grant.access,
+          )
+        )
+          return false;
+        return (
+          !shell ||
+          (current.ref.channel === 'web' &&
+            !current.spaceId &&
+            (current.visibility ?? 'private') === 'private' &&
+            current.person === actor &&
+            members?.every((m) => m.personId === actor) === true &&
+            live.sandbox.network !== 'mate-sandbox-reader' &&
+            access.admin.isSuperAdmin?.(access.person) === true &&
+            access.admin.canManageAgents?.(access.person) === true)
+        );
+      };
+    };
+    const tools = agentTerminal(hosts, guard, this.deps.terminalDial);
+    if (
+      profile.radioPublishing &&
+      !profile.radio &&
+      profile.id === RADIO_PROFILE &&
+      !row.automationId &&
+      !row.automationOrigin &&
+      this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
+      this.deps.radio
+    ) {
+      tools.push(
+        this.deps.radio.publishingTool((conversation) => {
+          const allowed = guard(conversation);
+          return () => allowed('publish');
+        }),
+      );
+    }
+    return tools;
   }
 
   private asker(key: string): string | null {

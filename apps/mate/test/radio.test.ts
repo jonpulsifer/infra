@@ -146,7 +146,7 @@ test('radio rejects out-of-contract data before reading any source', async () =>
   expect(reads).toBe(0);
 });
 
-async function studioRig() {
+async function studioRig(reader = async () => '') {
   const { sql } = database();
   const studio = await new PostgresThreadStore(sql).open(
     webRef(crypto.randomUUID()),
@@ -173,7 +173,7 @@ async function studioRig() {
         };
       },
     },
-    async () => '',
+    reader,
   );
   const tool = radio.tool(allow, studio);
   const run = async (args: Record<string, unknown>) => {
@@ -186,6 +186,66 @@ async function studioRig() {
   };
   return { sql, studio, inbox, radio, run };
 }
+
+test('direct programming requires a live reader and pinned preview, never stages approvals or exposes private listening', async () => {
+  let verified = false;
+  const { radio, studio, inbox, run } = await studioRig(async () =>
+    verified ? 'a'.repeat(64) : '',
+  );
+  let remaining = Number.POSITIVE_INFINITY;
+  const tool = radio.publishingTool(() => async () => --remaining >= 0);
+  const invoke = (args: unknown) =>
+    tool.execute(args, {} as never, {} as never);
+  const preview = await run({ action: 'preview', program: plan });
+  const publish = {
+    action: 'publish',
+    program: plan,
+    expected: preview.revision,
+    preview: preview.preview,
+  };
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+  verified = true;
+  expect(await invoke({ action: 'listen', track: 'song' })).toMatchObject({
+    isError: true,
+  });
+  expect(inbox.reads).toHaveLength(1);
+  expect(await invoke({ ...publish, preview: '0'.repeat(64) })).toMatchObject({
+    isError: true,
+  });
+  remaining = 1;
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+  expect((await run({ action: 'status' })).revision).toBe(preview.revision);
+  remaining = Number.POSITIVE_INFINITY;
+  const published = await invoke(publish);
+  expect(published.isError).not.toBe(true);
+  expect(await radio.pending(studio)).toBeNull();
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+
+  const program = { ...plan, songsPerBreak: 5 };
+  const next = await run({ action: 'preview', program });
+  expect(
+    (
+      await invoke({
+        ...publish,
+        program,
+        expected: next.revision,
+        preview: next.preview,
+      })
+    ).isError,
+  ).not.toBe(true);
+  const live = await run({ action: 'status' });
+  expect(live.program).toEqual(next.program);
+  const rollback = { action: 'rollback', expected: live.revision };
+  verified = false;
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
+  expect((await run({ action: 'status' })).revision).toBe(live.revision);
+  verified = true;
+  expect((await invoke(rollback)).isError).not.toBe(true);
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+  expect(await radio.pending(studio)).toBeNull();
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
+});
 
 test('radio staging preserves link order for the preview hash and binds one approval to the same owner and session', async () => {
   const { sql, studio, inbox, radio, run } = await studioRig();

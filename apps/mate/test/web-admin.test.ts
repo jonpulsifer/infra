@@ -1254,6 +1254,53 @@ describe('web admin API', () => {
     expect(settings.get().agentPolicy).toEqual(policy);
   });
 
+  test.each([false, true])(
+    'only a versioned owner edit enables direct Disco publishing (reader: %s)',
+    async (radio) => {
+      const { admin, call, people, agents } = await mount({
+        owner: true,
+        radio,
+      });
+      const owner = people.get('jo')!;
+      const id = 'disco-studio';
+      await admin.saveScopedAgent!(owner, id, {
+        tools: [],
+        readonlySubagents: false,
+      });
+      const endpoint = `/api/admin/agents/${id}/versions`;
+      const login = 'owner@example.test';
+      const { revision, live } = (await (
+        await call(endpoint, { login })
+      ).json()) as { revision: number; live: object };
+      const definition = { ...live, radioPublishing: true };
+      const publish = (login: string) =>
+        call(endpoint, {
+          login,
+          method: 'POST',
+          body: { action: 'publish', expected: revision, definition },
+        });
+      expect((await publish(ADMIN)).status).toBe(403);
+      expect(
+        (
+          await call(`/api/admin/agents/${id}`, {
+            login,
+            method: 'PUT',
+            body: definition,
+          })
+        ).status,
+      ).toBe(403);
+      expect((await publish(login)).status).toBe(radio ? 200 : 400);
+      expect(agents.profiles.get(id)?.radioPublishing).toBe(
+        radio ? true : undefined,
+      );
+      if (radio) {
+        await expect(
+          admin.saveScopedAgent!(owner, id, { prompt: 'replacement' }),
+        ).rejects.toThrow();
+        expect(agents.profiles.get(id)?.radio).toBeUndefined();
+      }
+    },
+  );
   test('only the owner may opt the dedicated scoped studio into content publishing', async () => {
     const { admin, people, agents } = await mount({ owner: true, radio: true });
     const person = people.get('jo')!;
