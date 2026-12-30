@@ -290,7 +290,7 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
       spec: {
         chart: {
           spec: {
-            chart: 'packages/charts/kthx-engine',
+            chart: 'packages/charts/crew',
             sourceRef: {
               kind: 'GitRepository',
               name: 'infra',

@@ -857,4 +857,34 @@ describe('web and optional services', () => {
       }),
     ).toThrow('MATE_LEETIFY_API must be an https URL');
   });
+
+  test('accepts CREW_* env vars as aliases with precedence over MATE_*', () => {
+    const crewOnly = readConfig({
+      DISCORD_TOKEN: 'token',
+      CREW_GUILD_ID: '1509024936717455381',
+      CREW_ALLOWED_USER_IDS: '308072071949320204',
+      CREW_ALLOWED_CHANNEL_IDS: '1509024937422356532',
+      CREW_SANDBOX_IMAGE_FILE: '/var/run/crew/sandbox-image/image',
+      CREW_PORT: '9090',
+      CREW_OWNER_LOGIN: 'OWNER@example.test',
+      CREW_CHAT_MODEL: 'aperture/gpt-6-luna',
+    });
+    expect(crewOnly.guildId).toBe('1509024936717455381');
+    expect(crewOnly.port).toBe(9090);
+    expect(crewOnly.web.ownerLogin).toBe('owner@example.test');
+    expect(crewOnly.brain.chatModel).toBe('aperture/gpt-6-luna');
+    expect(crewOnly.sandbox.imageFile).toBe(
+      '/var/run/crew/sandbox-image/image',
+    );
+
+    const mixed = readConfig({
+      ...minimal,
+      MATE_PORT: '8080',
+      CREW_PORT: '9092',
+      CREW_OWNER_LOGIN: '',
+      MATE_OWNER_LOGIN: 'fallback@example.test',
+    });
+    expect(mixed.port).toBe(9092);
+    expect(mixed.web.ownerLogin).toBe('fallback@example.test');
+  });
 });

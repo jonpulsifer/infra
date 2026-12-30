@@ -20,6 +20,7 @@ interface Case {
   namespace: string;
   database: string;
   values: Record<string, unknown>;
+  nestedUnder?: 'engine';
 }
 
 const CASES: Case[] = [
@@ -35,13 +36,17 @@ const CASES: Case[] = [
     },
   },
   {
-    chart: 'kthx-engine',
+    chart: 'crew',
     namespace: 'spindrift',
     database: 'spindrift-db',
     values: {
-      image: 'registry.example.test/spindrift@sha256:feed',
-      database: { enabled: true },
+      engine: {
+        enabled: true,
+        image: 'registry.example.test/spindrift@sha256:feed',
+        database: { enabled: true },
+      },
     },
+    nestedUnder: 'engine',
   },
   {
     chart: 'prowler',
@@ -114,8 +119,18 @@ const backup = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe.each(CASES)('the $chart database backup', (c) => {
+  const withValues = (b: Record<string, unknown>) =>
+    c.nestedUnder === 'engine'
+      ? {
+          ...c.values,
+          engine: {
+            ...(c.values.engine as Record<string, unknown>),
+            backup: b,
+          },
+        }
+      : { ...c.values, backup: b };
   const withBackup = (extra: Record<string, unknown> = {}) =>
-    render(c.chart, c.namespace, { ...c.values, backup: backup(extra) });
+    render(c.chart, c.namespace, withValues(backup(extra)));
   const kinds = (objects: Rendered[]) => objects.map((o) => o.kind);
 
   test('renders nothing without an endpoint', async () => {
@@ -266,29 +281,29 @@ describe.each(CASES)('the $chart database backup', (c) => {
 
   test('refuses a recovery with no store to read', async () => {
     await expect(
-      render(c.chart, c.namespace, {
-        ...c.values,
-        backup: { recoverFrom: c.database },
-      }),
+      render(c.chart, c.namespace, withValues({ recoverFrom: c.database })),
     ).rejects.toThrow('backup.endpointURL');
   });
 });
 
 describe('the kthx engine recovers from another namespace', () => {
-  const values = {
+  const baseEngine = {
+    enabled: true,
     image: 'registry.example.test/kthx-engine@sha256:feed',
     database: { enabled: true },
-    backup: {
-      endpointURL: 'http://garage.example.test',
-      item: 'garage-example',
-      recoverFrom: 'spindrift-db-2',
-      recoverFromPath: 's3://cnpg/spindrift/',
-      serverName: 'kthx-engine-db',
-    },
+  };
+  const backupValues = {
+    endpointURL: 'http://garage.example.test',
+    item: 'garage-example',
+    recoverFrom: 'spindrift-db-2',
+    recoverFromPath: 's3://cnpg/spindrift/',
+    serverName: 'kthx-engine-db',
   };
 
   test('reads the old archive through its own object store', async () => {
-    const objects = await render('kthx-engine', 'kthx-engine', values);
+    const objects = await render('crew', 'kthx-engine', {
+      engine: { ...baseEngine, backup: backupValues },
+    });
     const origin = objects.find(
       (o) => o.kind === 'ObjectStore' && o.metadata.name === 'garage-origin',
     ) as Rendered;
@@ -309,9 +324,11 @@ describe('the kthx engine recovers from another namespace', () => {
   });
 
   test('renders no second store without a path', async () => {
-    const objects = await render('kthx-engine', 'kthx-engine', {
-      ...values,
-      backup: { ...values.backup, recoverFromPath: '' },
+    const objects = await render('crew', 'kthx-engine', {
+      engine: {
+        ...baseEngine,
+        backup: { ...backupValues, recoverFromPath: '' },
+      },
     });
     expect(
       objects.some(

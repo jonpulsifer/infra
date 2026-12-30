@@ -111,7 +111,6 @@
       "inputs": [
         "test/conformance/second-target-admission.test.ts",
         "$TURBO_ROOT$/packages/charts/crew/Chart.yaml",
-        "$TURBO_ROOT$/packages/charts/kthx-engine/Chart.yaml",
         "$TURBO_ROOT$/packages/charts/kthx-app/Chart.yaml",
         "$TURBO_ROOT$/clusters/base/platform/kthx-engine-target/oci-repository.yaml",
         "$TURBO_ROOT$/clusters/offsite/apps/kthx-engine/oci-repository.yaml"
