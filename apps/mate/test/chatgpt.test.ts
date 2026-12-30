@@ -1000,24 +1000,31 @@ describe('the egress', () => {
       'chatgpt.com',
     ]);
 
-    const policy = Bun.YAML.parse(
+    const release = Bun.YAML.parse(
       await Bun.file(
         new URL(
-          '../../../clusters/offsite/apps/mate/network-policy.yaml',
+          '../../../clusters/offsite/apps/mate/helm-release.yaml',
           import.meta.url,
         ),
       ).text(),
     ) as {
       spec: {
-        egress: {
-          toEndpoints?: {
-            matchExpressions?: { key: string; values: string[] }[];
-          }[];
-          toFQDNs?: { matchName?: string }[];
-          toPorts?: { ports: { port: string; protocol: string }[] }[];
-        }[];
+        values: {
+          assistant: {
+            networkPolicy: {
+              egress: {
+                toEndpoints?: {
+                  matchExpressions?: { key: string; values: string[] }[];
+                }[];
+                toFQDNs?: { matchName?: string }[];
+                toPorts?: { ports: { port: string; protocol: string }[] }[];
+              }[];
+            };
+          };
+        };
       };
     };
+    const policy = { spec: release.spec.values.assistant.networkPolicy };
     const on443 = policy.spec.egress
       .filter((rule) =>
         rule.toPorts?.some((to) =>

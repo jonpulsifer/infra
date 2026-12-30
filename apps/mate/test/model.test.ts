@@ -220,30 +220,24 @@ describe('createModelSetup', () => {
   });
 
   test("the Deployment's model settings build, so mate boots on them", async () => {
-    const deployment = Bun.YAML.parse(
+    const release = Bun.YAML.parse(
       await Bun.file(
         new URL(
-          '../../../clusters/offsite/apps/mate/deployment.yaml',
+          '../../../clusters/offsite/apps/mate/helm-release.yaml',
           import.meta.url,
         ),
       ).text(),
     ) as {
       spec: {
-        template: {
-          spec: {
-            containers: {
-              name: string;
-              env: { name: string; value?: string }[];
-            }[];
+        values: {
+          assistant: {
+            env: { name: string; value?: string }[];
           };
         };
       };
     };
-    const crew = deployment.spec.template.spec.containers.find(
-      (container) => container.name === 'mate',
-    );
     const env: Record<string, string> = {};
-    for (const { name, value } of crew?.env ?? []) {
+    for (const { name, value } of release.spec.values.assistant.env ?? []) {
       if (!name.startsWith('MATE_') || value === undefined) continue;
       env[name] = value.replace(
         /\$\((MATE_\w+)\)/g,
