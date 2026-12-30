@@ -1,0 +1,77 @@
+{{- if .Values.assistant.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "crew.fullname" . }}
+  namespace: {{ include "crew.namespace" . }}
+  {{- with .Values.assistant.reloadSecrets }}
+  annotations:
+    secret.reloader.stakater.com/reload: {{ . }}
+  {{- end }}
+  labels:
+    {{- include "crew.assistantLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.assistant.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "crew.fullname" . }}
+  template:
+    metadata:
+      labels:
+        {{- include "crew.assistantLabels" . | nindent 8 }}
+      {{- with .Values.assistant.podReloadSecrets }}
+      annotations:
+        secret.reloader.stakater.com/reload: {{ . }}
+      {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.assistant.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ include "crew.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.assistant.automountServiceAccountToken }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ include "crew.fullname" . }}
+          image: {{ .Values.assistant.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: {{ .Values.assistant.ports.http }}
+              protocol: TCP
+            - name: web
+              containerPort: {{ .Values.assistant.ports.web }}
+              protocol: TCP
+          {{- with .Values.assistant.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.assistant.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.assistant.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.assistant.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.assistant.readinessProbe.periodSeconds }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.assistant.resources | nindent 12 }}
+      {{- with .Values.assistant.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

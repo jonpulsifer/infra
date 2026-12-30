@@ -1,0 +1,65 @@
+{{- if and .Values.assistant.enabled .Values.assistant.voice.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "crew.fullname" . }}-voice
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.voiceLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.assistant.voice.replicas }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "crew.fullname" . }}-voice
+  template:
+    metadata:
+      labels:
+        {{- include "crew.voiceLabels" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.assistant.voice.terminationGracePeriodSeconds }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ include "crew.fullname" . }}-voice
+          image: {{ .Values.assistant.voice.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: {{ .Values.assistant.voice.port }}
+              protocol: TCP
+          {{- with .Values.assistant.voice.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.assistant.voice.volumeMounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          readinessProbe:
+            httpGet:
+              path: {{ .Values.assistant.voice.readinessProbe.path }}
+              port: http
+            initialDelaySeconds: {{ .Values.assistant.voice.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.assistant.voice.readinessProbe.periodSeconds }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            {{- toYaml .Values.assistant.voice.resources | nindent 12 }}
+      {{- with .Values.assistant.voice.volumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

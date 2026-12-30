@@ -1,0 +1,93 @@
+{{- if and .Values.engine.enabled .Values.engine.database.enabled }}
+{{- with .Values.engine.backup.endpointURL }}
+{{- $db := include "crew.databaseName" $ }}
+{{- $namespace := (include "crew.namespace" $) }}
+{{- if $.Values.engine.backup.externalSecret }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: garage-cnpg
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "crew.engineLabels" $ | nindent 4 }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ $.Values.engine.backup.secretStore }}
+  target:
+    name: garage-cnpg
+    creationPolicy: Owner
+    template:
+      data:
+        ACCESS_KEY_ID: "{{ "{{ .accessKeyId }}" }}"
+        ACCESS_SECRET_KEY: "{{ "{{ .secretAccessKey }}" }}"
+        REGION: {{ $.Values.engine.backup.region | quote }}
+  data:
+    - secretKey: accessKeyId
+      remoteRef: {key: {{ required "engine.backup.item is required: it is the 1Password item holding the Garage keys" $.Values.engine.backup.item | quote }}, property: cnpg-access-key-id}
+    - secretKey: secretAccessKey
+      remoteRef: {key: {{ $.Values.engine.backup.item | quote }}, property: cnpg-secret-access-key}
+---
+{{- end }}
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "crew.engineLabels" $ | nindent 4 }}
+spec:
+  retentionPolicy: {{ $.Values.engine.backup.retention | quote }}
+  configuration:
+    destinationPath: {{ printf "s3://%s/%s/" $.Values.engine.backup.bucket $namespace | quote }}
+    endpointURL: {{ . | quote }}
+    s3Credentials:
+      accessKeyId: {name: garage-cnpg, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: garage-cnpg, key: ACCESS_SECRET_KEY}
+      region: {name: garage-cnpg, key: REGION}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+{{- if and $.Values.engine.backup.recoverFrom $.Values.engine.backup.recoverFromPath }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage-origin
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "crew.engineLabels" $ | nindent 4 }}
+spec:
+  configuration:
+    destinationPath: {{ $.Values.engine.backup.recoverFromPath | quote }}
+    endpointURL: {{ . | quote }}
+    s3Credentials:
+      accessKeyId: {name: garage-cnpg, key: ACCESS_KEY_ID}
+      secretAccessKey: {name: garage-cnpg, key: ACCESS_SECRET_KEY}
+      region: {name: garage-cnpg, key: REGION}
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+{{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $db }}
+  namespace: {{ $namespace }}
+  labels:
+    {{- include "crew.engineLabels" $ | nindent 4 }}
+spec:
+  schedule: {{ $.Values.engine.backup.schedule | quote }}
+  method: plugin
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: {{ $db }}
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+{{- end }}

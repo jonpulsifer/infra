@@ -1,0 +1,21 @@
+{{- if .Values.assistant.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ ternary (printf "%s-assistant" (include "crew.fullname" .)) (include "crew.fullname" .) .Values.engine.enabled }}
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.assistantLabels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ include "crew.fullname" . }}
+  ports:
+    - name: http
+      port: {{ .Values.assistant.ports.http }}
+      targetPort: http
+      protocol: TCP
+    - name: web
+      port: {{ .Values.assistant.ports.web }}
+      targetPort: web
+      protocol: TCP
+{{- end }}

@@ -1,0 +1,24 @@
+{{- if and .Values.engine.enabled .Values.engine.serviceAccount.token.gcpAudience }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "crew.fullname" . }}-federated-identity
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+data:
+  gcp-credentials.json: |-
+    {
+      "type": "external_account",
+      "audience": {{ .Values.engine.serviceAccount.token.gcpAudience | quote }},
+      "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+      "token_url": "https://sts.googleapis.com/v1/token",
+      {{- with .Values.engine.serviceAccount.token.gcpImpersonationUrl }}
+      "service_account_impersonation_url": {{ . | quote }},
+      {{- end }}
+      "credential_source": {
+        "file": {{ printf "%s/gcp-token" .Values.engine.serviceAccount.token.mountPath | quote }}
+      }
+    }
+{{- end }}

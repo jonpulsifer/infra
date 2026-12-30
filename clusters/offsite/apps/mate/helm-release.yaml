@@ -1,0 +1,594 @@
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: mate
+  namespace: mate
+spec:
+  interval: 5m
+  chart:
+    spec:
+      chart: packages/charts/crew
+      reconcileStrategy: Revision
+      sourceRef:
+        kind: GitRepository
+        name: infra
+        namespace: flux-system
+  values:
+    fullnameOverride: mate
+    partOfOverride: mate
+    assistant:
+      enabled: true
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:8189f2f8ae57812321bc4232b2311b6b33d43fb218ec88aa461a3b87b1f5958f
+      replicas: 1
+      terminationGracePeriodSeconds: 120
+      automountServiceAccountToken: true
+      reloadSecrets: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
+      podReloadSecrets: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
+      ports:
+        http: 8080
+        web: 8081
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:62561b565c75ffa304f9d5deba643b4c3a23ca93e91d3b1ca335530839809494
+      env:
+        - name: MATE_REX_HOST
+          value: ${REX_FQDN}
+        - name: MATE_REX_TALLBOY_HOST
+          value: tallboy-${REX_FQDN}
+        - name: MATE_REX_FLEET_HOSTS
+          value: spore,capsule,forge,homepi4,weatherpi4
+        - name: MATE_WORKER_DASHBOARD_URL
+          value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
+        - name: DISCORD_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: mate-discord
+              key: DISCORD_TOKEN
+        - name: MATE_GUILD_ID
+          value: "1509024936717455381"
+        - name: MATE_VOICE_GUILD_IDS
+          value: "359844006676660234"
+        - name: MATE_ALLOWED_USER_IDS
+          value: "308072071949320204"
+        - name: MATE_VOICE_MODEL
+          value: openai-codex/gpt-6-luna
+        - name: MATE_VOICE_REALTIME_MODEL
+          value: eleven_realtime_v1_max
+        - name: MATE_SPEECH_ENGINE_KEY_SHA256
+          valueFrom:
+            secretKeyRef:
+              name: mate-speech-engine
+              key: MATE_SPEECH_ENGINE_KEY_SHA256
+              optional: true
+        - name: MATE_ALLOWED_CHANNEL_IDS
+          value: "1509024937422356532,1509024937422356533"
+        - name: MATE_TURN_MINUTES
+          value: "45"
+        - name: MATE_QUIET_MINUTES
+          value: "15"
+        - name: MATE_CHECKOUT_MIRROR
+          value: http://mate-git-mirror.mate.svc.cluster.local:8080/infra.git
+        - name: MATE_SANDBOX_NPM_REGISTRY
+          value: http://mate-npm-cache.mate.svc.cluster.local:4873
+        - name: MATE_SANDBOX_TURBO_API
+          value: http://mate-turbo-cache.mate.svc.cluster.local:3000
+        - name: MATE_SANDBOX_TURBO_RO_API
+          value: http://mate-turbo-cache-ro.mate.svc.cluster.local:3001
+        - name: MATE_PORT
+          value: "8080"
+        - name: MATE_WEB_PORT
+          value: "8081"
+        - name: MATE_OWNER_LOGIN
+          value: ${KTHX_OWNER_LOGIN}
+        - name: MATE_PEOPLE_FILE
+          value: /var/run/mate/people/people.json
+        - name: MATE_PROXY_ISSUER
+          value: https://oidc.lolwtf.ca/offsite
+        - name: MATE_PROXY_JWKS_FILE
+          value: /var/run/mate/oidc-jwks/jwks.json
+        - name: MATE_PROXY_AUDIENCE
+          value: mate
+        - name: MATE_PROXY_SUBJECT
+          value: system:serviceaccount:kthx-engine:kthx-engine
+        - name: MATE_OTEL_ENDPOINT
+          value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
+        - name: MATE_SANDBOXES
+          value: substrate
+        - name: MATE_SUBSTRATE_API_URL
+          value: https://api.ate-system.svc:443
+        - name: MATE_SUBSTRATE_ROUTER_ADDR
+          value: atenet-router.ate-system.svc:8444
+        - name: MATE_SUBSTRATE_ATESPACE
+          value: crew
+        - name: MATE_SUBSTRATE_WORKER_POOL
+          value: crew
+        - name: MATE_SUBSTRATE_HEAVY_WORKER_POOL
+          value: crew-heavy
+        - name: MATE_SUBSTRATE_ADMIN_WORKER_POOL
+          value: crew-admin
+        - name: MATE_SUBSTRATE_POOL_SHAPES
+          value: '{"crew-heavy":{"cpuLimit":"2","memoryLimit":"4Gi","sandboxClass":"microvm"},"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi","sandboxClass":"gvisor"}}'
+        - name: MATE_MAX_SANDBOXES
+          value: "17"
+        - name: MATE_SUBSTRATE_CA_FILE
+          value: /var/run/mate/substrate-ca/trust-bundle.pem
+        - name: MATE_SUBSTRATE_TOKEN_FILE
+          value: /var/run/mate/substrate-token/token
+        - name: MATE_SUBSTRATE_CLIENT_BUNDLE_FILE
+          value: /var/run/mate/substrate-id/credential-bundle.pem
+        - name: MATE_CHAT_MODEL
+          value: openai-codex/gpt-6-luna
+        - name: MATE_THINKING
+          value: medium
+        - name: MATE_FALLBACK_MODEL
+          value: aperture/gpt-6-luna
+        - name: MATE_FALLBACK_THINKING
+          value: medium
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: mate-db-app
+              key: uri
+              optional: true
+        - name: MATE_DB_CA_FILE
+          value: /var/run/mate/db-ca/ca.crt
+        - name: MATE_SANDBOX_IMAGE_FILE
+          value: /var/run/mate/sandbox-image/image
+        - name: MATE_GITHUB_APP_ID
+          value: "5027196"
+        - name: MATE_GITHUB_APP_KEY_FILE
+          value: /var/run/mate/github-app/private-key
+        - name: MATE_GITHUB_OPERATOR_ACTIONS_WRITE
+          value: "true"
+        - name: MATE_CONNECT_SECRET
+          value: mate-onepassword
+        - name: MATE_SANDBOX_KUBE_SA
+          value: mate-sandbox-admin
+        - name: MATE_SANDBOX_KUBE_READER_SA
+          value: mate-sandbox-reader
+        - name: MATE_SANDBOX_KUBE_CONTEXT
+          value: offsite
+        - name: MATE_SANDBOX_KUBE_PEERS
+          value: folly
+        - name: MATE_SSH_KEY_FILE
+          value: /var/run/mate/ssh/private-key
+        - name: MATE_TALOSCONFIG_FILE
+          value: /var/run/mate/talos/config
+        - name: MATE_KTHX_ORIGIN
+          value: https://crew.kthx.dev
+        - name: MATE_KTHX_API_URL
+          value: https://crew.kthx.dev
+        - name: MATE_KTHX_GCP_AUDIENCE
+          value: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
+        - name: MATE_KTHX_GCP_SERVICE_ACCOUNT
+          value: mate-sandbox-kthx
+        - name: MATE_KTHX_GCP_CONFIGMAP
+          value: mate-kthx-gcp
+        - name: MATE_ELEVENLABS_MCP
+          value: "true"
+        - name: MATE_MCP_URL
+          value: http://agentgateway.agentgateway.svc.cluster.local:3000/mcp
+        - name: MATE_MCP_TOKEN_FILE
+          value: /var/run/mate/mcp-token/token
+        - name: MATE_KTHX_INTERNAL_URL
+          value: http://kthx.kthx.svc.cluster.local:8080
+        - name: MATE_KTHX_TOKEN_FILE
+          value: /var/run/mate/kthx-token/token
+        - name: MATE_KTHX_PUBLIC_ZONE
+          value: kthx.dev
+        - name: MATE_IDENTITY_DOMAIN
+          value: kthx.dev
+        - name: MATE_CREDENTIAL_TTL_SECONDS
+          value: "300"
+        - name: MATE_SWITCHBOARD_URL
+          value: http://switchboard.elevenlabs.svc.cluster.local:8080
+        - name: MATE_ELEVENLABS_KEY_FILE
+          value: /var/run/mate/elevenlabs/key
+        - name: MATE_RADIO_READER_SHA256_FILE
+          value: /var/run/mate/radio/sha256
+        - name: MATE_DEVICE_VOICE_TOKEN_FILE
+          value: /var/run/mate/device-voice/token
+        - name: MATE_WEB_VOICE_ID
+          value: WxSn1mAg3IRQM6KmJoAQ
+        - name: MATE_VOICES
+          value: pvc:PVC=WxSn1mAg3IRQM6KmJoAQ,spuds:Spuds Oxley=NOpBlnGInO9m6vDvFkFC,vector:Vector=NoiYxL9g25M4orC8Q0ls
+        - name: MATE_LEETIFY_KEY_FILE
+          value: /var/run/mate/leetify/key
+        - name: TMPDIR
+          value: /tmp
+        - name: HOME
+          value: /tmp
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: github-app
+          mountPath: /var/run/mate/github-app
+          readOnly: true
+        - name: sandbox-ssh
+          mountPath: /var/run/mate/ssh
+          readOnly: true
+        - name: sandbox-talos
+          mountPath: /var/run/mate/talos
+          readOnly: true
+        - name: db-ca
+          mountPath: /var/run/mate/db-ca
+          readOnly: true
+        - name: sandbox-image
+          mountPath: /var/run/mate/sandbox-image
+          readOnly: true
+        - name: elevenlabs
+          mountPath: /var/run/mate/elevenlabs
+          readOnly: true
+        - name: radio-reader
+          mountPath: /var/run/mate/radio
+          readOnly: true
+        - name: device-voice
+          mountPath: /var/run/mate/device-voice
+          readOnly: true
+        - name: leetify
+          mountPath: /var/run/mate/leetify
+          readOnly: true
+        - name: people
+          mountPath: /var/run/mate/people
+          readOnly: true
+        - name: oidc-jwks
+          mountPath: /var/run/mate/oidc-jwks
+          readOnly: true
+        - name: kthx-token
+          mountPath: /var/run/mate/kthx-token
+          readOnly: true
+        - name: mcp-token
+          mountPath: /var/run/mate/mcp-token
+          readOnly: true
+        - name: substrate-ca
+          mountPath: /var/run/mate/substrate-ca
+          readOnly: true
+        - name: substrate-id
+          mountPath: /var/run/mate/substrate-id
+          readOnly: true
+        - name: substrate-token
+          mountPath: /var/run/mate/substrate-token
+          readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: github-app
+          secret:
+            secretName: mate-github-app
+            optional: true
+        - name: sandbox-ssh
+          secret:
+            secretName: mate-sandbox-ssh-rsa
+            optional: true
+        - name: sandbox-talos
+          secret:
+            secretName: mate-sandbox-talos
+            items:
+              - key: talosconfig
+                path: config
+            optional: true
+        - name: db-ca
+          secret:
+            secretName: mate-db-ca
+            items:
+              - key: ca.crt
+                path: ca.crt
+            optional: true
+        - name: sandbox-image
+          configMap:
+            name: mate-sandbox-image
+        - name: elevenlabs
+          secret:
+            secretName: mate-voice-elevenlabs
+            optional: true
+        - name: radio-reader
+          secret:
+            secretName: mate-radio-reader
+            optional: true
+            items:
+              - key: sha256
+                path: sha256
+        - name: device-voice
+          secret:
+            secretName: mate-device-voice
+            optional: true
+        - name: leetify
+          secret:
+            secretName: mate-leetify
+            optional: true
+        - name: people
+          secret:
+            secretName: mate-people
+            items:
+              - key: people.json
+                path: people.json
+        - name: oidc-jwks
+          configMap:
+            name: oidc-jwks
+            items:
+              - key: jwks.json
+                path: jwks.json
+        - name: kthx-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: kthx
+                  expirationSeconds: 3600
+                  path: token
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: agentgateway
+                  expirationSeconds: 3600
+                  path: token
+        - name: substrate-ca
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  labelSelector:
+                    matchLabels:
+                      podcert.ate.dev/canarying: live
+                  path: trust-bundle.pem
+                  signerName: servicedns.podcert.ate.dev/identity
+        - name: substrate-id
+          projected:
+            sources:
+              - podCertificate:
+                  credentialBundlePath: credential-bundle.pem
+                  keyType: ECDSAP256
+                  signerName: podidentity.podcert.ate.dev/identity
+        - name: substrate-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: api.ate-system.svc
+                  expirationSeconds: 3600
+                  path: token
+      networkPolicy:
+        enabled: true
+        ingress:
+          - fromEntities:
+              - host
+            toPorts:
+              - ports:
+                  - port: "8080"
+                    protocol: TCP
+          - fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: cloudflare
+                  app.kubernetes.io/name: cloudflared
+            toPorts:
+              - ports:
+                  - port: "8080"
+                    protocol: TCP
+          - fromEndpoints:
+              - matchLabels:
+                  app.kubernetes.io/name: mate-voice
+            toPorts:
+              - ports:
+                  - port: "8080"
+                    protocol: TCP
+          - fromEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: kthx-engine
+                  app.kubernetes.io/name: kthx-engine
+                  app.kubernetes.io/component: web
+            toPorts:
+              - ports:
+                  - port: "8081"
+                    protocol: TCP
+        egress:
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: agentgateway
+                  app.kubernetes.io/name: agentgateway
+            toPorts:
+              - ports:
+                  - port: "3000"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: ate-system
+                  app: ate-api-server
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: ate-system
+                  app: atenet-router
+            toPorts:
+              - ports:
+                  - port: "8444"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: tailscale
+                  tailscale.com/managed: "true"
+                  tailscale.com/parent-resource-type: svc
+                  tailscale.com/parent-resource-ns: tailscale
+                matchExpressions:
+                  - key: tailscale.com/parent-resource
+                    operator: In
+                    values: [rex, tallboy-rex]
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: tailscale
+                  tailscale.com/managed: "true"
+                  tailscale.com/parent-resource-type: proxygroup
+                matchExpressions:
+                  - key: tailscale.com/parent-resource
+                    operator: In
+                    values: [rex-fleet, crew-aperture]
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: kube-system
+                  k8s-app: kube-dns
+            toPorts:
+              - ports:
+                  - port: "53"
+                    protocol: UDP
+                  - port: "53"
+                    protocol: TCP
+                rules:
+                  dns:
+                    - matchPattern: "*"
+          - toFQDNs:
+              - matchName: discord.com
+              - matchName: gateway.discord.gg
+              - matchPattern: "*.discord.gg"
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toFQDNs:
+              - matchName: api.github.com
+              - matchName: oidc.lolwtf.ca
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toFQDNs:
+              - matchName: auth.openai.com
+              - matchName: chatgpt.com
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toFQDNs:
+              - matchName: api.elevenlabs.io
+              - matchName: api.us.elevenlabs.io
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toFQDNs:
+              - matchName: api-public.cs-prod.leetify.com
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toFQDNs:
+              - matchName: steamcommunity.com
+            toPorts:
+              - ports:
+                  - port: "443"
+                    protocol: TCP
+          - toEntities:
+              - kube-apiserver
+          - toEndpoints:
+              - matchLabels:
+                  cnpg.io/cluster: mate-db
+            toPorts:
+              - ports:
+                  - port: "5432"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: monitoring
+                  app.kubernetes.io/name: opentelemetry-collector
+                  app.kubernetes.io/instance: opentelemetry-collector
+            toPorts:
+              - ports:
+                  - port: "4318"
+                    protocol: TCP
+          - toEndpoints:
+              - matchLabels:
+                  io.kubernetes.pod.namespace: kthx
+                  app.kubernetes.io/name: kthx
+            toPorts:
+              - ports:
+                  - port: "8080"
+                    protocol: TCP
+      voice:
+        enabled: true
+        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:49d83d643b3190218415befff89473e54193f25c8a606fac666a9e3efda0ae3d
+        replicas: 1
+        terminationGracePeriodSeconds: 10
+        port: 8080
+        env:
+          - name: MATE_VOICE_MATE_URL
+            value: ws://mate.mate.svc.cluster.local:8080/voice
+          - name: MATE_VOICE_PORT
+            value: "8080"
+          - name: MATE_VOICE_ORPHAN_MS
+            value: "30000"
+          - name: MATE_VOICE_ELEVENLABS_VOICE_ID
+            value: WxSn1mAg3IRQM6KmJoAQ
+          - name: MATE_VOICE_ELEVENLABS_KEY_FILE
+            value: /var/run/mate-voice/elevenlabs/key
+          - name: TMPDIR
+            value: /tmp
+          - name: HOME
+            value: /tmp
+        volumeMounts:
+          - name: tmp
+            mountPath: /tmp
+          - name: elevenlabs
+            mountPath: /var/run/mate-voice/elevenlabs
+            readOnly: true
+        volumes:
+          - name: tmp
+            emptyDir: {}
+          - name: elevenlabs
+            secret:
+              secretName: mate-voice-elevenlabs
+              optional: true
+        networkPolicy:
+          enabled: true
+          ingress:
+            - fromEntities:
+                - host
+              toPorts:
+                - ports:
+                    - port: "8080"
+                      protocol: TCP
+          egress:
+            - toEndpoints:
+                - matchLabels:
+                    io.kubernetes.pod.namespace: kube-system
+                    k8s-app: kube-dns
+              toPorts:
+                - ports:
+                    - port: "53"
+                      protocol: UDP
+                    - port: "53"
+                      protocol: TCP
+                  rules:
+                    dns:
+                      - matchPattern: "*"
+            - toEndpoints:
+                - matchLabels:
+                    app.kubernetes.io/name: mate
+              toPorts:
+                - ports:
+                    - port: "8080"
+                      protocol: TCP
+            - toFQDNs:
+                - matchPattern: "*.discord.media"
+            - toFQDNs:
+                - matchName: api.elevenlabs.io
+              toPorts:
+                - ports:
+                    - port: "443"
+                      protocol: TCP
+            - toCIDRSet:
+                - cidr: 0.0.0.0/0
+                  except:
+                    - 10.0.0.0/8
+                    - 172.16.0.0/12
+                    - 192.168.0.0/16
+                    - 100.64.0.0/10
+              toPorts:
+                - ports:
+                    - port: "19294"
+                      endPort: 19344
+                      protocol: UDP
+                    - port: "50000"
+                      endPort: 65535
+                      protocol: UDP

@@ -30,6 +30,35 @@ async function policies(): Promise<{ file: string; policy: Json }[]> {
   for (const file of files) {
     for (const doc of await documents(`${MATE_DIR}${file}`)) {
       if (doc.kind === 'CiliumNetworkPolicy') found.push({ file, policy: doc });
+      if (doc.kind === 'HelmRelease' && doc.metadata?.name === 'mate') {
+        const assistant = doc.spec?.values?.assistant;
+        if (assistant?.networkPolicy?.enabled) {
+          found.push({
+            file,
+            policy: {
+              kind: 'CiliumNetworkPolicy',
+              metadata: { name: 'mate' },
+              spec: {
+                ingress: assistant.networkPolicy.ingress,
+                egress: assistant.networkPolicy.egress,
+              },
+            },
+          });
+        }
+        if (assistant?.voice?.networkPolicy?.enabled) {
+          found.push({
+            file,
+            policy: {
+              kind: 'CiliumNetworkPolicy',
+              metadata: { name: 'mate-voice' },
+              spec: {
+                ingress: assistant.voice.networkPolicy.ingress,
+                egress: assistant.voice.networkPolicy.egress,
+              },
+            },
+          });
+        }
+      }
     }
   }
   return found;
@@ -195,14 +224,15 @@ describe('the read-only sandbox account', () => {
   });
 
   test('mate may mint a token for the account its Deployment names', async () => {
-    const deployment = await one(
-      `${MATE_DIR}deployment.yaml`,
-      'Deployment',
+    const release = await one(
+      `${MATE_DIR}helm-release.yaml`,
+      'HelmRelease',
       'mate',
     );
-    const env = deployment.spec.template.spec.containers.find(
-      (container: Json) => container.name === 'mate',
-    ).env as { name: string; value?: string }[];
+    const env = release.spec.values.assistant.env as {
+      name: string;
+      value?: string;
+    }[];
     const reader = env.find(
       (entry) => entry.name === 'MATE_SANDBOX_KUBE_READER_SA',
     )?.value;

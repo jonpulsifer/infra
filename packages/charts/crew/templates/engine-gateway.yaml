@@ -1,0 +1,29 @@
+{{- if and .Values.engine.enabled .Values.engine.ingress.enabled .Values.engine.hostname (not .Values.engine.ingress.gatewayRef.name) }}
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: {{ include "crew.fullname" . }}-gateway
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ .Values.engine.ingress.clusterIssuer }}
+    cert-manager.io/private-key-algorithm: ECDSA
+    cert-manager.io/private-key-size: "384"
+    cert-manager.io/private-key-rotation-policy: Always
+spec:
+  gatewayClassName: {{ .Values.engine.ingress.gatewayClassName }}
+  listeners:
+    - name: http-gateway
+      protocol: HTTP
+      port: 80
+      hostname: {{ .Values.engine.hostname }}
+    - name: tls-gateway
+      protocol: HTTPS
+      port: 443
+      hostname: {{ .Values.engine.hostname }}
+      tls:
+        certificateRefs:
+          - kind: Secret
+            name: {{ .Values.engine.hostname }}
+{{- end }}
