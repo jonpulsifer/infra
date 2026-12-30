@@ -1042,7 +1042,12 @@ test('only editors can import audio; a large household file is served intact', a
   preview.headers.set('x-kthx-private-preview', 'source');
   expect((await fetch(preview)).status).toBe(403);
 
-  const res = await fetch(audioRequest(name, path, bytes, BOB));
+  const stale = audioRequest(name, path, bytes, BOB);
+  stale.headers.set('if-match', '"stale"');
+  expect((await fetch(stale)).status).toBe(412);
+  const upload = audioRequest(name, path, bytes, BOB);
+  upload.headers.set('if-match', `"${before.generation}"`);
+  const res = await fetch(upload);
   expect(res.status).toBe(201);
   const marker = await sites.marker(name);
   expect(marker?.generation).not.toBe(before.generation);
@@ -1058,6 +1063,17 @@ test('only editors can import audio; a large household file is served intact', a
   expect(await sites.marker(name)).toEqual(marker);
   const read = (file: string) =>
     fetch(internalAsk(`/_internal/private-site/${name}/${file}`, ALICE));
+  for (const query of ['', '?textOnly=1']) {
+    const listing = await fetch(
+      internalAsk(`/api/internal/sites/${name}/files${query}`, BOB),
+    );
+    expect(await listing.json()).toMatchObject({
+      files: [
+        { path: 'index.html', content: 'keep' },
+        { path, size: bytes.length, omitted: true },
+      ],
+    });
+  }
   const served = await read(path);
   expect(served.headers.get('content-type')).toBe('audio/mpeg');
   expect(Buffer.from(await served.arrayBuffer()).equals(bytes)).toBe(true);

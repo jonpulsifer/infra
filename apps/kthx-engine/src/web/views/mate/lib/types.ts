@@ -142,6 +142,7 @@ export type ArtifactEvent = {
 };
 
 export type SiteFileItem = {
+  omitted?: boolean;
   path: string;
   content: string;
   encoding: 'utf8' | 'base64';

@@ -463,6 +463,7 @@ spec:
           - toFQDNs:
               - matchName: api.elevenlabs.io
               - matchName: api.us.elevenlabs.io
+              - matchName: elevenlabsusercontent.com
             toPorts:
               - ports:
                   - port: "443"

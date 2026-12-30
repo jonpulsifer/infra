@@ -220,15 +220,17 @@ async function listActiveFiles(
   ctx: Ctx,
   marker: Marker,
   selection?: { paths: Set<string> | null; requireAll?: boolean },
+  omit?: (path: string, size: number) => boolean,
 ): Promise<Map<string, Uint8Array>> {
   let remaining = MAX_DEPLOY_BYTES;
   const files = new Map<string, Uint8Array>();
   if (isPrivateStorage(marker.visibility)) {
     const prefix = `${PRIVATE_PREFIX}/${marker.name}/`;
     const names = (await ctx.depot.list?.(prefix)) ?? [];
-    for (const objectName of names) {
+    for (const { name: objectName, size } of names) {
       const path = objectName.slice(prefix.length);
       if (selection?.paths && !selection.paths.has(path)) continue;
+      if (omit?.(path, size)) continue;
       const stream = await ctx.depot.open(
         objectName,
         selection ? remaining : MAX_READ_BYTES,
@@ -251,6 +253,7 @@ async function listActiveFiles(
     const path = object.name.slice(prefix.length);
     if (path === MARKER || (selection?.paths && !selection.paths.has(path)))
       continue;
+    if (omit?.(path, object.size)) continue;
     const bytes = await readSiteObject(
       ctx.sites.bucket,
       marker.name,
@@ -295,7 +298,7 @@ async function writePrivateFiles(
   const prefix = `${PRIVATE_PREFIX}/${name}/`;
   const existing = new Set(
     ((await ctx.depot.list?.(prefix)) ?? []).map((one) =>
-      one.slice(prefix.length),
+      one.name.slice(prefix.length),
     ),
   );
   const uploaded: string[] = [];
@@ -848,11 +851,6 @@ async function readFiles(
       )
     : null;
 
-  const all = await listActiveFiles(
-    ctx,
-    marker,
-    textOnly ? { paths: wanted } : undefined,
-  );
   let textBudget = 64 * 1024;
   const items: Array<{
     path: string;
@@ -862,10 +860,28 @@ async function readFiles(
     size: number;
     contentType: string;
   }> = [];
+  const all = await listActiveFiles(
+    ctx,
+    marker,
+    textOnly ? { paths: wanted } : undefined,
+    (path, size) => {
+      if (wanted && !wanted.has(path)) return true;
+      const type = contentType(path);
+      if ((!textOnly && size <= MAX_READ_BYTES) || !type.startsWith('audio/'))
+        return false;
+      items.push({
+        path,
+        size,
+        contentType: type,
+        omitted: true,
+        encoding: 'base64',
+      });
+      return true;
+    },
+  );
   for (const [path, bytes] of [...all.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
-    if (wanted !== null && !wanted.has(path)) continue;
     const type = contentType(path);
     const isText =
       type.startsWith('text/') ||
@@ -905,7 +921,7 @@ async function readFiles(
       visibility: marker.visibility,
       generation: marker.generation,
       canWrite: roleSatisfies(role, 'editor'),
-      files: items,
+      files: items.sort((a, b) => a.path.localeCompare(b.path)),
     },
     ctx.id,
   );
@@ -922,6 +938,9 @@ async function importAudio(
   const role = await internalSiteRole(request, ctx, marker, login);
   if (!roleSatisfies(role, 'editor')) return refuse('FORBIDDEN', ctx.id);
 
+  const expected = request.headers.get('if-match');
+  if (expected !== null && expected !== `"${marker.generation}"`)
+    return refuse('PRECONDITION_FAILED', ctx.id);
   const paths = new URL(request.url).searchParams.getAll('path');
   const path = paths[0];
   if (
@@ -948,8 +967,17 @@ async function importAudio(
   }
   if (!bytes) return refuse('TOO_LARGE', ctx.id);
   if (!bytes.length) return refuse('MALFORMED_REQUEST', ctx.id);
-  if ((await ctx.sites.marker(name))?.generation !== marker.generation)
+  if (
+    (await readMarker(ctx.sites.bucket, name))?.generation !== marker.generation
+  )
     return refuse('PRECONDITION_FAILED', ctx.id);
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'editor',
+    )
+  )
+    return refuse('FORBIDDEN', ctx.id);
 
   const { visibility } = marker;
   const restricted = isPrivateStorage(visibility);

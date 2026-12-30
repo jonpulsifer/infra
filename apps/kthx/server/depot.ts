@@ -45,7 +45,7 @@ export interface Depot {
     maxBytes: number,
   ): Promise<ReadableStream<Uint8Array> | null>;
   delete(objectName: string): Promise<void>;
-  list?(prefix: string): Promise<string[]>;
+  list?(prefix: string): Promise<{ name: string; size: number }[]>;
   removePrefix?(prefix: string): Promise<void>;
 }
 
@@ -102,7 +102,7 @@ export function bucketDepot(
         auth: federatedAuth(federation),
         prefix,
       });
-      return objects.map((object) => object.name);
+      return objects.map(({ name, size }) => ({ name, size }));
     },
     async removePrefix(prefix) {
       const federation = await federationOf();
@@ -155,13 +155,16 @@ export function diskDepot(root: string): Depot {
         recursive: true,
       }).catch(() => null);
       if (entries === null) return [];
-      const found: string[] = [];
+      const found: { name: string; size: number }[] = [];
       for (const entry of entries) {
         if (!entry.isFile()) continue;
         const full = join(entry.parentPath, entry.name);
-        found.push(full.slice(join(root, '/').length));
+        found.push({
+          name: full.slice(join(root, '/').length),
+          size: Bun.file(full).size,
+        });
       }
-      return found.sort();
+      return found;
     },
     removePrefix: (prefix) =>
       rm(join(root, prefix), { recursive: true, force: true }).catch(() => {}),

@@ -111,6 +111,7 @@ export function checkMp3(data: Buffer, maxSeconds: number) {
     seconds += samples / hz;
   }
   check(offset === data.length && seconds >= 0.1 && seconds <= maxSeconds);
+  return seconds;
 }
 
 export class Radio {

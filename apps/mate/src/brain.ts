@@ -39,6 +39,7 @@ import {
 import { deleteStorage, openStorage } from '@repo/pi-store-postgres';
 import type { SQL } from 'bun';
 import type { CrewAnalytics } from './analytics.ts';
+import { FLOW_STATUS, siteImportAudio } from './audio-import.ts';
 import type {
   BrainProfile,
   BridgedTool,
@@ -2673,42 +2674,49 @@ Continue only the interrupted request from the saved conversation. Check the act
           profile.privateMcp?.includes(tool.name),
       ),
     ];
-    return tools
-      .filter((tool) => allowed(row, profile, tool) && scopeAllows(tool.name))
-      .map((tool) => ({
-        ...tool,
-        execute: async (params, api, context) => {
-          const turn = this.threads.get(row.key)?.turn;
-          const current = await this.deps.store.get(row.key);
-          const members = await this.deps.members?.listForThread(row.key);
+    const selected = tools.filter(
+      (tool) => allowed(row, profile, tool) && scopeAllows(tool.name),
+    );
+    const write = siteTools.find(
+      (t) => t.name === 'site_write_files' && selected.includes(t),
+    );
+    const status = selected.find((t) => t.name === FLOW_STATUS);
+    const sites = this.deps.kthxSites;
+    const guard = (
+      required: BridgedTool[],
+      conversationId: typeof ROOT_CONVERSATION_ID,
+      context: Context,
+    ) => {
+      const turn = this.threads.get(row.key)?.turn;
+      return async () => {
+        const current = await this.deps.store.get(row.key);
+        const members = await this.deps.members?.listForThread(row.key);
+        for (const tool of required) {
           const elevenLabs = tool.name.startsWith('elevenlabs_');
-          const ownerGranted = (live: ThreadRow | undefined) => {
-            if (
-              !turn?.crewOwner ||
+          if (
+            (scoped || elevenLabs) &&
+            (!turn?.crewOwner ||
               this.threads.get(row.key)?.turn !== turn ||
-              live?.sessionId !== row.sessionId ||
-              live.automationOrigin ||
-              live.archived ||
-              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool))
-            )
-              return false;
-            return scopeAllows(tool.name);
-          };
-          if ((scoped || elevenLabs) && !ownerGranted(current))
+              current?.sessionId !== row.sessionId ||
+              current.automationOrigin ||
+              current.archived ||
+              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool)) ||
+              !scopeAllows(tool.name))
+          )
             throw Error('Private owner grant required');
           if (
-            api.conversationId !== ROOT_CONVERSATION_ID ||
+            conversationId !== ROOT_CONVERSATION_ID ||
             !allowed(current, this.declaredProfile(row)?.profile, tool) ||
             this.asker(row.key) !== row.person ||
             !members ||
             members.some((m) => m.personId !== row.person)
           )
             throw Error('An authorized private thread is required');
-          const audio = this.deps.audio;
           if (siteTools.includes(tool)) {
             const identity = turn?.turnContext?.identity;
             if (
               turn?.abandoned ||
+              turn?.stopped ||
               context.abortSignal?.aborted ||
               (identity &&
                 (identity.kind !== 'agent' ||
@@ -2718,40 +2726,61 @@ Continue only the interrupted request from the saved conversation. Check the act
             )
               throw Error('Direct agent identity required');
           }
-          if (audio && turn && current?.person && elevenLabs) {
-            const owner = current.person;
-            const batch = crypto.randomUUID().slice(0, 8);
-            return mcpAudio.run(
-              async (data, index) => {
-                const latest = await this.deps.store.get(row.key);
-                if (
-                  turn.stopped ||
-                  turn.abandoned ||
-                  context.abortSignal?.aborted ||
-                  !ownerGranted(latest) ||
-                  !allowed(latest, this.declaredProfile(row)?.profile, tool)
-                )
-                  return false;
-                return (
-                  (await audio.add(
-                    { thread: row.key, owner },
-                    `Take ${index} - ${batch}.mp3`,
-                    data,
-                    'agent',
-                  )) === 'ok'
-                );
-              },
-              () => tool.execute(params, api, context),
-            );
-          }
-          if (tool.name.startsWith(KTHX_TOOL_PREFIX)) {
-            return withMcpHeaders(engineHeaders(), () =>
-              tool.execute(params, api, context),
-            );
-          }
-          return tool.execute(params, api, context);
-        },
-      }));
+        }
+        return current;
+      };
+    };
+    const registrations = selected.map<BridgedTool>((tool) => ({
+      ...tool,
+      execute: async (params, api, context) => {
+        const turn = this.threads.get(row.key)?.turn;
+        const elevenLabs = tool.name.startsWith('elevenlabs_');
+        const authorize = guard([tool], api.conversationId, context);
+        const current = await authorize();
+        const audio = this.deps.audio;
+        if (audio && turn && current?.person && elevenLabs) {
+          const owner = current.person;
+          const batch = crypto.randomUUID().slice(0, 8);
+          return mcpAudio.run(
+            async (data, index) => {
+              if (!(await authorize().catch(() => false))) return false;
+              if (
+                turn.stopped ||
+                turn.abandoned ||
+                context.abortSignal?.aborted
+              )
+                return false;
+              return (
+                (await audio.add(
+                  { thread: row.key, owner },
+                  `Take ${index} - ${batch}.mp3`,
+                  data,
+                  'agent',
+                )) === 'ok'
+              );
+            },
+            () => tool.execute(params, api, context),
+          );
+        }
+        if (tool.name.startsWith(KTHX_TOOL_PREFIX)) {
+          return withMcpHeaders(engineHeaders(), () =>
+            tool.execute(params, api, context),
+          );
+        }
+        return tool.execute(params, api, context);
+      },
+    }));
+    if (write && status && sites?.importAudio) {
+      registrations.push(
+        siteImportAudio(
+          sites,
+          this.identityEmailForRow(profile, row),
+          status,
+          (api, context) => guard([write, status], api.conversationId, context),
+        ),
+      );
+    }
+    return registrations;
   }
 
   private asker(key: string): string | null {
