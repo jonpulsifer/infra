@@ -10,7 +10,7 @@ This runbook connects [Crew](../apps/mate.md) to the owner's ChatGPT subscriptio
 
 ## Before you start
 
-- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
+- Have admin access in `clusters/offsite/apps/crew/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
 - Sign in to your own ChatGPT account in a browser.
 - For the log check, get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 
@@ -71,7 +71,7 @@ As a fallback when the web app is unreachable, mentioning Crew with `chatgpt log
 | `The sign-in code expired unused.` | Nobody entered the code in 15 minutes. | Click **Connect Codex** again. |
 | `mate restarted before the sign-in finished.` | Crew stopped while it waited for the code. | Click **Connect Codex** again. |
 | `mate can't reach its memory right now` | mate-db is down. | Do [Operate Postgres](operate-postgres.md). |
-| `auth.openai.com could not be reached` or `chatgpt.com could not be reached` | Crew's egress policy or DNS blocks the host. | Make sure that both hosts are in `assistant.networkPolicy.egress` in `clusters/offsite/apps/mate/helm-release.yaml` on port 443. |
+| `auth.openai.com could not be reached` or `chatgpt.com could not be reached` | Crew's egress policy or DNS blocks the host. | Make sure that both hosts are in `assistant.networkPolicy.egress` in `clusters/offsite/apps/crew/helm-release.yaml` on port 443. |
 | The test request fails with `HTTP 401` or `HTTP 403`. | The plan does not include Codex, or OpenAI refuses the client. | Check the plan in ChatGPT's settings. |
 | `MateChatGPTSignedOut` fires, or Connections shows `Refused (refresh)`. | The refresh token is revoked or spent. | Do [Sign in](#sign-in). |
 | Connections shows `Refused (chatgpt)`. | chatgpt.com refuses the account or Crew's client, not only the token. | Do [Sign in](#sign-in). If its test request fails with `HTTP 401` or `HTTP 403`, check the plan. |

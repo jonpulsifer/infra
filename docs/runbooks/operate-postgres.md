@@ -19,7 +19,7 @@ Use this runbook to find, connect to, inspect or restart a Postgres database, an
 | Declared in | Change it through |
 | --- | --- |
 | `clusters/folly/apps/tronbyt/04-database.yaml` | Git |
-| `clusters/offsite/apps/mate/database.yaml` | Git |
+| `clusters/offsite/apps/crew/database.yaml` | Git |
 | `packages/charts/*/templates/database.yaml`, in each chart that has one | Git, in the chart values of the HelmRelease |
 | The `kthx-datastores` namespace | kthx. Each is the database that kthx makes for a [built app](../apps/kthx/built-apps.md). |
 

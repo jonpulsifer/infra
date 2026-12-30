@@ -266,17 +266,14 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
   test('Installer chart distribution is an independently pinned, extractable OCI artifact', async () => {
     const helmRelease = Bun.YAML.parse(
       await Bun.file(
-        join(REPO_ROOT, 'clusters/offsite/apps/kthx-engine/helm-release.yaml'),
+        join(REPO_ROOT, 'clusters/offsite/apps/crew/helm-release.yaml'),
       ).text(),
     ) as Parameters<typeof isExtractableChartSource>[0];
     expect(isExtractableChartSource(helmRelease)).toBe(true);
 
     const ociRepository = Bun.YAML.parse(
       await Bun.file(
-        join(
-          REPO_ROOT,
-          'clusters/offsite/apps/kthx-engine/oci-repository.yaml',
-        ),
+        join(REPO_ROOT, 'clusters/offsite/apps/crew/oci-repository.yaml'),
       ).text(),
     ) as { spec?: { url?: string; ref?: { tag?: string; digest?: string } } };
     expect(ociRepository.spec?.url).toMatch(/^oci:\/\//);
@@ -335,7 +332,7 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
 
   test('each chart consumer pins the version its Chart.yaml carries', async () => {
     const consumers: [string, string][] = [
-      ['crew', 'clusters/offsite/apps/kthx-engine/oci-repository.yaml'],
+      ['crew', 'clusters/offsite/apps/crew/oci-repository.yaml'],
       [
         'kthx-app',
         'clusters/base/platform/kthx-engine-target/oci-repository.yaml',

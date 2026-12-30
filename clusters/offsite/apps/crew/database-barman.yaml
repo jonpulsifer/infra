@@ -2,13 +2,12 @@
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore
 metadata:
-  name: garage
-  namespace: mate
+  name: garage-mate-origin
+  namespace: crew
   labels:
-    app.kubernetes.io/name: mate-db
-    app.kubernetes.io/part-of: mate
+    app.kubernetes.io/name: crew-assistant-db
+    app.kubernetes.io/part-of: crew
 spec:
-  retentionPolicy: 30d
   configuration:
     destinationPath: s3://cnpg/mate/
     endpointURL: ${GARAGE_S3_ENDPOINT}
@@ -30,17 +29,17 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:
-  name: mate-db
-  namespace: mate
+  name: crew-assistant-db
+  namespace: crew
   labels:
-    app.kubernetes.io/name: mate-db
-    app.kubernetes.io/part-of: mate
+    app.kubernetes.io/name: crew-assistant-db
+    app.kubernetes.io/part-of: crew
 spec:
   schedule: "0 25 5 * * *"
   method: plugin
   immediate: true
   backupOwnerReference: self
   cluster:
-    name: mate-db
+    name: crew-assistant-db
   pluginConfiguration:
     name: barman-cloud.cloudnative-pg.io

@@ -14,6 +14,6 @@ spec:
     - "*.${KTHX_ENGINE_DOMAIN}"
   rules:
     - backendRefs:
-        - name: kthx-engine
-          namespace: kthx-engine
+        - name: crew
+          namespace: crew
           port: 3000

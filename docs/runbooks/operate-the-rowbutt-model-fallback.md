@@ -7,7 +7,7 @@ description: Check which model answers Crew, pause ChatGPT from the web app or s
 
 ## Before you start
 
-- Have admin access in `clusters/offsite/apps/mate/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
+- Have admin access in `clusters/offsite/apps/crew/people.sops.yaml` ([Add a person to Crew](add-a-person-to-mate.md)) and reach `https://kthx.<tailnet>.ts.net/mate` on the tailnet.
 - For the log check, get `kubectl` access to Old School ([Get cluster admin access](get-cluster-admin-access.md)).
 
 ## Check the route
@@ -37,7 +37,7 @@ On Discord, `chatgpt pause [minutes]` and `chatgpt resume` adjust the same persi
 
 To turn off ChatGPT sign-in management completely until reverted:
 
-1. In `clusters/offsite/apps/mate/helm-release.yaml`, set `MATE_MODEL` to the value of `MATE_FALLBACK_MODEL`.
+1. In `clusters/offsite/apps/crew/helm-release.yaml`, set `MATE_MODEL` to the value of `MATE_FALLBACK_MODEL`.
 2. Set `MATE_FALLBACK_MODEL` to `none`.
 3. Merge the change in a pull request.
 
@@ -62,7 +62,7 @@ A drill shows that the fallback model can continue a thread that ChatGPT started
 
 | Symptom | Cause | Action |
 | --- | --- | --- |
-| `MateModelPrimaryFailing` fires. | `chatgpt.com` is out of reach or fails, or refuses the request, such as for a model the plan lacks. | Do [Check the route](#check-the-route). Make sure that `chatgpt.com` is in `assistant.networkPolicy.egress` in `clusters/offsite/apps/mate/helm-release.yaml` on port 443. Check the plan. |
+| `MateModelPrimaryFailing` fires. | `chatgpt.com` is out of reach or fails, or refuses the request, such as for a model the plan lacks. | Do [Check the route](#check-the-route). Make sure that `chatgpt.com` is in `assistant.networkPolicy.egress` in `clusters/offsite/apps/crew/helm-release.yaml` on port 443. Check the plan. |
 | A turn ends with `↪️ ChatGPT's usage limit is reached`. | The plan's usage limit is spent. | Wait for the reset, or pause ChatGPT in **Settings → Models & routing**. |
 | A turn ends with `🔑`. | Crew holds no working ChatGPT sign-in. | Do [Sign Crew in to ChatGPT](sign-rowbutt-in-to-chatgpt.md). |
 

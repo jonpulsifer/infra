@@ -49,20 +49,20 @@
       "clusters/offsite/apps/kthx/helm-release.yaml"
     ],
     "kthx-engine": [
-      "clusters/offsite/apps/kthx-engine/helm-release.yaml"
+      "clusters/offsite/apps/crew/helm-release.yaml"
     ],
     "kthx-proxy": [
       "clusters/offsite/apps/kthx-sites/deployment.yaml"
     ],
     "mate": [
-      "clusters/offsite/apps/mate/helm-release.yaml"
+      "clusters/offsite/apps/crew/helm-release.yaml"
     ],
     "mate-sandbox": [
-      "clusters/offsite/apps/mate/helm-release.yaml",
-      "clusters/offsite/apps/mate/git-mirror.yaml"
+      "clusters/offsite/apps/crew/helm-release.yaml",
+      "clusters/offsite/apps/crew/git-mirror.yaml"
     ],
     "mate-voice": [
-      "clusters/offsite/apps/mate/helm-release.yaml"
+      "clusters/offsite/apps/crew/helm-release.yaml"
     ],
     "netbench": [
       "clusters/base/apps/iperf3/iperf3-daemonset.yaml",

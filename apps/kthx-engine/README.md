@@ -72,7 +72,7 @@ The tests enforce these rules:
 `.github/workflows/containers.yml` publishes `ghcr.io/jonpulsifer/kthx-engine`.
 `.github/workflows/spindrift-charts.yml` publishes the unified chart in
 `packages/charts/crew/` to an OCI registry. Flux applies
-`clusters/offsite/apps/kthx-engine/`, whose HelmRelease installs that chart
+`clusters/offsite/apps/crew/`, whose HelmRelease installs that chart
 with `engine.enabled: true`. The chart runs the migrations as a Job and mounts
 `engine.installation` as a read-only ConfigMap. The engine deploys each app on
 a Kubernetes Target with the chart in `packages/charts/kthx-app/`. See

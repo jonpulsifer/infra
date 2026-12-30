@@ -8,7 +8,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 ## Before you start
 
 - Get Atlantis access ([Apply an OpenTofu change](apply-an-opentofu-change.md)), the operator age key ([Manage SOPS secrets](manage-sops-secrets.md)), and Old School access ([Get cluster admin access](get-cluster-admin-access.md)).
-- Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`. Passkeys are scoped to `hostname` (`crew.kthx.dev`).
+- Use the household admin login named by `KTHX_ENGINE_OWNER_LOGIN` in `clusters/offsite/apps/crew/helm-release.yaml`. Passkeys are scoped to `hostname` (`crew.kthx.dev`).
 - `<public-hostname>` is the `KTHX_ENGINE_PUBLIC_HOSTNAME` value in `helm-release.yaml`. The Cloudflare tunnel forwards the GitHub webhook and `/mcp` to it.
 - For another namespace, change `spindrift` in `namespace.yaml` and on each line that this command prints:
 
@@ -20,7 +20,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 ## Declare the installation
 
-`clusters/offsite/apps/kthx-engine/` is the installation, and `packages/charts/crew/values.yaml` describes its `engine` values. A Target is where kthx deploys built apps.
+`clusters/offsite/apps/crew/` is the installation, and `packages/charts/crew/values.yaml` describes its `engine` values. A Target is where kthx deploys built apps.
 
 1. In `helm-release.yaml`, set `hostname` to `crew.kthx.dev`, `ingress.enabled` to `true`, and declare the concise `installation` block (clusters, GCP region/artifacts project, Cloudflare/Vercel connectors, DNS zone reach policy, build routes, and target order).
 
@@ -69,7 +69,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 3. Open the Secret in your editor.
 
    ```bash
-   SOPS_AGE_KEY_FILE=~/.config/age/keys.txt sops clusters/offsite/apps/kthx-engine/secret.sops.yaml
+   SOPS_AGE_KEY_FILE=~/.config/age/keys.txt sops clusters/offsite/apps/crew/secret.sops.yaml
    ```
 
 4. Set each key under `stringData`. Save the file and close the editor.

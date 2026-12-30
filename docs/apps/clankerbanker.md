@@ -47,4 +47,4 @@ Auto-deploy is off. Start a Build in kthx after merge. No alerts watch clankerba
 - Source: `apps/clankerbanker/`
 - Zone: `terraform/network/cloudflare/clankerbanker.ca.tf`
 - Tunnel rules: `terraform/network/cloudflare/kthx-engine.tf`
-- Gateway listener: `clusters/offsite/apps/kthx-engine/gateway.yaml`
+- Gateway listener: `clusters/offsite/apps/crew/gateway.yaml`

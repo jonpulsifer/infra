@@ -6,7 +6,7 @@ import { INVESTIGATOR, OPERATOR, SANDBOX_CONFIG } from './executor-support.ts';
 type Json = Record<string, any>;
 
 const ROOT = new URL('../../../', import.meta.url);
-const MATE_DIR = 'clusters/offsite/apps/mate/';
+const MATE_DIR = 'clusters/offsite/apps/crew/';
 const READ_VERBS = ['get', 'list', 'watch'];
 
 async function documents(path: string): Promise<Json[]> {
@@ -30,14 +30,14 @@ async function policies(): Promise<{ file: string; policy: Json }[]> {
   for (const file of files) {
     for (const doc of await documents(`${MATE_DIR}${file}`)) {
       if (doc.kind === 'CiliumNetworkPolicy') found.push({ file, policy: doc });
-      if (doc.kind === 'HelmRelease' && doc.metadata?.name === 'mate') {
+      if (doc.kind === 'HelmRelease' && doc.metadata?.name === 'crew') {
         const assistant = doc.spec?.values?.assistant;
         if (assistant?.networkPolicy?.enabled) {
           found.push({
             file,
             policy: {
               kind: 'CiliumNetworkPolicy',
-              metadata: { name: 'mate' },
+              metadata: { name: 'crew' },
               spec: {
                 ingress: assistant.networkPolicy.ingress,
                 egress: assistant.networkPolicy.egress,
@@ -50,7 +50,7 @@ async function policies(): Promise<{ file: string; policy: Json }[]> {
             file,
             policy: {
               kind: 'CiliumNetworkPolicy',
-              metadata: { name: 'mate-voice' },
+              metadata: { name: 'crew-voice' },
               spec: {
                 ingress: assistant.voice.networkPolicy.ingress,
                 egress: assistant.voice.networkPolicy.egress,
@@ -80,7 +80,7 @@ describe('substrate egress and network policies', () => {
 
   test('the mate pod reaches ate-api-server and atenet-router, and no mate policy reaches Garage S3', async () => {
     const all = await policies();
-    const matePolicy = policyNamed(all, 'mate');
+    const matePolicy = policyNamed(all, 'crew');
     const mateRules = matePolicy.spec.egress as Json[];
     expect(mateRules).toContainEqual({
       toEndpoints: [
@@ -227,7 +227,7 @@ describe('the read-only sandbox account', () => {
     const release = await one(
       `${MATE_DIR}helm-release.yaml`,
       'HelmRelease',
-      'mate',
+      'crew',
     );
     const env = release.spec.values.assistant.env as {
       name: string;
@@ -241,7 +241,7 @@ describe('the read-only sandbox account', () => {
     )?.value;
     expect(reader).toBeDefined();
     expect(reader).not.toBe(admin);
-    const role = await one(`${MATE_DIR}rbac.yaml`, 'Role', 'mate');
+    const role = await one(`${MATE_DIR}rbac.yaml`, 'Role', 'crew');
     const minting = (role.rules as Json[]).find((rule) =>
       rule.resources.includes('serviceaccounts/token'),
     );
@@ -275,9 +275,9 @@ describe("the operator's overrides", () => {
 describe('sandbox cache and mirror ingress isolation', () => {
   test('git mirror, npm cache, and turbo cache admit atenet-egress and preserve egress boundaries', async () => {
     const all = await policies();
-    const gitMirror = policyNamed(all, 'mate-git-mirror');
-    const npmCache = policyNamed(all, 'mate-npm-cache');
-    const turboCache = policyNamed(all, 'mate-turbo-cache');
+    const gitMirror = policyNamed(all, 'crew-git-mirror');
+    const npmCache = policyNamed(all, 'crew-npm-cache');
+    const turboCache = policyNamed(all, 'crew-turbo-cache');
     const egress = {
       matchLabels: {
         'io.kubernetes.pod.namespace': 'ate-system',

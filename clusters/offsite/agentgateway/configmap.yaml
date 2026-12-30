@@ -51,7 +51,7 @@ data:
                                 - authorization
                         - name: kthx
                           mcp:
-                            host: http://kthx-engine.kthx-engine.svc.cluster.local:3000/mcp
+                            host: http://crew.crew.svc.cluster.local:3000/mcp
                           policies:
                             requestHeaderModifier:
                               remove:

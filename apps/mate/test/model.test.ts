@@ -223,7 +223,7 @@ describe('createModelSetup', () => {
     const release = Bun.YAML.parse(
       await Bun.file(
         new URL(
-          '../../../clusters/offsite/apps/mate/helm-release.yaml',
+          '../../../clusters/offsite/apps/crew/helm-release.yaml',
           import.meta.url,
         ),
       ).text(),

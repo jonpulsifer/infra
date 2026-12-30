@@ -131,110 +131,107 @@ describe('crew chart modes', () => {
     });
   });
 
-  test('renders live offsite mate HelmRelease values with immutable selectors and policies', async () => {
+  test('renders live unified offsite crew HelmRelease values with isolated selectors and policies', async () => {
     const releaseFile = join(
       REPO_ROOT,
-      'clusters/offsite/apps/mate/helm-release.yaml',
+      'clusters/offsite/apps/crew/helm-release.yaml',
     );
     const release = Bun.YAML.parse(await Bun.file(releaseFile).text()) as {
       spec: { values: Record<string, unknown> };
     };
-    const objects = await render(release.spec.values, 'mate', 'mate');
+    const objects = await render(release.spec.values, 'crew', 'crew');
 
-    expect(objects.map((o) => `${o.kind}/${o.metadata.name}`).sort()).toEqual([
-      'CiliumNetworkPolicy/mate',
-      'CiliumNetworkPolicy/mate-voice',
-      'ConfigMap/mate-sandbox-image',
-      'Deployment/mate',
-      'Deployment/mate-voice',
-      'Service/mate',
-    ]);
+    expect(
+      objects.some(
+        (o) => o.kind === 'ExternalSecret' && o.metadata.name === 'garage-cnpg',
+      ),
+    ).toBe(false);
 
-    const mate = one(objects, 'Deployment', 'mate');
-    expect(mate.spec.strategy.type).toBe('Recreate');
-    expect(mate.spec.selector.matchLabels).toEqual({
-      'app.kubernetes.io/name': 'mate',
+    one(objects, 'ServiceAccount', 'crew');
+    one(objects, 'Service', 'crew');
+    one(objects, 'Service', 'crew-assistant');
+    one(objects, 'Cluster', 'crew-db');
+    one(objects, 'ObjectStore', 'garage');
+    one(objects, 'ObjectStore', 'garage-origin');
+    one(objects, 'ScheduledBackup', 'crew-db');
+    one(objects, 'ConfigMap', 'crew-installation');
+    one(objects, 'ConfigMap', 'crew-federated-identity');
+    one(objects, 'ConfigMap', 'crew-sandbox-image');
+    one(objects, 'HTTPRoute', 'crew-http-route');
+    const migration = one(objects, 'Job');
+    expect(migration.metadata.name).toMatch(/^crew-migrate-[a-f0-9]{20}$/);
+
+    const web = one(objects, 'Deployment', 'crew-web');
+    expect(web.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'web',
     });
-    expect(mate.spec.template.spec.securityContext).toEqual({
+    const reconciler = one(objects, 'Deployment', 'crew-reconciler');
+    expect(reconciler.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'reconciler',
+    });
+    const assistant = one(objects, 'Deployment', 'crew');
+    expect(assistant.spec.strategy.type).toBe('Recreate');
+    expect(assistant.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
+    expect(assistant.spec.template.spec.securityContext).toEqual({
       runAsNonRoot: true,
       runAsUser: 65532,
       runAsGroup: 65532,
       seccompProfile: { type: 'RuntimeDefault' },
     });
     expect(
-      mate.spec.template.spec.containers[0].readinessProbe.httpGet.path,
+      assistant.spec.template.spec.containers[0].readinessProbe.httpGet.path,
     ).toBe('/healthz');
     expect(
-      mate.spec.template.spec.containers[0].securityContext
+      assistant.spec.template.spec.containers[0].securityContext
         .readOnlyRootFilesystem,
     ).toBe(true);
     expect(
-      mate.spec.template.spec.containers[0].securityContext
+      assistant.spec.template.spec.containers[0].securityContext
         .allowPrivilegeEscalation,
     ).toBe(false);
 
-    const voice = one(objects, 'Deployment', 'mate-voice');
+    const voice = one(objects, 'Deployment', 'crew-voice');
     expect(voice.spec.strategy.type).toBe('Recreate');
     expect(voice.spec.selector.matchLabels).toEqual({
-      'app.kubernetes.io/name': 'mate-voice',
+      'app.kubernetes.io/name': 'crew-voice',
     });
     expect(voice.spec.template.spec.automountServiceAccountToken).toBe(false);
     expect(
       voice.spec.template.spec.containers[0].readinessProbe.httpGet.path,
     ).toBe('/healthz');
 
-    const service = one(objects, 'Service', 'mate');
-    expect(service.spec.selector).toEqual({ 'app.kubernetes.io/name': 'mate' });
-    expect(service.spec.ports).toHaveLength(2);
+    const engineService = one(objects, 'Service', 'crew');
+    expect(engineService.spec.selector).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'web',
+    });
+    const assistantService = one(objects, 'Service', 'crew-assistant');
+    expect(assistantService.spec.selector).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
+    expect(assistantService.spec.ports).toHaveLength(2);
 
-    const sandbox = one(objects, 'ConfigMap', 'mate-sandbox-image');
+    const sandbox = one(objects, 'ConfigMap', 'crew-sandbox-image');
     expect(sandbox.data?.image).toStartWith(
       'ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:',
     );
 
-    const netpol = one(objects, 'CiliumNetworkPolicy', 'mate');
+    const netpol = one(objects, 'CiliumNetworkPolicy', 'crew');
+    expect(netpol.spec.endpointSelector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
     expect(netpol.spec.ingress).toHaveLength(4);
     expect(netpol.spec.egress).toHaveLength(16);
 
-    const voiceNetpol = one(objects, 'CiliumNetworkPolicy', 'mate-voice');
+    const voiceNetpol = one(objects, 'CiliumNetworkPolicy', 'crew-voice');
     expect(voiceNetpol.spec.ingress).toHaveLength(1);
     expect(voiceNetpol.spec.egress).toHaveLength(5);
-  });
-
-  test('renders live offsite kthx-engine HelmRelease values with immutable selectors', async () => {
-    const releaseFile = join(
-      REPO_ROOT,
-      'clusters/offsite/apps/kthx-engine/helm-release.yaml',
-    );
-    const release = Bun.YAML.parse(await Bun.file(releaseFile).text()) as {
-      spec: { values: Record<string, unknown> };
-    };
-    const objects = await render(
-      release.spec.values,
-      'kthx-engine',
-      'kthx-engine',
-    );
-
-    one(objects, 'ServiceAccount', 'kthx-engine');
-    one(objects, 'Service', 'kthx-engine');
-    one(objects, 'Cluster', 'kthx-engine-db');
-    one(objects, 'ConfigMap', 'kthx-engine-installation');
-    one(objects, 'ConfigMap', 'kthx-engine-federated-identity');
-    one(objects, 'HTTPRoute', 'kthx-engine-http-route');
-    const migration = one(objects, 'Job');
-    expect(migration.metadata.name).toMatch(
-      /^kthx-engine-migrate-[a-f0-9]{20}$/,
-    );
-
-    const web = one(objects, 'Deployment', 'kthx-engine-web');
-    expect(web.spec.selector.matchLabels).toEqual({
-      'app.kubernetes.io/name': 'kthx-engine',
-      'app.kubernetes.io/component': 'web',
-    });
-    const reconciler = one(objects, 'Deployment', 'kthx-engine-reconciler');
-    expect(reconciler.spec.selector.matchLabels).toEqual({
-      'app.kubernetes.io/name': 'kthx-engine',
-      'app.kubernetes.io/component': 'reconciler',
-    });
   });
 });

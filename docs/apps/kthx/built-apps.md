@@ -33,7 +33,7 @@ The owner and agents use [kthx](../kthx.md) to deploy GitHub repositories or arc
 | `vercel` | Vercel team | Prebuilt deployment |
 | `cloudflare-pages` | Cloudflare account | Public Pages deployment |
 
-Connectors and target order are declared in the `installation` ConfigMap rendered from `clusters/offsite/apps/kthx-engine/helm-release.yaml`. The reconciler inspects live cluster, GCP, Cloudflare, and Vercel topology automatically.
+Connectors and target order are declared in the `installation` ConfigMap rendered from `clusters/offsite/apps/crew/helm-release.yaml`. The reconciler inspects live cluster, GCP, Cloudflare, and Vercel topology automatically.
 
 Datastores must share their App's Vessel and survive App deletion. Firebase reserves deleted site IDs permanently. Redeploy under a different App or Component name.
 
