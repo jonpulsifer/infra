@@ -4,28 +4,37 @@
 The household site plays in a browser instead. The two players are independent.
 The radio does not need a kthx session, an ElevenLabs key or a working `phatbeatd`.
 
-## Disco Studio in private Crew chat
+## Disco Studio controls
+
+In Crew, sign in as the installation owner and open Agents → Disco Studio →
+Access. Under Terminal access, select `homepi4` and publish the definition.
+The host must be enabled in Rex. Choose one of these permissions:
+
+- Refresh display only: `radio_reload_ui` checks that the studio page returns
+  HTTP 200 and the kiosk is running, then restarts `cage-tty1.service` on
+  homepi4. The display briefly blanks. Playback continues on radiopi0.
+- Playback + display: adds `radio_playback` for station, volume, voice and
+  transport controls. Ask for the physical player's state first. If a command
+  result is uncertain, check state before issuing another command.
+
+Anyone allowed to run Disco can request these actions in chat, including
+shared chats. Neither option requires shell access or a slash command.
+[Feed publishing](#one-time-owner-setup) is a separate permission.
+
+### Export a household instrumental
 
 Use the installation owner login in a private web chat with `disco-studio`.
-Both controls require the scoped site read and write tools and Editor access
-for `disco-studio-agent@kthx.dev` on the household `radio-folly` site.
-Linked logins, shared threads, delegated tasks and schedules cannot use them.
+Enable the scoped site read and write tools. Grant `disco-studio-agent@kthx.dev`
+Editor on the household `radio-folly` site and Viewer on the private source.
 
-- To export an instrumental, grant Disco Viewer access on its private source
-  site. Ask for one export at a time, for example: “Export `records.js` track
-  0 from `my-preview` to `vol2/new-cut.wav`.” `site_export_wav` runs the
-  existing self-contained worker in the sandbox. It must post
-  `{wav: ArrayBuffer}` within 90 seconds. Omit the track for a worker that
-  starts on its own. The limits are 64 KiB of source and 32 MiB of WAV audio.
-  Check the verified path, duration and SHA-256. A collision never replaces a
-  file. If verification fails, inspect the destination before retrying.
-  The export uses no ElevenLabs credits and does not edit playlists.
-- To refresh the physical display, send `/reload-radio` alone. With homepi4
-  enabled in Rex, `radio_reload_ui` can submit one fixed command. It checks
-  that the studio page returns HTTP 200 and the kiosk is running, then
-  restarts only `cage-tty1.service` on homepi4. The display briefly blanks.
-  Check Terminal for completion. This does not restart playback on radiopi0
-  or refresh the household browser.
+Ask for one export at a time, for example: “Export `records.js` track 0 from
+`my-preview` to `vol2/new-cut.wav`.” `site_export_wav` runs the existing
+self-contained worker in the sandbox. It must post `{wav: ArrayBuffer}`
+within 90 seconds. Omit the track for a worker that starts on its own.
+The limits are 64 KiB of source and 32 MiB of WAV audio. Check the verified
+path, duration and SHA-256. A collision never replaces a file. If verification
+fails, inspect the destination before retrying. The export uses no ElevenLabs
+credits and does not edit playlists or publish to the rack speaker.
 
 ## Updating the household browser
 
@@ -195,7 +204,7 @@ baseline; a failed read plays nothing and does not mean the cluster is clear.
 The radio stays silent when stopped or muted. `/state` exposes the alert level
 and currently playing file stem; no webhook listener or token is needed.
 
-## Optional studio feed for Jonathan
+## Optional studio feed for the rack speaker
 
 The rack speaker works without the feed. The household site, kiosk page,
 numbered tracks, local rotation and Pip recordings remain independent. The
@@ -212,19 +221,21 @@ speaker, run a command or replace anything in `air/`.
    resolve and validate that host's TLS certificate. Never disable verification.
 2. Jonathan bootstraps the reader and enables the verifier as below.
    No agent needs vault access or an SSH key for this.
-3. Create a **private**, owner-controlled site `radio-folly-inbox` for
-   approved MP3s only. Grant `disco-studio-agent@kthx.dev` **viewer** on that
-   site only. Keep all files at most 2 MiB each, including files outside the
-   rotation: the site reader loads the whole site. Use lowercase root-level
-   names like `harbour.mp3`. At 64 kb/s mono, a four-minute song fits.
-   The studio cannot upload or edit the inbox; the owner stages the audio.
-4. Inspect the scoped Crew registry and confirm the intended identity before
-   creating or changing anything. Only the owner can opt the scoped profile
-   `disco-studio` into the exact `radio_folly` tool. Set `tools` to
-   `["radio_folly"]`, `readonlySubagents` to `false`, and no source site,
-   teammates, repositories, setup or other grants. Use a private web thread
-   under the direct owner login. Aliases, shared threads, schedules and
-   subagents cannot publish. Do not grant a shell, site tools or credentials.
+3. Use a private, owner-controlled `radio-folly-inbox` site for approved
+   MP3s. Grant `disco-studio-agent@kthx.dev` Viewer, not Editor, on that site.
+   Stage the MP3s at the site root with lowercase names like `harbour.mp3`.
+   Keep each file within 2 MiB. At 64 kb/s mono, a four-minute song fits.
+   Household WAV exports do not enter this inbox automatically.
+4. With the installation owner login, open Agents → Disco Studio → Access.
+   Check who can run `disco-studio` before enabling Radio Folly publishing.
+   Publish the definition. Anyone who can run Disco in chat can request feed
+   changes, including in shared chats, without further approval. Delegated
+   tasks and schedules cannot publish. The permission grants no shell,
+   playback control or private listening. The separate private approval
+   tool and direct publishing cannot be enabled together. To require review
+   instead, leave publishing off and select `radio_folly` as the sole tool
+   on `disco-studio` without other grants. Review each proposal in the
+   private owner chat’s audio panel within 30 minutes.
 5. Install the player code with the normal preview and approved release above.
    Install `radio-content.service` and
    `radio-content.timer` from this directory as root-owned 0644 files under
@@ -252,18 +263,18 @@ with the same ownership. No service starts. Retry the same command after a
 transport failure; after an uncertain create confirm vault sync first. It reuses
 only a uniquely named, marked item and never replaces a file or edits an item.
 Stop on duplicates, mismatches or unexpected permissions; investigate ownership
-and reconcile privately rather than deleting either copy. This is not rotation.
+and reconcile privately. Preserve both copies.
 Offline tests: `python3 -B scripts/test_radio_reader.py`.
 
 After success, confirm the item is available to Connect. In a separate PR
 add `- radio-reader.yaml` under `resources:` in `clusters/offsite/apps/crew/kustomization.yaml`.
 Until then Flux requests nothing. ESO writes only the SHA-256 hex digest of the
-ASCII token without a newline to `mate-radio-reader` key `sha256`. After Flux
-syncs, run `kubectl --context offsite -n mate wait --for=condition=Ready externalsecret/mate-radio-reader --timeout=2m`.
+ASCII token without a newline to `crew-radio-reader` key `sha256`. After Flux
+syncs, run `kubectl --context offsite -n crew wait --for=condition=Ready externalsecret/crew-radio-reader --timeout=2m`.
 Crew reads the optional mount at startup. Reloader watches updates; don't assume
 it restarts on first creation. If no new pod starts after Ready, change a pod
-template annotation on `mate` via a follow-up Git PR. Check
-`kubectl --context offsite -n mate rollout status deployment/mate` and verify
+template annotation on `crew` via a follow-up Git PR. Check
+`kubectl --context offsite -n crew rollout status deployment/crew` and verify
 with the first pull below. To revoke, remove the resource entry through Git,
 confirm the Secret disappears and roll Crew again through Git.
 
@@ -314,4 +325,4 @@ stop the timer and service and, in `/opt/radio-folly`, run
 last two local states, including the stock rotation on first install. Keep
 the timer off until the feed is safe. To remove the overlay entirely, disable
 the timer, stop the sync service and move `state.json` aside. Revoke the
-scoped tool, viewer grant and reader verifier if retiring the integration.
+publishing permission, Viewer grant and reader verifier if retiring the integration.

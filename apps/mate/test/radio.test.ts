@@ -221,6 +221,30 @@ test('direct programming requires a live reader and pinned preview, never stages
   expect(await radio.pending(studio)).toBeNull();
   expect((await run({ action: 'status' })).program).toEqual(preview.program);
   expect(await invoke(publish)).toMatchObject({ isError: true });
+
+  const program = { ...plan, songsPerBreak: 5 };
+  const next = await run({ action: 'preview', program });
+  expect(
+    (
+      await invoke({
+        ...publish,
+        program,
+        expected: next.revision,
+        preview: next.preview,
+      })
+    ).isError,
+  ).not.toBe(true);
+  const live = await run({ action: 'status' });
+  expect(live.program).toEqual(next.program);
+  const rollback = { action: 'rollback', expected: live.revision };
+  verified = false;
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
+  expect((await run({ action: 'status' })).revision).toBe(live.revision);
+  verified = true;
+  expect((await invoke(rollback)).isError).not.toBe(true);
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+  expect(await radio.pending(studio)).toBeNull();
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
 });
 
 test('radio staging preserves link order for the preview hash and binds one approval to the same owner and session', async () => {
