@@ -8,8 +8,5 @@ monitoring/storage-tempo-0	trace history; rebuilds from new traces
 crew/crew-git-mirror	mirror of the public infra repo on GitHub; rebuilds from origin on restart
 crew/crew-npm-cache	pull-through cache of public npm packages; rebuilds from registry.npmjs.org
 crew/crew-turbo-cache	ephemeral Turborepo build cache; 14-day TTL and rebuilds from source
-mate/mate-git-mirror	mirror of the public infra repo on GitHub; rebuilds from origin on restart
-mate/mate-npm-cache	pull-through cache of public npm packages; rebuilds from registry.npmjs.org
-mate/mate-turbo-cache	ephemeral Turborepo build cache; 14-day TTL and rebuilds from source
 nfs-provisioner/pvc-nfs-provisioner-nfs-subdir-external-provisioner	mount handle for the NFS export; the data lives on spore
 spire-server/spire-data	Old School disposable pilot CA and SQLite; keep private keys out of backups and bootstrap a new trust root on loss

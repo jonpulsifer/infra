@@ -2,29 +2,238 @@
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: mate
-  namespace: mate
+  name: crew
+  namespace: crew
+  labels:
+    source.toolkit.fluxcd.io/kind: OCIRepository
 spec:
   interval: 5m
-  chart:
-    spec:
-      chart: packages/charts/crew
-      reconcileStrategy: Revision
-      sourceRef:
-        kind: GitRepository
-        name: infra
-        namespace: flux-system
+  chartRef:
+    kind: OCIRepository
+    name: crew
+  postRenderers:
+    - kustomize:
+        patches:
+          - patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: crew-web
+                namespace: crew
+              spec:
+                strategy:
+                  rollingUpdate:
+                    maxSurge: 1
+                    maxUnavailable: 0
+                template:
+                  spec:
+                    topologySpreadConstraints:
+                      - maxSkew: 1
+                        topologyKey: kubernetes.io/hostname
+                        whenUnsatisfiable: ScheduleAnyway
+                        labelSelector:
+                          matchLabels:
+                            app.kubernetes.io/name: crew
+                            app.kubernetes.io/component: web
   values:
-    fullnameOverride: mate
-    partOfOverride: mate
+    fullnameOverride: crew
+    partOfOverride: crew
+    engine:
+      enabled: true
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:18cbe374a6a34a4a3ac3fb5fdf3b5318130f50fe12d3f4386749ebf77aaa3949
+      hostname: crew.kthx.dev
+      env:
+        - name: KTHX_ENGINE_PUBLIC_HOSTNAME
+          value: mcp.kthx.dev
+        - name: KTHX_HOOKS_HOSTNAME
+          value: hooks.kthx.dev
+        - name: KTHX_BUILDS_HOSTNAME
+          value: builds.kthx.dev
+        - name: KTHX_ENGINE_RESERVED_HOSTNAMES
+          value: kthx.dev,www.kthx.dev,docs.kthx.dev,hooks.kthx.dev,builds.kthx.dev,mcp.kthx.dev,crew.kthx.dev,oauth2-offsite.kthx.dev,oauth2-folly.kthx.dev
+        - name: KTHX_ENGINE_KTHX_URL
+          value: https://crew.kthx.dev
+        - name: KTHX_ENGINE_KTHX_ZONE
+          value: kthx.dev
+        - name: KTHX_ENGINE_OWNER_LOGIN
+          value: ${KTHX_OWNER_LOGIN}
+        - name: KTHX_ENGINE_MATE_UPSTREAM
+          value: http://crew-assistant.crew.svc.cluster.local:8081
+        - name: KTHX_ENGINE_KTHX_UPSTREAM
+          value: http://kthx.kthx.svc.cluster.local:8080
+        - name: KTHX_ENGINE_RADIO_FEED_PATH
+          value: /api/mate/radio-folly/
+        - name: KTHX_ENGINE_PROXY_ISSUER
+          value: https://oidc.lolwtf.ca/offsite
+        - name: KTHX_ENGINE_PROXY_AUDIENCE
+          value: kthx-engine
+        - name: KTHX_ENGINE_AGENT_SUBJECTS
+          value: system:serviceaccount:agentgateway:agentgateway
+      envFromSecret: crew-env
+      serviceAccount:
+        token:
+          gcpAudience: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
+          gcpImpersonationUrl: https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/kthx-engine-controller@bluenose.iam.gserviceaccount.com:generateAccessToken
+          caConfigMap: crew-ca-bundle
+          kthxAudience: kthx
+          mateAudience: mate
+          jwksConfigMap: oidc-jwks
+      ingress:
+        enabled: true
+        gatewayRef:
+          name: kthx-apps
+          namespace: kthx-apps
+          sectionName: kthx-apps-tls-kthx-dev
+        dnsControllerHoldout: lolwtf.ca/kthx-dnsendpoint
+      database:
+        enabled: true
+        instances: 2
+        size: 2Gi
+        name: spindrift
+        migration:
+          enabled: true
+      backup:
+        endpointURL: ${GARAGE_S3_ENDPOINT}
+        externalSecret: false
+        item: garage-${CLUSTER_NAME}
+        serverName: crew-db
+        recoverFrom: kthx-engine-db
+        recoverFromPath: s3://cnpg/kthx-engine/
+      reconciler:
+        enabled: true
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 100m
+          limits:
+            memory: 2Gi
+            cpu: 1000m
+      web:
+        replicas: 2
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 768Mi
+            cpu: 1000m
+      installation:
+        name: offsite
+        clusters:
+          - name: offsite
+            controlPlane: true
+            tunnelHostname: 3f90ee1e-5250-410d-8488-4eae5bc6843d.cfargotunnel.com
+            reachableRegistries:
+              - ghcr.io
+            externalAuth:
+              name: oauth2-proxy-authz
+              namespace: oauth2-proxy
+              port: 4181
+          - name: folly
+            apiServer: https://folly.lolwtf.ca:6443
+            reachableRegistries:
+              - ghcr.io/jonpulsifer
+            externalAuth:
+              name: oauth2-proxy-authz
+              namespace: oauth2-proxy
+              port: 4181
+        gcp:
+          name: bluenose
+          region: northamerica-northeast1
+          artifactsProject: trusted-builds
+          sourceBucket: bluenose-kthx-engine-source
+          network: spindrift-vessel
+          serviceAccount: spindrift-runtime@bluenose.iam.gserviceaccount.com
+          reachableRegistries:
+            - northamerica-northeast1-docker.pkg.dev
+        vercel:
+          name: jonpulsifer
+          team: jonpulsifer
+        cloudflare:
+          name: fml
+          account: d7f641bb9f4b9de593f721ad06989dbe
+        dns:
+          zones:
+            - name: lolwtf.dev
+              reaches: [private, public]
+            - name: lolwtf.ca
+              reaches: [private, public]
+            - name: embarrassing.ca
+              reaches: [public]
+            - name: wishin.app
+              reaches: [public]
+            - name: clankerbanker.ca
+              reaches: [public]
+            - name: kthx.dev
+              reaches: [public]
+        charts:
+          app: oci://ghcr.io/jonpulsifer/charts/kthx-app
+        supplyChain:
+          registry:
+            - ghcr.io/jonpulsifer
+            - docker.io/jonpulsifer
+            - northamerica-northeast1-docker.pkg.dev/trusted-builds/i
+          verifier: ghcr.io/jonpulsifer/spindrift-verifier
+        github:
+          appSlug: kthx-bot
+          accounts:
+            - jonpulsifer
+            - homelab-ng
+          buildWorkflow: jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@main
+        build:
+          routes:
+            - name: hosted
+              adapter: github-actions
+              sealPublicKey: |-
+                -----BEGIN PUBLIC KEY-----
+                MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA12eIAj8sBPOEpx0AxnRs
+                sIqzP9Q4XrdDuWfw84/l0lfTbomnFxLGiD/0IG43unx0ENCkKt2gdX5BSU3bkv+0
+                wYCYX5VPpxE4CeB8DBm7WtFlcQBYDc63GE5ckSzuZnDvCh3yioid/6Sx3jZixntn
+                Ec/PxGnDxaWNucrBdE//Afd9PplpiD/xrE39sZFH2bd0QKM4N52xjdQb3vWf6BOZ
+                6J0Fk2YzvyZotPoFj9tatWZtKk/OkK7HPHWP0ywF7+RjIYacD6vA/rX1B6AESm4N
+                6bEkH2BBGlgodXUdLFgtw/kibZXvPTmQ6LaQOgcCkD8yZUZboXDLbexQtcrkzEk/
+                zAFV3k86mu4KQFHXf3R5RlH+oaQruodAtg85DK3hmo+xy+/kZahmQfsUk+G8hn3H
+                eM3QA+ePJf2Eol/NgH2JcvV/GkMCyplQB2d6qAG5ORX3b04sLb42477ZOUnsn0KS
+                ooZ+FT5a7s2R7XVPTB5xkADSCOjzngjmH2rIE4/Sx3gOA9JDEDbbqCbccK0j2x1X
+                JRG98fTJk71FnTOYVy5NJd0GistEFuORMAEOkXFsV6S33rG6HtY11llhH+t3zeym
+                DAhHb7z7lrtu51TCnyUqMG8bjlvfdxzcOc2cHDRi8Uv+NC8hWXPobM55vQ+Y6R7S
+                qJB6IkdoFagB7FL/93/MJm0CAwEAAQ==
+                -----END PUBLIC KEY-----
+            - name: managed
+              adapter: cloud-build
+              project: trusted-builds
+              region: northamerica-northeast1
+              image: moby/buildkit:v0.32.2@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+            - name: pool
+              adapter: bosun
+              class: skiff-build-xl
+              provenanceBuilderId: https://bosun.lolwtf.ca/skiff
+            - name: offsite
+              adapter: in-cluster
+              image: docker.io/moby/buildkit:v0.34.0-rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855
+              nodeSelector:
+                lolwtf.ca/sandbox: "true"
+              tolerations:
+                - key: lolwtf.ca/sandbox
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+        policy:
+          targetOrder:
+            - offsite/kubernetes
+            - folly/kubernetes
+            - bluenose/cloudrun
+            - bluenose/static
+            - jonpulsifer/vercel
+            - fml/cloudflare-pages
     assistant:
       enabled: true
       image: ghcr.io/jonpulsifer/mate:latest@sha256:ce0ddfaf4f756318b59fd743f329c58827bc1bd62ff6c65a32d02bd4246963dd
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
-      reloadSecrets: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people,mate-radio-reader
-      podReloadSecrets: mate-discord,mate-github-app,mate-sandbox-ssh-rsa,mate-sandbox-talos,mate-db-app,mate-db-ca,mate-people
+      reloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people,crew-radio-reader
+      podReloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people
       ports:
         http: 8080
         web: 8081
@@ -41,7 +250,7 @@ spec:
         - name: DISCORD_TOKEN
           valueFrom:
             secretKeyRef:
-              name: mate-discord
+              name: crew-discord
               key: DISCORD_TOKEN
         - name: MATE_GUILD_ID
           value: "1509024936717455381"
@@ -56,7 +265,7 @@ spec:
         - name: MATE_SPEECH_ENGINE_KEY_SHA256
           valueFrom:
             secretKeyRef:
-              name: mate-speech-engine
+              name: crew-speech-engine
               key: MATE_SPEECH_ENGINE_KEY_SHA256
               optional: true
         - name: MATE_ALLOWED_CHANNEL_IDS
@@ -66,13 +275,13 @@ spec:
         - name: MATE_QUIET_MINUTES
           value: "15"
         - name: MATE_CHECKOUT_MIRROR
-          value: http://mate-git-mirror.mate.svc.cluster.local:8080/infra.git
+          value: http://crew-git-mirror.crew.svc.cluster.local:8080/infra.git
         - name: MATE_SANDBOX_NPM_REGISTRY
-          value: http://mate-npm-cache.mate.svc.cluster.local:4873
+          value: http://crew-npm-cache.crew.svc.cluster.local:4873
         - name: MATE_SANDBOX_TURBO_API
-          value: http://mate-turbo-cache.mate.svc.cluster.local:3000
+          value: http://crew-turbo-cache.crew.svc.cluster.local:3000
         - name: MATE_SANDBOX_TURBO_RO_API
-          value: http://mate-turbo-cache-ro.mate.svc.cluster.local:3001
+          value: http://crew-turbo-cache-ro.crew.svc.cluster.local:3001
         - name: MATE_PORT
           value: "8080"
         - name: MATE_WEB_PORT
@@ -88,7 +297,7 @@ spec:
         - name: MATE_PROXY_AUDIENCE
           value: mate
         - name: MATE_PROXY_SUBJECT
-          value: system:serviceaccount:kthx-engine:kthx-engine
+          value: system:serviceaccount:crew:crew
         - name: MATE_OTEL_ENDPOINT
           value: http://opentelemetry-collector.monitoring.svc.cluster.local:4318
         - name: MATE_SANDBOXES
@@ -126,7 +335,7 @@ spec:
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: mate-db-app
+              name: crew-assistant-db-app
               key: uri
               optional: true
         - name: MATE_DB_CA_FILE
@@ -140,11 +349,11 @@ spec:
         - name: MATE_GITHUB_OPERATOR_ACTIONS_WRITE
           value: "true"
         - name: MATE_CONNECT_SECRET
-          value: mate-onepassword
+          value: crew-onepassword
         - name: MATE_SANDBOX_KUBE_SA
-          value: mate-sandbox-admin
+          value: crew-sandbox-admin
         - name: MATE_SANDBOX_KUBE_READER_SA
-          value: mate-sandbox-reader
+          value: crew-sandbox-reader
         - name: MATE_SANDBOX_KUBE_CONTEXT
           value: offsite
         - name: MATE_SANDBOX_KUBE_PEERS
@@ -160,9 +369,9 @@ spec:
         - name: MATE_KTHX_GCP_AUDIENCE
           value: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
         - name: MATE_KTHX_GCP_SERVICE_ACCOUNT
-          value: mate-sandbox-kthx
+          value: crew-sandbox-kthx
         - name: MATE_KTHX_GCP_CONFIGMAP
-          value: mate-kthx-gcp
+          value: crew-kthx-gcp
         - name: MATE_ELEVENLABS_MCP
           value: "true"
         - name: MATE_MCP_URL
@@ -253,51 +462,51 @@ spec:
           emptyDir: {}
         - name: github-app
           secret:
-            secretName: mate-github-app
+            secretName: crew-github-app
             optional: true
         - name: sandbox-ssh
           secret:
-            secretName: mate-sandbox-ssh-rsa
+            secretName: crew-sandbox-ssh-rsa
             optional: true
         - name: sandbox-talos
           secret:
-            secretName: mate-sandbox-talos
+            secretName: crew-sandbox-talos
             items:
               - key: talosconfig
                 path: config
             optional: true
         - name: db-ca
           secret:
-            secretName: mate-db-ca
+            secretName: crew-assistant-db-ca
             items:
               - key: ca.crt
                 path: ca.crt
             optional: true
         - name: sandbox-image
           configMap:
-            name: mate-sandbox-image
+            name: crew-sandbox-image
         - name: elevenlabs
           secret:
-            secretName: mate-voice-elevenlabs
+            secretName: crew-voice-elevenlabs
             optional: true
         - name: radio-reader
           secret:
-            secretName: mate-radio-reader
+            secretName: crew-radio-reader
             optional: true
             items:
               - key: sha256
                 path: sha256
         - name: device-voice
           secret:
-            secretName: mate-device-voice
+            secretName: crew-device-voice
             optional: true
         - name: leetify
           secret:
-            secretName: mate-leetify
+            secretName: crew-leetify
             optional: true
         - name: people
           secret:
-            secretName: mate-people
+            secretName: crew-people
             items:
               - key: people.json
                 path: people.json
@@ -363,15 +572,15 @@ spec:
                     protocol: TCP
           - fromEndpoints:
               - matchLabels:
-                  app.kubernetes.io/name: mate-voice
+                  app.kubernetes.io/name: crew-voice
             toPorts:
               - ports:
                   - port: "8080"
                     protocol: TCP
           - fromEndpoints:
               - matchLabels:
-                  io.kubernetes.pod.namespace: kthx-engine
-                  app.kubernetes.io/name: kthx-engine
+                  io.kubernetes.pod.namespace: crew
+                  app.kubernetes.io/name: crew
                   app.kubernetes.io/component: web
             toPorts:
               - ports:
@@ -484,7 +693,7 @@ spec:
               - kube-apiserver
           - toEndpoints:
               - matchLabels:
-                  cnpg.io/cluster: mate-db
+                  cnpg.io/cluster: crew-assistant-db
             toPorts:
               - ports:
                   - port: "5432"
@@ -514,7 +723,7 @@ spec:
         port: 8080
         env:
           - name: MATE_VOICE_MATE_URL
-            value: ws://mate.mate.svc.cluster.local:8080/voice
+            value: ws://crew-assistant.crew.svc.cluster.local:8080/voice
           - name: MATE_VOICE_PORT
             value: "8080"
           - name: MATE_VOICE_ORPHAN_MS
@@ -538,7 +747,7 @@ spec:
             emptyDir: {}
           - name: elevenlabs
             secret:
-              secretName: mate-voice-elevenlabs
+              secretName: crew-voice-elevenlabs
               optional: true
         networkPolicy:
           enabled: true
@@ -565,7 +774,8 @@ spec:
                       - matchPattern: "*"
             - toEndpoints:
                 - matchLabels:
-                    app.kubernetes.io/name: mate
+                    app.kubernetes.io/name: crew
+                    app.kubernetes.io/component: assistant
               toPorts:
                 - ports:
                     - port: "8080"

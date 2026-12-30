@@ -28,7 +28,7 @@ Agents cannot mint tokens, replace installation settings, connect Targets or pro
 
 ## Secrets
 
-[Install kthx](../../runbooks/install-kthx.md#write-the-installation-secret) lists the installation keys. Rotate the GitHub App key in `clusters/offsite/apps/kthx-engine/secret.sops.yaml`, 1Password and `nix/secrets/bosun.sops.yaml` before revocation.
+[Install kthx](../../runbooks/install-kthx.md#write-the-installation-secret) lists the installation keys. Rotate the GitHub App key in `clusters/offsite/apps/crew/secret.sops.yaml`, 1Password and `nix/secrets/bosun.sops.yaml` before revocation.
 
 Use `setBuildSecrets` for build credentials. Dispatch reads the values. Keep plaintext out of workflow inputs and build arguments: readers can see the inputs and artifacts can contain the arguments. BuildKit uses secret mounts. Rotation leaves runtime config unchanged and triggers no Deploy.
 
@@ -73,6 +73,6 @@ Kyverno needs registry access to verify signatures on pods labelled `kthx.dev/de
 
 ## Reference
 
-- Token audiences: `clusters/offsite/apps/kthx-engine/helm-release.yaml` and `clusters/offsite/apps/kthx/helm-release.yaml`
+- Token audiences: `clusters/offsite/apps/crew/helm-release.yaml` and `clusters/offsite/apps/kthx/helm-release.yaml`
 - Offline JWKS ConfigMaps: `clusters/offsite/apps/{kthx-engine,mate,kthx}/oidc-jwks.yaml`
 - Image admission: `clusters/base/platform/kthx-engine-policy/verify-images.yaml`

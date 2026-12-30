@@ -48,6 +48,6 @@ The two Old School CloudNativePG clusters, `kthx-db` and `spindrift`, have async
 ## Reference
 
 - Sites: `apps/kthx/`, `packages/kthx/`, `packages/charts/kthx/`, `clusters/offsite/apps/kthx/`. Image `ghcr.io/jonpulsifer/kthx`.
-- Built apps: `apps/kthx-engine/`, `packages/charts/crew/`, `packages/charts/kthx-app/`, `clusters/offsite/apps/kthx-engine/`, `clusters/base/platform/kthx-engine-target/`. Image `ghcr.io/jonpulsifer/kthx-engine`.
+- Built apps: `apps/kthx-engine/`, `packages/charts/crew/`, `packages/charts/kthx-app/`, `clusters/offsite/apps/crew/`, `clusters/base/platform/kthx-engine-target/`. Image `ghcr.io/jonpulsifer/kthx-engine`.
 - Proxy: `apps/kthx-proxy/` (GCS static-site edge for `kthx-sites`) and `apps/kthx-engine/src/web/console-proxy.ts` (in-process console routing)
 - Cloud: `terraform/network/cloudflare/kthx.dev.tf`, `terraform/network/cloudflare/kthx-engine.tf`, `terraform/gcp/projects/bluenose/`

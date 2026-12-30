@@ -57,7 +57,7 @@ Crew checks `mate_wakes` for a due [wake](../mate.md#wakes) each minute. A resta
 
 ## Household workspace
 
-`kthx-engine-web` authenticates the caller via WebAuthn passkey session cookie and forwards a projected ServiceAccount JWT (`audience: mate`) plus verified identity headers to `mate`. Keep registry profiles and linked platform IDs in `clusters/offsite/apps/mate/people.sops.yaml`. [Registry changes](../../runbooks/add-a-person-to-mate.md) take effect on restart. Retain the origin checks for writes and WebSocket upgrades because browsers send the session cookie automatically.
+`kthx-engine-web` authenticates the caller via WebAuthn passkey session cookie and forwards a projected ServiceAccount JWT (`audience: mate`) plus verified identity headers to `mate`. Keep registry profiles and linked platform IDs in `clusters/offsite/apps/crew/people.sops.yaml`. [Registry changes](../../runbooks/add-a-person-to-mate.md) take effect on restart. Retain the origin checks for writes and WebSocket upgrades because browsers send the session cookie automatically.
 
 ## Inbound messages
 
@@ -152,11 +152,11 @@ The model key, GitHub App key and database credentials stay in Crew's pod. The [
 | Talos | `/home/agent/.talos/config` must carry only `os:reader`. See [Issue a talosconfig](../../runbooks/issue-a-talosconfig.md). |
 | 1Password Connect | Restrict the token to Agent Sandbox. Commands can read anything the vault permits. |
 
-Limit `serviceaccounts/token` in `clusters/offsite/apps/mate/rbac.yaml` to the two sandbox accounts. Keep admin and reader accounts distinct. The reader receives no SSH, Talos, GitHub or vault credentials.
+Limit `serviceaccounts/token` in `clusters/offsite/apps/crew/rbac.yaml` to the two sandbox accounts. Keep admin and reader accounts distinct. The reader receives no SSH, Talos, GitHub or vault credentials.
 
 ## Network
 
-Each actor receives a per-actor `EgressPolicy` built by `buildEgressRules` in `apps/mate/src/substrate-sandboxes.ts` and enforced by `atenet-egress`. The policy permits the read-only HTTP smart-git mirror (`mate-git-mirror.mate.svc.cluster.local:8080`), the npm cache (`:4873`), and the Turborepo cache (`:3000` read-write for writer profiles, `:3001` read-only for reader profiles). `clusters/offsite/apps/mate/` network policies admit `ate-system/atenet-egress` to those services. The mirror polls every 30 seconds.
+Each actor receives a per-actor `EgressPolicy` built by `buildEgressRules` in `apps/mate/src/substrate-sandboxes.ts` and enforced by `atenet-egress`. The policy permits the read-only HTTP smart-git mirror (`mate-git-mirror.mate.svc.cluster.local:8080`), the npm cache (`:4873`), and the Turborepo cache (`:3000` read-write for writer profiles, `:3001` read-only for reader profiles). `clusters/offsite/apps/crew/` network policies admit `ate-system/atenet-egress` to those services. The mirror polls every 30 seconds.
 
 `atenet-egress` proxies HTTP, HTTPS, and TLS-SNI traffic only. Raw TCP protocols such as SSH, Talos API, and Postgres fall outside `atenet-egress`.
 
@@ -164,14 +164,14 @@ Use the [Grafana query proxy](../../runbooks/query-grafana-as-mate.md) for retai
 
 ## Session store
 
-`clusters/offsite/apps/mate/database.yaml` declares two Postgres instances. Keep Flux pruning off. Deleting the Cluster can delete the volumes. `mate_threads` links to the sessions in `pi_entries`. `mate_credentials` holds the ChatGPT sign-in.
+`clusters/offsite/apps/crew/database.yaml` declares two Postgres instances. Keep Flux pruning off. Deleting the Cluster can delete the volumes. `mate_threads` links to the sessions in `pi_entries`. `mate_credentials` holds the ChatGPT sign-in.
 
 - `database-barman.yaml` archives base backups and write-ahead logs to Garage. Treat these as credentials.
 - `database-backup.yaml` sends a nightly dump to Cloud Storage without `mate_credentials` data. After a dump restore, [sign in again](../../runbooks/sign-rowbutt-in-to-chatgpt.md).
 
 ## Fence
 
-`clusters/offsite/apps/mate/fence/` denies `mate-sandbox-admin` exec, attach and port forwarding into `mate`. This prevents accidents. A cluster administrator can still read Secrets or remove the policy. The reader lacks these operations everywhere.
+`clusters/offsite/apps/crew/fence/` denies `mate-sandbox-admin` exec, attach and port forwarding into `mate`. This prevents accidents. A cluster administrator can still read Secrets or remove the policy. The reader lacks these operations everywhere.
 
 ## Turn recovery
 
@@ -200,5 +200,5 @@ A background handoff updates the assignment without starting a Coordinator turn.
 ## Reference
 
 - [Crew operations](../mate.md#operate)
-- Deployment: `clusters/offsite/apps/mate/helm-release.yaml`
+- Deployment: `clusters/offsite/apps/crew/helm-release.yaml`
 - Alerts: `clusters/offsite/monitoring/mate-rules.yaml`

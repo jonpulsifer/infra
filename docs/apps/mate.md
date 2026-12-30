@@ -164,7 +164,7 @@ Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The 
 | `MateModelPrimaryFailing` | [Operate the fallback](../runbooks/operate-the-rowbutt-model-fallback.md) |
 | `MateStoreFailing`, `MateDatabaseDown`, `MateDatabaseVolumeFilling`, `MateDatabaseBackupFailing` | [Operate Postgres](../runbooks/operate-postgres.md) |
 
-Set `assistant.replicas` to `0` in `clusters/offsite/apps/mate/helm-release.yaml` to stop chat.
+Set `assistant.replicas` to `0` in `clusters/offsite/apps/crew/helm-release.yaml` to stop chat.
 
 > [!WARNING]
 > Do not roll back to an image that ignores stored agent IDs. It can run a restricted thread under the deployment identity.
@@ -172,5 +172,5 @@ Set `assistant.replicas` to `0` in `clusters/offsite/apps/mate/helm-release.yaml
 ## Reference
 
 - Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Manifests: `clusters/offsite/apps/mate/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
+- Manifests: `clusters/offsite/apps/crew/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
 - [Deckhand](../runbooks/connect-deckhand.md) and [kthx access](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token)

@@ -35,7 +35,7 @@ spec:
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
       audience: kthx
-      subject: system:serviceaccount:kthx-engine:kthx-engine
+      subject: system:serviceaccount:crew:crew
       jwksConfigMap: oidc-jwks
     database:
       instances: 2

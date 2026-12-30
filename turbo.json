@@ -53,7 +53,7 @@
         "$TURBO_ROOT$/images/mate-sandbox/gh",
         "$TURBO_ROOT$/images/mate-sandbox/mise.toml",
         "$TURBO_ROOT$/terraform/pki/certs/fml-root.pem",
-        "$TURBO_ROOT$/clusters/offsite/apps/mate/*.yaml",
+        "$TURBO_ROOT$/clusters/offsite/apps/crew/*.yaml",
         "$TURBO_ROOT$/clusters/base/apps/mate-sandbox-reader/rbac.yaml",
         "$TURBO_ROOT$/clusters/base/monitoring/mate-sandbox-reader.yaml",
         "$TURBO_ROOT$/clusters/folly/config/cluster-topology.json"
@@ -95,7 +95,7 @@
         "$TURBO_ROOT$/packages/charts/kthx-app/Chart.yaml",
         "$TURBO_ROOT$/packages/charts/kthx-app/values.yaml",
         "$TURBO_ROOT$/packages/charts/kthx-app/templates/**",
-        "$TURBO_ROOT$/clusters/offsite/apps/kthx-engine/helm-release.yaml",
+        "$TURBO_ROOT$/clusters/offsite/apps/crew/helm-release.yaml",
         "$TURBO_ROOT$/clusters/base/networking/external-dns/helm-release.yaml",
         "$TURBO_ROOT$/clusters/*/networking/external-dns/kustomization.yaml",
         "$TURBO_ROOT$/.github/workflows/kthx-engine-build.yml",
@@ -113,7 +113,7 @@
         "$TURBO_ROOT$/packages/charts/crew/Chart.yaml",
         "$TURBO_ROOT$/packages/charts/kthx-app/Chart.yaml",
         "$TURBO_ROOT$/clusters/base/platform/kthx-engine-target/oci-repository.yaml",
-        "$TURBO_ROOT$/clusters/offsite/apps/kthx-engine/oci-repository.yaml"
+        "$TURBO_ROOT$/clusters/offsite/apps/crew/oci-repository.yaml"
       ],
       "env": ["DATABASE_URL"],
       "outputs": []

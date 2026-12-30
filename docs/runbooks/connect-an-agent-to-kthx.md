@@ -96,7 +96,7 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
    Result: Crew names tools whose names start with `kthx_`.
 
-If `kthx_*` tools are missing, check `clusters/offsite/agentgateway/configmap.yaml`, `clusters/offsite/agentgateway/network-policy.yaml`, and `KTHX_ENGINE_AGENT_SUBJECTS` in `clusters/offsite/apps/kthx-engine/helm-release.yaml`.
+If `kthx_*` tools are missing, check `clusters/offsite/agentgateway/configmap.yaml`, `clusters/offsite/agentgateway/network-policy.yaml`, and `KTHX_ENGINE_AGENT_SUBJECTS` in `clusters/offsite/apps/crew/helm-release.yaml`.
 
 ## Give the workstation a token
 

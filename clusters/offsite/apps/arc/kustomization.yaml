@@ -33,4 +33,4 @@ patches:
         path: /spec/values/template/spec/containers/0/env
         value:
           - name: NPM_CONFIG_REGISTRY
-            value: http://mate-npm-cache.mate.svc.cluster.local:4873
+            value: http://crew-npm-cache.crew.svc.cluster.local:4873

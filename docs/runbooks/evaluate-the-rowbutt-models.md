@@ -4,7 +4,7 @@ description: Read what Crew's recorded turns say about each model, and replay it
 ---
 
 [Crew](../apps/mate.md) stores each thread's session in `mate-db`. Each recorded step names the model that answered it.
-Use this runbook before changing `MATE_MODEL` or `MATE_FALLBACK_MODEL` in `clusters/offsite/apps/mate/helm-release.yaml`.
+Use this runbook before changing `MATE_MODEL` or `MATE_FALLBACK_MODEL` in `clusters/offsite/apps/crew/helm-release.yaml`.
 It also helps investigate slow or costly responses.
 
 `bun run evals` in `apps/mate` provides two reports:
@@ -81,7 +81,7 @@ Read the thread behind each disagreement before accepting either model's decisio
    The candidate sees the context pi sent for that step.
    After compaction, this means the summary and retained context, not the full history.
 
-2. Decide. A candidate that agrees on most actions, answers with no tool rarely and costs less is a fair default; one that errors or answers with text where the recorded model called a tool is not ready. Change `MATE_MODEL`, `MATE_THINKING`, `MATE_FALLBACK_MODEL` or `MATE_FALLBACK_THINKING` in `clusters/offsite/apps/mate/helm-release.yaml` through a pull request, and read [Operate the Crew model fallback](operate-the-rowbutt-model-fallback.md) for what each pair means.
+2. Decide. A candidate that agrees on most actions, answers with no tool rarely and costs less is a fair default; one that errors or answers with text where the recorded model called a tool is not ready. Change `MATE_MODEL`, `MATE_THINKING`, `MATE_FALLBACK_MODEL` or `MATE_FALLBACK_THINKING` in `clusters/offsite/apps/crew/helm-release.yaml` through a pull request, and read [Operate the Crew model fallback](operate-the-rowbutt-model-fallback.md) for what each pair means.
 
 ## Where it lives
 

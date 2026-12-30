@@ -69,7 +69,7 @@ module "tunnel_offsite" {
       {
         hostname = "voice.${cloudflare_zone.lolwtf_ca.name}"
         path     = "^/speech-engine$"
-        service  = "http://mate.mate:8080"
+        service  = "http://crew-assistant.crew:8080"
       },
       {
         service = "http_status:418"

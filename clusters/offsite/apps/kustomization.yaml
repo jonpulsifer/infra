@@ -6,17 +6,15 @@ resources:
   - ../../base/apps/mate-sandbox-reader
   - atlantis
   - crew
+  - crew/fence
   - descheduler
   - elevenlabs
   - hub
   - identity-spike
   - kthx
   - kthx-sites
-  - mate
-  - mate/fence
   - pbx
   - prowler
-  - kthx-engine
   - weather
   - wishlist-mirror
   - ../../base/platform/kthx-engine-target

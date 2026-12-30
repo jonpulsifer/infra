@@ -13,20 +13,20 @@ spec:
       rules:
         - alert: MateDown
           expr: |
-            kube_deployment_status_replicas_available{namespace="mate",deployment="mate"} == 0
-            or absent(kube_deployment_status_replicas_available{namespace="mate",deployment="mate"})
+            kube_deployment_status_replicas_available{namespace="crew",deployment="crew"} == 0
+            or absent(kube_deployment_status_replicas_available{namespace="crew",deployment="crew"})
           for: 10m
           labels:
             severity: critical
           annotations:
             message: "Rowbutt is not connected to Discord"
-            description: "mate has had no ready pod for ten minutes, so a mention in the homelab guild gets no thread and a live thread gets no answer. A `Recreate` roll takes the only pod down first, so a couple of minutes of this is a normal deploy. Read the pod: `kubectl --context offsite logs -n mate deploy/mate`. If the last line is the budget guard sleeping to the reset, mate is protecting the IDENTIFY budget and will come back on its own; if it is a close code, MateGatewayFatalClose says which."
+            description: "mate has had no ready pod for ten minutes, so a mention in the homelab guild gets no thread and a live thread gets no answer. A `Recreate` roll takes the only pod down first, so a couple of minutes of this is a normal deploy. Read the pod: `kubectl --context offsite logs -n crew deploy/crew`. If the last line is the budget guard sleeping to the reset, mate is protecting the IDENTIFY budget and will come back on its own; if it is a close code, MateGatewayFatalClose says which."
 
         - alert: MateNotReporting
           expr: |
             absent(mate_sandboxes_live)
             and on()
-            kube_deployment_status_replicas_available{namespace="mate",deployment="mate"} > 0
+            kube_deployment_status_replicas_available{namespace="crew",deployment="crew"} > 0
           for: 15m
           labels:
             severity: warning
@@ -47,7 +47,7 @@ spec:
             severity: critical
           annotations:
             message: "Discord closed mate's gateway with code {{ $labels.code }}"
-            description: "A close code mate treats as a configuration error, so it exited instead of reconnecting and will crash-loop until the cause is fixed. 4004 is the token — check whether `rowbutt discord bot token` was rotated in 1Password and whether the mate-discord ExternalSecret carried it through. 4013/4014 are the intents, which live in apps/mate/src/gateway.ts and in the developer portal; Message Content is privileged and can be revoked there without anything in git changing."
+            description: "A close code mate treats as a configuration error, so it exited instead of reconnecting and will crash-loop until the cause is fixed. 4004 is the token — check whether `rowbutt discord bot token` was rotated in 1Password and whether the crew-discord ExternalSecret carried it through. 4013/4014 are the intents, which live in apps/mate/src/gateway.ts and in the developer portal; Message Content is privileged and can be revoked there without anything in git changing."
 
         - alert: MateSandboxWaitsLong
           expr: |
@@ -60,7 +60,7 @@ spec:
             severity: warning
           annotations:
             message: "mate turns have waited a quarter of an hour for a sandbox"
-            description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n mate deploy/mate`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n mate rollout restart deploy/mate`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
+            description: "An interactive turn has waited fifteen minutes for a sandbox slot, and its thread's sandbox card still says it is waiting. Slots exist only while the owner sets a sandbox cap in Settings → Sandboxes; with no cap a turn never waits here. It takes the slot of any thread idle for five minutes, never a busy one. An automation or job turn, such as the daily custodian, also takes a free slot and keeps it for its whole turn, of up to MATE_TURN_MINUTES, so this alert is expected while one runs and the cap is small. Check that first: `mate_turns_running{lane=\"automation\"}` is 1 while one runs, and `kubectl --context offsite -n ate-workers get pods` shows worker health. Otherwise this is mate's slot bookkeeping: a holder still busy after its turn ended, a missed wake-up, or a gauge that never came back down. Read mate's log (`kubectl --context offsite logs -n crew deploy/crew`), then restart mate, which rebuilds its slots from the Sandboxes that exist and resumes the running turns: `kubectl --context offsite -n crew rollout restart deploy/crew`. If the custodian's turns keep starving the owner's threads, raise or clear the sandbox cap in Settings → Sandboxes."
 
         - alert: MateThreadsQueued
           expr: |
@@ -73,7 +73,7 @@ spec:
             severity: warning
           annotations:
             message: "mate threads have waited ten minutes for a turn"
-            description: "At least one interactive thread has waited ten minutes for a free turn, and it gives up when it goes quiet at thirty. Turns queue only while the owner sets a turn cap in Settings → Sandboxes. A slot frees as soon as a turn ends, so every capped turn has run for that long, or the traffic outgrew the cap. Compare `mate_turns_running{lane=\"interactive\"}` with `mate_queue_depth{lane=\"interactive\"}`, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate`. Stop a runaway turn from its thread, or raise or clear the turn cap in Settings → Sandboxes."
+            description: "At least one interactive thread has waited ten minutes for a free turn, and it gives up when it goes quiet at thirty. Turns queue only while the owner sets a turn cap in Settings → Sandboxes. A slot frees as soon as a turn ends, so every capped turn has run for that long, or the traffic outgrew the cap. Compare `mate_turns_running{lane=\"interactive\"}` with `mate_queue_depth{lane=\"interactive\"}`, and read mate's log: `kubectl --context offsite logs -n crew deploy/crew`. Stop a runaway turn from its thread, or raise or clear the turn cap in Settings → Sandboxes."
 
         - alert: MateTurnsFailing
           expr: |
@@ -88,7 +88,7 @@ spec:
             severity: warning
           annotations:
             message: "mate turns are failing"
-            description: "More than two turns ended in an error in the last thirty minutes. `error` is a run pi gave up on, usually at the model provider, and `mate_provider_errors_total` says which kind. With a fallback, a run fails only when the fallback fails too, and the kind is its own: `auth` is a provider authentication failure, `limit` a plan's usage cap, `timeout` a provider that stopped answering, and `other` anything else, such as a model the provider refuses. `brain-failed` is the session store or the harness itself failing: read `mate_store_failures_total` by `op`, which MateStoreFailing watches, alongside mate's log (`kubectl --context offsite logs -n mate deploy/mate`), because a `brain-failed` turn with no store failure is a fault in mate's own agent loop. A sandbox that dies mid-turn is a tool error the model sees, not a failed turn."
+            description: "More than two turns ended in an error in the last thirty minutes. `error` is a run pi gave up on, usually at the model provider, and `mate_provider_errors_total` says which kind. With a fallback, a run fails only when the fallback fails too, and the kind is its own: `auth` is a provider authentication failure, `limit` a plan's usage cap, `timeout` a provider that stopped answering, and `other` anything else, such as a model the provider refuses. `brain-failed` is the session store or the harness itself failing: read `mate_store_failures_total` by `op`, which MateStoreFailing watches, alongside mate's log (`kubectl --context offsite logs -n crew deploy/crew`), because a `brain-failed` turn with no store failure is a fault in mate's own agent loop. A sandbox that dies mid-turn is a tool error the model sees, not a failed turn."
 
         - alert: MateSandboxMintFailing
           expr: |
@@ -118,19 +118,19 @@ spec:
             severity: warning
           annotations:
             message: "mate is failing to reach its session store"
-            description: "mate recorded more than two session-store failures in the last thirty minutes, so threads are told mate cannot reach its memory, or lose a turn mid-run. `op` says where: `open` and `rows` are mate-db unreachable or slow, `migrate` is mate retrying its schema at boot, `fault` a commit that failed mid-turn, `quarantine` a thread whose stored session mate set aside as corrupt and keeps for inspection, and `credentials` the ChatGPT sign-in, which mate keeps in memory and retries until it saves. Check MateDatabaseDown first, then `kubectl cnpg status mate-db -n mate --context offsite` and mate's log: `kubectl --context offsite logs -n mate deploy/mate`. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the database checks."
+            description: "mate recorded more than two session-store failures in the last thirty minutes, so threads are told mate cannot reach its memory, or lose a turn mid-run. `op` says where: `open` and `rows` are mate-db unreachable or slow, `migrate` is mate retrying its schema at boot, `fault` a commit that failed mid-turn, `quarantine` a thread whose stored session mate set aside as corrupt and keeps for inspection, and `credentials` the ChatGPT sign-in, which mate keeps in memory and retries until it saves. Check MateDatabaseDown first, then `kubectl cnpg status crew-assistant-db -n crew --context offsite` and mate's log: `kubectl --context offsite logs -n crew deploy/crew`. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the database checks."
 
         - alert: MateGitHubCredentialBroken
           expr: |
             mate_github_app_ready == 0
             and on()
-            kube_deployment_status_replicas_available{namespace="mate",deployment="mate"} > 0
+            kube_deployment_status_replicas_available{namespace="crew",deployment="crew"} > 0
           for: 10m
           labels:
             severity: critical
           annotations:
             message: "mate cannot mint a GitHub token"
-            description: "mate has held an unusable GitHub App credential for ten minutes, so every sandbox it stamps gets a token that cannot push and every turn meant to end in a pull request ends one step short instead. mate says which half failed on the way up: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. A key that does not parse is the `mate-github-app` Secret and the ExternalSecret that fills it; a key that parses and is refused is the App — MATE_GITHUB_APP_ID on the Deployment, or the installation on `jonpulsifer/infra` having been removed. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ walks both."
+            description: "mate has held an unusable GitHub App credential for ten minutes, so every sandbox it stamps gets a token that cannot push and every turn meant to end in a pull request ends one step short instead. mate says which half failed on the way up: `kubectl --context offsite logs -n crew deploy/crew | grep -i github`. A key that does not parse is the `crew-github-app` Secret and the ExternalSecret that fills it; a key that parses and is refused is the App — MATE_GITHUB_APP_ID on the Deployment, or the installation on `jonpulsifer/infra` having been removed. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ walks both."
 
         - alert: MateGitHubTokenMintFailing
           expr: |
@@ -145,31 +145,31 @@ spec:
             severity: warning
           annotations:
             message: "mate is failing to mint GitHub tokens"
-            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n mate deploy/mate | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
+            description: "More than one installation token mint failed in the last thirty minutes against a credential that is otherwise working, so some threads got a sandbox that cannot push and others did not. Read the reason mate recorded: `kubectl --context offsite logs -n crew deploy/crew | grep -i github`. Compare `mate_github_token_stamps_total`, which counts the step after this one — a token minted and written into the sandbox — because a mint that works and a stamp that does not leaves the same thread unable to push. The runbook at https://docs.kthx.dev/runbooks/repair-the-rowbutt-github-credential/ has the checks."
 
         - alert: MateChatGPTSignedOut
           expr: |
             mate_chatgpt_signed_in == 0
             and on()
-            kube_deployment_status_replicas_available{namespace="mate",deployment="mate"} > 0
+            kube_deployment_status_replicas_available{namespace="crew",deployment="crew"} > 0
           for: 30m
           labels:
             severity: warning
           annotations:
             message: "mate is not signed in to ChatGPT"
-            description: "mate has held no working ChatGPT sign-in for thirty minutes: nobody has signed it in, someone disconnected it, OpenAI refused the token refresh, or chatgpt.com refused a fresh token too. Until the owner signs it in again, mate cannot use ChatGPT, so a turn that would use it runs on MATE_FALLBACK_MODEL. Open Settings > Connections in mate's web app to see why and connect Codex, or check mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the steps."
+            description: "mate has held no working ChatGPT sign-in for thirty minutes: nobody has signed it in, someone disconnected it, OpenAI refused the token refresh, or chatgpt.com refused a fresh token too. Until the owner signs it in again, mate cannot use ChatGPT, so a turn that would use it runs on MATE_FALLBACK_MODEL. Open Settings > Connections in mate's web app to see why and connect Codex, or check mate's log: `kubectl --context offsite logs -n crew deploy/crew | grep -i chatgpt`. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the steps."
 
         - alert: MateChatGPTTokenNotRefreshing
           expr: |
             mate_chatgpt_token_expiry_seconds < 86400
             and on()
-            kube_deployment_status_replicas_available{namespace="mate",deployment="mate"} > 0
+            kube_deployment_status_replicas_available{namespace="crew",deployment="crew"} > 0
           for: 1h
           labels:
             severity: warning
           annotations:
             message: "mate's ChatGPT token is not refreshing"
-            description: "mate's ChatGPT access token has less than a day left, or chatgpt.com refused it over an hour ago. mate rotates the token once two days are left, or at once when chatgpt.com refuses it, and tries a failed rotation again every 15 minutes, so every rotation since then has failed without OpenAI refusing it: auth.openai.com out of reach, which is mate's CiliumNetworkPolicy or DNS, or mate-db failing the write. Read why: `kubectl --context offsite logs -n mate deploy/mate | grep -i chatgpt`. Past its expiry, or once chatgpt.com refuses it, mate's ChatGPT requests fail until a rotation gets through. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the checks."
+            description: "mate's ChatGPT access token has less than a day left, or chatgpt.com refused it over an hour ago. mate rotates the token once two days are left, or at once when chatgpt.com refuses it, and tries a failed rotation again every 15 minutes, so every rotation since then has failed without OpenAI refusing it: auth.openai.com out of reach, which is mate's CiliumNetworkPolicy or DNS, or mate-db failing the write. Read why: `kubectl --context offsite logs -n crew deploy/crew | grep -i chatgpt`. Past its expiry, or once chatgpt.com refuses it, mate's ChatGPT requests fail until a rotation gets through. The runbook at https://docs.kthx.dev/runbooks/sign-rowbutt-in-to-chatgpt/ has the checks."
 
         - alert: MateModelPrimaryFailing
           expr: |
@@ -190,7 +190,7 @@ spec:
             severity: warning
           annotations:
             message: "ChatGPT is failing mate's requests"
-            description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the fallback. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n mate deploy/mate | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://docs.kthx.dev/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
+            description: "ChatGPT failed mate's model requests in the last thirty minutes for a reason other than its usage limit or the sign-in: more than five `transient` or `store` failures, or a `rejected` one. MATE_FALLBACK_MODEL answers each of those requests, and the breaker then keeps ChatGPT off for a minute after a `transient` or `store` failure and fifteen minutes or more after a `rejected` one, so turns run on the fallback. `reason` on `mate_model_primary_failures_total` says which: `transient` is chatgpt.com out of reach, a 5xx or a timeout, which is mate's CiliumNetworkPolicy, DNS or OpenAI; `rejected` is ChatGPT refusing the request, such as a model the plan lacks or instructions it will not take; `store` is mate-db, which MateStoreFailing also watches. Mention mate with `chatgpt status` for the last failure, and read mate's log: `kubectl --context offsite logs -n crew deploy/crew | grep 'ChatGPT failed'`. `chatgpt pause` keeps every turn on the fallback while you look. The runbook at https://docs.kthx.dev/runbooks/operate-the-rowbutt-model-fallback/ has the checks."
 
         - alert: MateIdentifyBudgetLow
           expr: |
@@ -205,39 +205,39 @@ spec:
 
         - alert: MateDatabaseDown
           expr: |
-            cnpg_collector_up{namespace="mate",cluster="mate-db"} == 0
-            or absent(cnpg_collector_up{namespace="mate",cluster="mate-db"})
+            cnpg_collector_up{namespace="crew",cluster="crew-assistant-db"} == 0
+            or absent(cnpg_collector_up{namespace="crew",cluster="crew-assistant-db"})
           for: 10m
           labels:
             severity: warning
           annotations:
             message: "mate's session database is not reporting"
-            description: "`cnpg_collector_up` for the mate-db cluster is 0 or missing: the instance is down, or the PodMonitor it exports through is not being scraped, so nothing can read or write the session store. `kubectl cnpg status mate-db -n mate --context offsite` shows which. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the checks."
+            description: "`cnpg_collector_up` for the crew-assistant-db cluster is 0 or missing: the instance is down, or the PodMonitor it exports through is not being scraped, so nothing can read or write the session store. `kubectl cnpg status crew-assistant-db -n crew --context offsite` shows which. The runbook at https://docs.kthx.dev/runbooks/operate-postgres/ has the checks."
 
         - alert: MateDatabaseVolumeFilling
           expr: |
-            sum(cnpg_pg_database_size_bytes{namespace="mate"})
+            sum(cnpg_pg_database_size_bytes{namespace="crew",cluster="crew-assistant-db"})
             /
-            sum(kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="mate",persistentvolumeclaim=~"mate-db-.*"})
+            sum(kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace="crew",persistentvolumeclaim=~"crew-assistant-db-.*"})
             > 0.8
           for: 30m
           labels:
             severity: warning
           annotations:
             message: "mate's session database is past 80% of its volume"
-            description: "The databases in mate-db sum to more than 80% of what its claim asks for. local-path does not enforce the size, so the node's disk is the real limit. Raise `storage.size` in clusters/offsite/apps/mate/database.yaml, which the storage class allows live, or prune the corpus."
+            description: "The databases in crew-assistant-db sum to more than 80% of what its claim asks for. local-path does not enforce the size, so the node's disk is the real limit. Raise `storage.size` in clusters/offsite/apps/crew/database.yaml, which the storage class allows live, or prune the corpus."
 
         - alert: MateDatabaseBackupFailing
           expr: |
-            time() - kube_cronjob_status_last_successful_time{namespace="mate",cronjob="mate-db-backup"} > 36 * 3600
+            time() - kube_cronjob_status_last_successful_time{namespace="crew",cronjob="crew-db-backup"} > 36 * 3600
             or (
-              time() - kube_cronjob_created{namespace="mate",cronjob="mate-db-backup"} > 36 * 3600
-              unless on() kube_cronjob_status_last_successful_time{namespace="mate",cronjob="mate-db-backup"}
+              time() - kube_cronjob_created{namespace="crew",cronjob="crew-db-backup"} > 36 * 3600
+              unless on() kube_cronjob_status_last_successful_time{namespace="crew",cronjob="crew-db-backup"}
             )
-            or absent(kube_cronjob_created{namespace="mate",cronjob="mate-db-backup"})
+            or absent(kube_cronjob_created{namespace="crew",cronjob="crew-db-backup"})
           for: 15m
           labels:
             severity: warning
           annotations:
             message: "The nightly mate database dump has not succeeded"
-            description: "mate-db-backup has not succeeded in 36 hours, one whole window missed with the schedule at 05:00 Atlantic, so the bucket has no current dump of the session store. Read both containers of the most recent Job within three days, after which the Job is collected: dump is pg_dump, upload is gcloud. A 403 from the upload is the federation or the bucket grant in terraform/gcp/projects/homelab-ng/mate.tf. If there is no Job at all, the CronJob stopped firing, is suspended or is gone."
+            description: "crew-db-backup has not succeeded in 36 hours, one whole window missed with the schedule at 05:00 Atlantic, so the bucket has no current dump of the session store. Read both containers of the most recent Job within three days, after which the Job is collected: dump is pg_dump, upload is gcloud. A 403 from the upload is the federation or the bucket grant in terraform/gcp/projects/homelab-ng/mate.tf. If there is no Job at all, the CronJob stopped firing, is suspended or is gone."

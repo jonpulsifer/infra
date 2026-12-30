@@ -124,7 +124,7 @@ policy:
   test('parses and compiles the live offsite HelmRelease installation ConfigMap', async () => {
     const releasePath = join(
       import.meta.dir,
-      '../../../../clusters/offsite/apps/kthx-engine/helm-release.yaml',
+      '../../../../clusters/offsite/apps/crew/helm-release.yaml',
     );
     const release = Bun.YAML.parse(await Bun.file(releasePath).text()) as {
       spec: { values: { engine: { installation: Record<string, unknown> } } };

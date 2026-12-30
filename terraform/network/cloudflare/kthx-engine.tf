@@ -8,7 +8,7 @@ module "tunnel_kthx_engine" {
       {
         hostname       = "hooks.${cloudflare_zone.kthx_dev.name}"
         path           = "^/github$"
-        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        service        = "http://crew.crew.svc.cluster.local:3000"
         publish_record = false
       },
       {
@@ -19,7 +19,7 @@ module "tunnel_kthx_engine" {
       {
         hostname       = "builds.${cloudflare_zone.kthx_dev.name}"
         path           = "^/v1/(claim|requests/[^/]+/(heartbeat|result))$"
-        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        service        = "http://crew.crew.svc.cluster.local:3000"
         publish_record = false
       },
       {
@@ -52,7 +52,7 @@ module "tunnel_kthx_engine" {
       {
         hostname       = "mcp.${cloudflare_zone.kthx_dev.name}"
         path           = "^/mcp$"
-        service        = "http://kthx-engine.kthx-engine.svc.cluster.local:3000"
+        service        = "http://crew.crew.svc.cluster.local:3000"
         publish_record = false
       },
       {

@@ -3,7 +3,7 @@ title: Add a person to Crew
 description: Give someone Crew and kthx access with a WebAuthn passkey invite, their own profile, voice and agent access.
 ---
 
-This runbook adds a person to [Crew](../apps/mate.md) and the kthx console at `https://crew.kthx.dev`. Access requires both an entry in Crew's people registry (`clusters/offsite/apps/mate/people.sops.yaml`) and a WebAuthn passkey enrolled through an admin-minted invite link in Settings → Account.
+This runbook adds a person to [Crew](../apps/mate.md) and the kthx console at `https://crew.kthx.dev`. Access requires both an entry in Crew's people registry (`clusters/offsite/apps/crew/people.sops.yaml`) and a WebAuthn passkey enrolled through an admin-minted invite link in Settings → Account.
 
 ## Before you start
 
@@ -16,7 +16,7 @@ This runbook adds a person to [Crew](../apps/mate.md) and the kthx console at `h
 1. Open a branch and edit the encrypted registry:
 
    ```bash
-   sops clusters/offsite/apps/mate/people.sops.yaml
+   sops clusters/offsite/apps/crew/people.sops.yaml
    ```
 
 2. Add an entry to `people`:
@@ -31,7 +31,7 @@ This runbook adds a person to [Crew](../apps/mate.md) and the kthx console at `h
    | `discordId` | Optional. With this ID, the web app also lists Discord threads that the person started. |
    | `admin` | Optional boolean. Grants Crew administration access. Owner and superadmin actions require separate permissions. When no person sets `admin: true`, Crew grants admin access to the person assigned to the legacy privileged ID (`operator`) matching `MATE_ALLOWED_USER_IDS` (or anyone assigned that ID when none match). |
 
-3. Review `git diff clusters/offsite/apps/mate/people.sops.yaml`, confirm all changed values remain encrypted, and merge the PR.
+3. Review `git diff clusters/offsite/apps/crew/people.sops.yaml`, confirm all changed values remain encrypted, and merge the PR.
 
 ## Mint a passkey invite
 

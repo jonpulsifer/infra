@@ -438,7 +438,7 @@ describe('the nightly dump', () => {
     const manifests = Bun.YAML.parse(
       await Bun.file(
         new URL(
-          '../../../clusters/offsite/apps/mate/database-backup.yaml',
+          '../../../clusters/offsite/apps/crew/database-backup.yaml',
           import.meta.url,
         ),
       ).text(),
