@@ -1,14 +1,30 @@
 import { describe, expect, test } from 'bun:test';
 import { one, type RenderedObject, render } from './render.ts';
 
+function renderEngine(
+  overrides: Record<string, unknown> = {},
+): Promise<RenderedObject[]> {
+  const { fullnameOverride, namespaceOverride, ...engineOverrides } = overrides;
+  const values: Record<string, unknown> = {
+    ...(fullnameOverride !== undefined ? { fullnameOverride } : {}),
+    ...(namespaceOverride !== undefined ? { namespaceOverride } : {}),
+    engine: {
+      enabled: true,
+      image: 'registry.example.test/spindrift@sha256:feed',
+      ...engineOverrides,
+    },
+  };
+  return render(values, 'spindrift', 'spindrift');
+}
+
 describe('process topology', () => {
   test('renders the reconciler as an opt-in second process from the same image', async () => {
-    const defaultDeployments = (await render())
+    const defaultDeployments = (await renderEngine())
       .filter((object) => object.kind === 'Deployment')
       .map((object) => object.metadata.name);
     expect(defaultDeployments).toEqual(['spindrift-web']);
 
-    const objects = await render({ reconciler: { enabled: true } });
+    const objects = await renderEngine({ reconciler: { enabled: true } });
     const web = one(objects, 'Deployment', 'spindrift-web').spec.template.spec
       .containers[0];
     const reconciler = one(objects, 'Deployment', 'spindrift-reconciler').spec
@@ -26,7 +42,7 @@ describe('process topology', () => {
 
 describe('the database keep policy', () => {
   test('keeps the Cluster on uninstall by default, because the PVC dies with it', async () => {
-    const objects = await render({ database: { enabled: true } });
+    const objects = await renderEngine({ database: { enabled: true } });
     expect(
       one(objects, 'Cluster', 'spindrift-db').metadata.annotations?.[
         'helm.sh/resource-policy'
@@ -35,7 +51,7 @@ describe('the database keep policy', () => {
   });
 
   test('lets a release opt into a real teardown', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       database: { enabled: true, keepOnDelete: false },
     });
     expect(
@@ -48,7 +64,7 @@ describe('the database keep policy', () => {
 
 describe('declarative schema ordering', () => {
   test('renders the database, migration Job, and both gated healthy processes', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       database: { enabled: true },
       reconciler: { enabled: true },
     });
@@ -90,7 +106,7 @@ describe('declarative schema ordering', () => {
 
 describe('workload identity', () => {
   test('both processes receive the identities their adapter reads require', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       reconciler: { enabled: true },
       serviceAccount: {
         token: {
@@ -169,7 +185,7 @@ describe('workload identity', () => {
 describe('Secret-backed authentication configuration', () => {
   test('rotating the enrolment token rolls every process reading the Secret', async () => {
     const deployments = (
-      await render({ envFromSecret: 'spindrift-env' })
+      await renderEngine({ envFromSecret: 'spindrift-env' })
     ).filter((object) => object.kind === 'Deployment');
     expect(deployments).not.toHaveLength(0);
     for (const deployment of deployments) {
@@ -186,8 +202,8 @@ describe('migration Job identity', () => {
   const database = { enabled: true, migration: { enabled: true } };
 
   test('is stable for the same execution inputs and excludes chart revision labels', async () => {
-    const first = one(await render({ database }), 'Job');
-    const second = one(await render({ database }), 'Job');
+    const first = one(await renderEngine({ database }), 'Job');
+    const second = one(await renderEngine({ database }), 'Job');
 
     expect(first.metadata.name).toBe(second.metadata.name);
     expect(first.metadata.name).toMatch(/^spindrift-migrate-[a-f0-9]{20}$/);
@@ -198,9 +214,12 @@ describe('migration Job identity', () => {
   });
 
   test('changes when an immutable execution input changes', async () => {
-    const first = one(await render({ database }), 'Job');
+    const first = one(await renderEngine({ database }), 'Job');
     const changed = one(
-      await render({ database, image: 'ghcr.io/jonpulsifer/kthx-engine:next' }),
+      await renderEngine({
+        database,
+        image: 'ghcr.io/jonpulsifer/kthx-engine:next',
+      }),
       'Job',
     );
 
@@ -210,7 +229,7 @@ describe('migration Job identity', () => {
 
 describe('read-only installation ConfigMap', () => {
   test('omits the installation ConfigMap and mount when installation is empty', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       reconciler: { enabled: true },
       envFromSecret: 'spindrift-env',
     });
@@ -229,7 +248,7 @@ describe('read-only installation ConfigMap', () => {
   });
 
   test('mounts the installation ConfigMap read-only and configures reloader', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       reconciler: { enabled: true },
       envFromSecret: 'spindrift-env',
       installation: {
@@ -279,7 +298,7 @@ describe('the credential is the only copy of the federation', () => {
     'https://iamcredentials.example.test/v1/projects/-/serviceAccounts/spindrift@example-home.example.test:generateAccessToken';
 
   test('renders a complete external_account document the process reads back', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       serviceAccount: {
         token: { gcpAudience: audience, gcpImpersonationUrl: impersonation },
       },
@@ -308,7 +327,7 @@ describe('the credential is the only copy of the federation', () => {
   });
 
   test('omits impersonation when the identity holds its own grants', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       serviceAccount: { token: { gcpAudience: audience } },
     });
     const credential = JSON.parse(
@@ -328,7 +347,7 @@ const envOf = (objects: RenderedObject[], name: string) =>
 
 describe('the relying party is the front door', () => {
   test('is the hostname this release serves, not a manifest key', async () => {
-    const objects = await render({ hostname: 'spindrift.example.test' });
+    const objects = await renderEngine({ hostname: 'spindrift.example.test' });
     expect(
       envOf(objects, 'spindrift-web').find(
         (item) => item.name === 'KTHX_ENGINE_HOSTNAME',
@@ -340,7 +359,7 @@ describe('the relying party is the front door', () => {
   });
 
   test('is unset for a release that serves no origin', async () => {
-    const objects = await render();
+    const objects = await renderEngine();
     expect(objects.some((object) => object.kind === 'HTTPRoute')).toBe(false);
     expect(
       envOf(objects, 'spindrift-web').some(
@@ -352,7 +371,7 @@ describe('the relying party is the front door', () => {
 
 describe('the machine routes answer on the Service', () => {
   test('the web process is told the Service in front of it', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       reconciler: { enabled: true },
       fullnameOverride: 'kthx',
       namespaceOverride: 'platform',
@@ -396,7 +415,7 @@ describe('the trust store', () => {
       ).projected.sources;
 
   test('the projected ca.crt follows the configured ConfigMap', async () => {
-    const objects = await render(federated('spindrift-ca-bundle'));
+    const objects = await renderEngine(federated('spindrift-ca-bundle'));
     for (const name of ['spindrift-web', 'spindrift-reconciler']) {
       expect(trustSource(objects, name)).toContainEqual({
         configMap: {
@@ -422,7 +441,7 @@ describe('the trust store', () => {
 
   test('both processes roll when the bundle they project changes', async () => {
     for (const values of [federated(), federated('spindrift-ca-bundle')]) {
-      const objects = await render(values);
+      const objects = await renderEngine(values);
       for (const name of ['spindrift-web', 'spindrift-reconciler']) {
         expect(projectedBundle(objects, name)).toBeString();
         expect(reloadsFor(objects, name)).toBe(projectedBundle(objects, name));
@@ -432,7 +451,7 @@ describe('the trust store', () => {
 
   test('it defaults to the cluster’s own published root', async () => {
     expect(
-      trustSource(await render(federated()), 'spindrift-web'),
+      trustSource(await renderEngine(federated()), 'spindrift-web'),
     ).toContainEqual({
       configMap: {
         name: 'kube-root-ca.crt',
@@ -453,7 +472,7 @@ describe('the kthx credential', () => {
     );
 
   test('both processes get a third token, for kthx alone, and its path', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       reconciler: { enabled: true },
       serviceAccount: {
         token: {
@@ -480,7 +499,7 @@ describe('the kthx credential', () => {
   });
 
   test('renders neither the token nor its path when the audience is unset', async () => {
-    const objects = await render({ reconciler: { enabled: true } });
+    const objects = await renderEngine({ reconciler: { enabled: true } });
     for (const name of ['spindrift-web', 'spindrift-reconciler']) {
       expect(tokenSources(objects, name)).toEqual([
         { audience: 'api', expirationSeconds: 3600, path: 'token' },
@@ -504,8 +523,8 @@ describe('engine variables carry the kthx-engine names', () => {
 
   test('every variable the chart sets is a KTHX_ENGINE_* name, and none is mirrored', async () => {
     const renders = [
-      await render(),
-      await render({
+      await renderEngine(),
+      await renderEngine({
         reconciler: { enabled: true },
         hostname: 'kthx.example.test',
         installation: {
@@ -557,7 +576,7 @@ describe('engine variables carry the kthx-engine names', () => {
 
 describe('unified crew console wiring', () => {
   test('projects mateAudience token and offline jwksConfigMap when configured', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       serviceAccount: {
         token: {
           mateAudience: 'mate',
@@ -593,7 +612,7 @@ describe('unified crew console wiring', () => {
   });
 
   test('binds HTTPRoute to external gatewayRef with dnsControllerHoldout without creating a Gateway', async () => {
-    const objects = await render({
+    const objects = await renderEngine({
       hostname: 'crew.example.test',
       ingress: {
         enabled: true,

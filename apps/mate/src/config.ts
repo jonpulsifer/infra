@@ -246,6 +246,16 @@ export interface GithubAppConfig {
 
 type Env = Record<string, string | undefined>;
 
+function normalizeCrewEnv(raw: Env): Env {
+  const merged: Env = { ...raw };
+  for (const [key, value] of Object.entries(raw)) {
+    if (key.startsWith('CREW_') && value !== undefined && value !== '') {
+      merged[`MATE_${key.slice(5)}`] = value;
+    }
+  }
+  return merged;
+}
+
 function required(env: Env, key: string): string {
   const value = env[key]?.trim();
   if (!value) throw new ConfigError(`${key} is required`);
@@ -481,7 +491,8 @@ function newestCodexSol(): string {
   return `openai-codex/${latest}`;
 }
 
-export function readBrainConfig(env: Env): BrainConfig {
+export function readBrainConfig(rawEnv: Env): BrainConfig {
+  const env = normalizeCrewEnv(rawEnv);
   refuseRenamed(env);
   const model = modelSpec(env, 'MATE_MODEL', newestCodexSol());
   const fallbackModel =
@@ -633,7 +644,8 @@ function readSnapshotS3Config(env: Env): SnapshotS3Config | null {
   };
 }
 
-export function readSandboxCacheConfig(env: Env): SandboxCacheConfig {
+export function readSandboxCacheConfig(rawEnv: Env): SandboxCacheConfig {
+  const env = normalizeCrewEnv(rawEnv);
   return {
     npmRegistry:
       httpUrl(env, 'MATE_SANDBOX_NPM_REGISTRY')?.replace(/\/+$/, '') ?? null,
@@ -647,7 +659,8 @@ export function readSandboxCacheConfig(env: Env): SandboxCacheConfig {
   };
 }
 
-export function readSnapshotConfig(env: Env): SnapshotConfig {
+export function readSnapshotConfig(rawEnv: Env): SnapshotConfig {
+  const env = normalizeCrewEnv(rawEnv);
   const storageClass = env.MATE_SANDBOX_STORAGE_CLASS?.trim() || null;
   const maxArchiveMb = integer(
     env,
@@ -766,7 +779,8 @@ function readSubstrateConfig(env: Env): SubstrateConfig {
   };
 }
 
-export function readSandboxConfig(env: Env): SandboxConfig {
+export function readSandboxConfig(rawEnv: Env): SandboxConfig {
+  const env = normalizeCrewEnv(rawEnv);
   const rawBackend = (env.MATE_SANDBOXES ?? 'kube').trim().toLowerCase();
   if (rawBackend !== 'kube' && rawBackend !== 'substrate') {
     throw new ConfigError(
@@ -833,9 +847,10 @@ export function readSandboxConfig(env: Env): SandboxConfig {
 }
 
 export function readPeerSandboxConfig(
-  env: Env,
+  rawEnv: Env,
   primary: SandboxConfig,
 ): PeerSandboxConfig[] {
+  const env = normalizeCrewEnv(rawEnv);
   const rawUrl = env.MATE_PEER_SANDBOX_API_URL?.trim();
   if (!rawUrl) return [];
   const apiUrl = httpUrl(env, 'MATE_PEER_SANDBOX_API_URL')!.replace(/\/+$/, '');
@@ -891,7 +906,8 @@ export function readPeerSandboxConfig(
   ];
 }
 
-export function readVoiceConfig(env: Env): VoiceConfig {
+export function readVoiceConfig(rawEnv: Env): VoiceConfig {
+  const env = normalizeCrewEnv(rawEnv);
   const hash = env.MATE_SPEECH_ENGINE_KEY_SHA256?.trim().toLowerCase() || null;
   if (hash !== null && !/^[0-9a-f]{64}$/.test(hash)) {
     throw new ConfigError(
@@ -1039,7 +1055,8 @@ function leetify(env: Env): LeetifyConfig | null {
 
 const REX_FLEET_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-export function readWebConfig(env: Env): WebConfig {
+export function readWebConfig(rawEnv: Env): WebConfig {
+  const env = normalizeCrewEnv(rawEnv);
   const primaryIssuers = httpUrls(env, 'MATE_PROXY_ISSUER');
   const issuer = primaryIssuers[0];
   const jwksFile = env.MATE_PROXY_JWKS_FILE?.trim() || null;
@@ -1138,7 +1155,8 @@ function readGithubAllowedRepos(env: Env): readonly string[] {
   ];
 }
 
-export function readConfig(env: Env): Config {
+export function readConfig(rawEnv: Env): Config {
+  const env = normalizeCrewEnv(rawEnv);
   refuseRenamed(env);
   const sandbox = readSandboxConfig(env);
   const peerSandboxes = readPeerSandboxConfig(env, sandbox);
@@ -1174,7 +1192,8 @@ export function readConfig(env: Env): Config {
   };
 }
 
-export function readSessionConfig(env: Env) {
+export function readSessionConfig(rawEnv: Env) {
+  const env = normalizeCrewEnv(rawEnv);
   return {
     port: integer(env, 'MATE_WEB_PORT', 8081),
     issuer: required(env, 'MATE_CREW_PROXY_ISSUER'),

@@ -18,9 +18,10 @@ bun run dev                                  # the console, compiled on demand, 
 bun run src/reconciler/main.ts               # the reconciler
 ```
 
-An empty database starts with a placeholder installation manifest, and the
-console opens on onboarding. `bun run build` writes the client to `dist/`, and
-`bun run start` serves `dist/` as the image does.
+`src/web/` and `src/reconciler/` read the installation config from the YAML
+file at `KTHX_ENGINE_INSTALLATION_PATH` and discover live vessel and target
+facts through remote connectors. `bun run build` writes the client to `dist/`,
+and `bun run start` serves `dist/` as the image does.
 
 ## Test
 
@@ -42,12 +43,10 @@ nix shell nixpkgs#postgresql_16 -c bash -c '
 
 The tests enforce these rules:
 
-- A value that names an installation goes in the installation manifest
-  (`src/config/manifest.schema.ts`). `test/extraction/no-literals.test.ts`
+- A value that names an installation goes in the installation config
+  (`src/config/installation.schema.ts`). `test/extraction/no-literals.test.ts`
   fails on such a literal in `src/`.
 - Each adapter passes `test/conformance/adapter-suite.ts`.
-- A manifest schema change needs a step in `src/config/manifest-upgrade.ts`,
-  and each document in `test/fixtures/stored-manifests/` must still load.
 - Migrations are hand-written SQL in `src/db/migrations/`, listed in
   `meta/_journal.json`. The Drizzle snapshots stop at `0013`.
 
@@ -60,10 +59,10 @@ The tests enforce these rules:
 | `src/domain/`              | Product rules and value types that no backend owns                                                                   |
 | `src/adapters/`            | The build routes, deploy backends, datastores, DNS and secret stores. `registry.ts` wires them into an installation. |
 | `src/reconciler/`          | The `reconciler` process and its loops                                                                               |
-| `src/config/`              | The installation manifest, its schema and its upgrades                                                               |
+| `src/config/`              | The installation ConfigMap schema, loader, and compiled projection                                                   |
 | `src/db/`                  | The Drizzle schema, the client and the migrations                                                                    |
-| `src/auth/`                | Passkeys, sessions and the optional Gateway identity                                                                 |
-| `src/integrations/github/` | The GitHub App, the webhook and the configuration pull requests                                                      |
+| `src/auth/`                | Passkeys and sessions                                                                                                |
+| `src/integrations/github/` | The GitHub App and webhook                                                                                           |
 | `src/storage/`             | Archive staging, the bosun build outbox and registry access                                                          |
 | `src/supply-chain/`        | Provenance verification and signing                                                                                  |
 | `src/functions/`           | Functions on Cloudflare Workers and Cloud Run                                                                        |
@@ -71,10 +70,10 @@ The tests enforce these rules:
 ## Deploy
 
 `.github/workflows/containers.yml` publishes `ghcr.io/jonpulsifer/kthx-engine`.
-`.github/workflows/spindrift-charts.yml` publishes the chart in
-`packages/charts/kthx-engine/` to an OCI registry. Flux applies
-`clusters/offsite/apps/kthx-engine/`, whose HelmRelease installs that chart. The
-chart runs the migrations as a Job. The engine deploys each app on a Kubernetes
-Target with the chart in `packages/charts/kthx-app/`. The installation
-manifest is a row in the database, and no file in git holds it. See
+`.github/workflows/spindrift-charts.yml` publishes the unified chart in
+`packages/charts/crew/` to an OCI registry. Flux applies
+`clusters/offsite/apps/kthx-engine/`, whose HelmRelease installs that chart
+with `engine.enabled: true`. The chart runs the migrations as a Job and mounts
+`engine.installation` as a read-only ConfigMap. The engine deploys each app on
+a Kubernetes Target with the chart in `packages/charts/kthx-app/`. See
 [Install kthx](https://docs.kthx.dev/runbooks/install-kthx/).

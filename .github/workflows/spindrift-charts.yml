@@ -5,7 +5,6 @@ on:
     branches: [main]
     paths: &paths
       - 'packages/charts/crew/**'
-      - 'packages/charts/kthx-engine/**'
       - 'packages/charts/kthx-app/**'
       - '.github/workflows/spindrift-charts.yml'
   pull_request:
@@ -34,14 +33,12 @@ jobs:
         run: |
           set -euo pipefail
           helm lint packages/charts/crew
-          helm lint packages/charts/kthx-engine
           helm lint packages/charts/kthx-app
       - name: Package charts
         run: |
           set -euo pipefail
           mkdir -p dist
           helm package packages/charts/crew -d dist
-          helm package packages/charts/kthx-engine -d dist
           helm package packages/charts/kthx-app -d dist
       - name: Upload chart packages
         if: github.event_name != 'pull_request'
@@ -80,7 +77,7 @@ jobs:
       - name: Push charts
         run: |
           set -euo pipefail
-          for chart in crew kthx-engine kthx-app; do
+          for chart in crew kthx-app; do
             version="$(grep '^version:' "packages/charts/${chart}/Chart.yaml" | awk '{print $2}')"
             if helm show chart "oci://ghcr.io/jonpulsifer/charts/${chart}" --version "${version}" >/dev/null 2>&1; then
               echo "Skipping ${chart}:${version} (already published)"
