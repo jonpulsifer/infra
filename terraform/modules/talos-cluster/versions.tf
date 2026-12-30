@@ -3,7 +3,7 @@ terraform {
   required_providers {
     talos = {
       source  = "siderolabs/talos"
-      version = "~> 0.12"
+      version = "0.13.0-beta.1"
     }
     onepassword = {
       source  = "1Password/onepassword"

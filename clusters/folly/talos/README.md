@@ -31,7 +31,7 @@ The owner applies this root by hand once, when folly is rebuilt. Atlantis applie
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11 |
 | <a name="requirement_netbox"></a> [netbox](#requirement\_netbox) | ~> 6.0 |
 | <a name="requirement_onepassword"></a> [onepassword](#requirement\_onepassword) | ~> 3.0 |
-| <a name="requirement_talos"></a> [talos](#requirement\_talos) | ~> 0.12 |
+| <a name="requirement_talos"></a> [talos](#requirement\_talos) | 0.13.0-beta.1 |
 
 ## Providers
 
