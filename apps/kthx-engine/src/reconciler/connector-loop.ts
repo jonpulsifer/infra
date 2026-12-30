@@ -22,8 +22,6 @@ export async function enrichInstallationFromConnectors(
 
   let next = manifest;
 
-  // 1. Kubernetes clusters: auto-discover Flux sourceRef, Gateway + private IP,
-  //    ClusterSecretStores, and synthesize chartValues.platform + reaches.
   const k8sAdapter = adapters.deploy('kubernetes') as
     | (KubernetesDeployAdapter & {
         discoverConnection?: KubernetesDeployAdapter['discoverConnection'];
@@ -82,14 +80,10 @@ export async function enrichInstallationFromConnectors(
               : t,
           ),
         };
-      } catch {
-        // Keep declared baseline when cluster is temporarily unreachable.
-      }
+      } catch {}
     }
   }
 
-  // 2. GCP: discover sourceBucket, Artifact Registry namespace, and KMS signer key
-  //    when omitted from IaC.
   const discovery = adapters.discovery?.() ?? null;
   if (discovery && policy.gcpRegion !== null) {
     const home = next.vessels.find(
@@ -154,7 +148,6 @@ export async function enrichInstallationFromConnectors(
     }
   }
 
-  // 3. Cloudflare: auto-discover account ID (when omitted) and merge active zones.
   const cf = adapters.cloudflare?.() ?? null;
   if (cf && policy.cloudflareEnabled) {
     const cfVessel = next.vessels.find((v) => v.kind === 'cloudflare-account');
@@ -213,7 +206,6 @@ export async function enrichInstallationFromConnectors(
     }
   }
 
-  // 4. Vercel: auto-discover team slug/id when omitted.
   const vercelAdapter = adapters.deploy('vercel') as
     | (VercelDeployAdapter & {
         discoverTeam?: VercelDeployAdapter['discoverTeam'];

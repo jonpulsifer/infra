@@ -247,7 +247,9 @@ describe('read-only installation ConfigMap', () => {
     expect(deployments).toHaveLength(2);
     for (const deployment of deployments) {
       expect(
-        deployment.metadata.annotations?.['configmap.reloader.stakater.com/reload'],
+        deployment.metadata.annotations?.[
+          'configmap.reloader.stakater.com/reload'
+        ],
       ).toContain('spindrift-installation');
       const pod = deployment.spec.template.spec;
       expect(pod.containers[0].env).toContainEqual({
