@@ -33,6 +33,9 @@ spec:
             io.kubernetes.pod.namespace: mate
             app.kubernetes.io/name: mate
         - matchLabels:
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: crew
+        - matchLabels:
             io.kubernetes.pod.namespace: ate-system
             app: atenet-egress
       toPorts:

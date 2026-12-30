@@ -164,7 +164,7 @@ Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The 
 | `MateModelPrimaryFailing` | [Operate the fallback](../runbooks/operate-the-rowbutt-model-fallback.md) |
 | `MateStoreFailing`, `MateDatabaseDown`, `MateDatabaseVolumeFilling`, `MateDatabaseBackupFailing` | [Operate Postgres](../runbooks/operate-postgres.md) |
 
-Set `replicas` to `0` in `clusters/offsite/apps/mate/deployment.yaml` to stop chat.
+Set `assistant.replicas` to `0` in `clusters/offsite/apps/mate/helm-release.yaml` to stop chat.
 
 > [!WARNING]
 > Do not roll back to an image that ignores stored agent IDs. It can run a restricted thread under the deployment identity.
