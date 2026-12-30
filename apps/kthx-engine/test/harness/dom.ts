@@ -12,10 +12,10 @@ class FakeStyle {
 }
 
 export class FakeNode {
-  readonly nodeType: number;
+  private readonly typeId: number;
   readonly ownerDocument: FakeDocument;
   readonly namespaceURI?: string;
-  parentNode: FakeNode | null = null;
+  accessor parentNode: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   readonly style = new FakeStyle();
   scrollTop = 0;
@@ -61,7 +61,7 @@ export class FakeNode {
     namespaceURI?: string,
     tag = '',
   ) {
-    this.nodeType = nodeType;
+    this.typeId = nodeType;
     this.ownerDocument = ownerDocument;
     this.text = text;
     this.namespaceURI = namespaceURI;
@@ -174,6 +174,28 @@ export class FakeNode {
     return 768;
   }
 
+  // Radix reads DOM getters directly from Node and Element prototypes.
+  get nodeType(): number {
+    return this.typeId;
+  }
+  get parentElement(): FakeNode | null {
+    return this.parentNode?.nodeType === ELEMENT_NODE ? this.parentNode : null;
+  }
+  get isConnected(): boolean {
+    return this.ownerDocument.documentElement.contains(this);
+  }
+  get localName(): string {
+    return this.tagName.toLowerCase();
+  }
+  get nextElementSibling(): FakeNode | null {
+    const siblings = this.parentNode?.childNodes;
+    if (!siblings) return null;
+    return (
+      siblings
+        .slice(siblings.indexOf(this) + 1)
+        .find((node) => node.nodeType === ELEMENT_NODE) ?? null
+    );
+  }
   get children(): FakeNode[] {
     return this.childNodes.filter((child) => child.nodeType === ELEMENT_NODE);
   }
@@ -326,6 +348,7 @@ export function installDomShim(extras: Record<string, unknown> = {}): DomShim {
     HTMLElement: FakeNode,
     Element: FakeNode,
     Node: FakeNode,
+    EventTarget: FakeNode,
     innerWidth: 1024,
     innerHeight: 768,
     MutationObserver: FakeMutationObserver,
