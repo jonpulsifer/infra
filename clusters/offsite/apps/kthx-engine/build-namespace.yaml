@@ -61,3 +61,6 @@ subjects:
   - kind: ServiceAccount
     name: kthx-engine
     namespace: kthx-engine
+  - kind: ServiceAccount
+    name: crew
+    namespace: crew

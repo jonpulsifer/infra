@@ -31,6 +31,7 @@ spec:
     internalSubjects:
       - system:serviceaccount:kthx-engine:kthx-engine
       - system:serviceaccount:mate:mate
+      - system:serviceaccount:crew:crew
     engine:
       issuer: https://oidc.lolwtf.ca/offsite
       audience: kthx

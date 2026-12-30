@@ -37,6 +37,7 @@ data:
                     rules:
                       - 'mcp.tool.target == "weather"'
                       - 'mcp.tool.target == "kthx" && jwt.sub == "system:serviceaccount:mate:mate"'
+                      - 'mcp.tool.target == "kthx" && jwt.sub == "system:serviceaccount:crew:crew"'
                 backends:
                   - mcp:
                       prefixMode: always

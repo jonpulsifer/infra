@@ -15,3 +15,6 @@ subjects:
   - apiGroup: rbac.authorization.k8s.io
     kind: User
     name: federated:system:serviceaccount:mate:mate-sandbox-reader
+  - apiGroup: rbac.authorization.k8s.io
+    kind: User
+    name: federated:system:serviceaccount:crew:crew-sandbox-reader

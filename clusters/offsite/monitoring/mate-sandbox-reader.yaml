@@ -15,3 +15,6 @@ subjects:
   - kind: ServiceAccount
     name: mate-sandbox-reader
     namespace: mate
+  - kind: ServiceAccount
+    name: crew-sandbox-reader
+    namespace: crew
