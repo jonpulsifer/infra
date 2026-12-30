@@ -1,0 +1,13 @@
+{{- if and .Values.engine.enabled .Values.engine.installation }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "crew.fullname" . }}-installation
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+data:
+  installation.yaml: |-
+    {{- toYaml .Values.engine.installation | nindent 4 }}
+{{- end }}

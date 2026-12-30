@@ -1,0 +1,54 @@
+{{- if and .Values.engine.enabled .Values.engine.database.enabled }}
+{{- include "crew.backupPrefixes" . }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "crew.databaseName" . }}
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+  {{- if .Values.engine.database.keepOnDelete }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  instances: {{ .Values.engine.database.instances }}
+  monitoring:
+    enablePodMonitor: true
+  {{- if .Values.engine.backup.endpointURL }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: garage
+        {{- with .Values.engine.backup.serverName }}
+        serverName: {{ . | quote }}
+        {{- end }}
+  {{- end }}
+  enableSuperuserAccess: false
+  storage:
+    storageClass: {{ .Values.engine.database.storageClass }}
+    size: {{ .Values.engine.database.size }}
+  bootstrap:
+  {{- if .Values.engine.backup.recoverFrom }}
+    recovery:
+      source: origin
+      database: {{ .Values.engine.database.name }}
+      owner: {{ .Values.engine.database.name }}
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: {{ ternary "garage-origin" "garage" (not (empty .Values.engine.backup.recoverFromPath)) }}
+          serverName: {{ .Values.engine.backup.recoverFrom | quote }}
+  {{- else }}
+    initdb:
+      database: {{ .Values.engine.database.name }}
+      owner: {{ .Values.engine.database.name }}
+      encoding: UTF8
+      localeCollate: C
+      localeCType: C
+      dataChecksums: true
+  {{- end }}
+{{- end }}

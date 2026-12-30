@@ -1,0 +1,6 @@
+apiVersion: v2
+name: crew
+description: Unified chart for the kthx engine control plane and the crew assistant
+type: application
+version: 0.1.0
+appVersion: "latest"

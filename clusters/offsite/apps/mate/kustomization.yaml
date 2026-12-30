@@ -12,15 +12,10 @@ resources:
   - people.sops.yaml
   - oidc-jwks.yaml
   - kthx-deployer.yaml
-  - network-policy.yaml
-  - voice-network-policy.yaml
   - database.yaml
   - database-barman.yaml
   - database-backup.yaml
-  - sandbox-image.yaml
   - git-mirror.yaml
   - npm-cache.yaml
   - turbo-cache.yaml
-  - service.yaml
-  - deployment.yaml
-  - voice-deployment.yaml
+  - helm-release.yaml

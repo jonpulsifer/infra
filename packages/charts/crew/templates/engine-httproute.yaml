@@ -1,0 +1,33 @@
+{{- if and .Values.engine.enabled .Values.engine.ingress.enabled .Values.engine.hostname }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "crew.fullname" . }}-http-route
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+  {{- with .Values.engine.ingress.dnsControllerHoldout }}
+  annotations:
+    external-dns.alpha.kubernetes.io/controller: {{ . | quote }}
+    external-dns.kubernetes.io/controller: {{ . | quote }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- if .Values.engine.ingress.gatewayRef.name }}
+    - name: {{ .Values.engine.ingress.gatewayRef.name }}
+      {{- with .Values.engine.ingress.gatewayRef.namespace }}
+      namespace: {{ . }}
+      {{- end }}
+      {{- with .Values.engine.ingress.gatewayRef.sectionName }}
+      sectionName: {{ . }}
+      {{- end }}
+    {{- else }}
+    - name: {{ include "crew.fullname" . }}-gateway
+    {{- end }}
+  hostnames:
+    - {{ .Values.engine.hostname }}
+  rules:
+    - backendRefs:
+        - name: {{ include "crew.fullname" . }}
+          port: {{ .Values.engine.port }}
+{{- end }}

@@ -1,0 +1,61 @@
+{{- if and .Values.engine.enabled .Values.engine.database.enabled .Values.engine.database.migration.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "crew.migrationName" . }}
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.engineLabels" . | nindent 4 }}
+    app.kubernetes.io/component: migration
+spec:
+  backoffLimit: 2147483647
+  template:
+    metadata:
+      labels:
+        {{- include "crew.engineSelectorLabels" (dict "Release" .Release "Values" .Values "Chart" .Chart "component" "migration") | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- if .Values.engine.sandbox }}
+      runtimeClassName: gvisor
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: {{ .Values.engine.image }}
+          command: ["bun", "run", "src/db/migrate.ts"]
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "crew.databaseName" . }}-app
+                  key: uri
+          {{- with .Values.engine.envFromSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}

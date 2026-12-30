@@ -1,0 +1,182 @@
+import { describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { one, render } from './render.ts';
+
+const REPO_ROOT = join(import.meta.dir, '../../../..');
+
+describe('crew chart modes', () => {
+  test('renders nothing when both engine and assistant are disabled', async () => {
+    const objects = await render();
+    expect(objects).toHaveLength(0);
+  });
+
+  test('renders engine-only mode with reconciler, database, installation ConfigMap, and external gateway', async () => {
+    const objects = await render({
+      engine: {
+        enabled: true,
+        image: 'ghcr.io/jonpulsifer/kthx-engine@sha256:feed',
+        hostname: 'crew.example.test',
+        envFromSecret: 'crew-env',
+        reconciler: { enabled: true },
+        database: { enabled: true },
+        installation: {
+          name: 'offsite',
+          clusters: [{ name: 'offsite', controlPlane: true }],
+        },
+        serviceAccount: {
+          token: {
+            gcpAudience: '//iam.example.test/providers/offsite',
+            kthxAudience: 'kthx',
+            mateAudience: 'mate',
+            jwksConfigMap: 'oidc-jwks',
+          },
+        },
+        ingress: {
+          enabled: true,
+          gatewayRef: {
+            name: 'kthx-apps',
+            namespace: 'kthx-apps',
+            sectionName: 'kthx-apps-tls-kthx-dev',
+          },
+          dnsControllerHoldout: 'lolwtf.ca/kthx-dnsendpoint',
+        },
+      },
+    });
+
+    one(objects, 'ServiceAccount', 'crew');
+    one(objects, 'Service', 'crew');
+    one(objects, 'Cluster', 'crew-db');
+    one(objects, 'Job');
+    one(objects, 'ConfigMap', 'crew-installation');
+    one(objects, 'ConfigMap', 'crew-federated-identity');
+    one(objects, 'HTTPRoute', 'crew-http-route');
+    expect(objects.some((o) => o.kind === 'Gateway')).toBe(false);
+
+    const web = one(objects, 'Deployment', 'crew-web');
+    const reconciler = one(objects, 'Deployment', 'crew-reconciler');
+    for (const dep of [web, reconciler]) {
+      expect(
+        dep.metadata.annotations?.['configmap.reloader.stakater.com/reload'],
+      ).toContain('crew-installation');
+      expect(
+        dep.metadata.annotations?.['secret.reloader.stakater.com/reload'],
+      ).toBe('crew-env');
+      const env = dep.spec.template.spec.containers[0].env;
+      expect(env).toContainEqual({
+        name: 'KTHX_ENGINE_INSTALLATION_PATH',
+        value: '/etc/kthx/installation.yaml',
+      });
+      expect(env).toContainEqual({
+        name: 'KTHX_ENGINE_MATE_TOKEN_PATH',
+        value: '/var/run/secrets/spindrift/mate-token',
+      });
+      expect(env).toContainEqual({
+        name: 'KTHX_ENGINE_PROXY_JWKS_FILE',
+        value: '/var/run/secrets/spindrift/jwks.json',
+      });
+    }
+  });
+
+  test('renders unified mode without duplicate kind/name objects', async () => {
+    const objects = await render({
+      engine: {
+        enabled: true,
+        image: 'ghcr.io/jonpulsifer/kthx-engine@sha256:feed',
+        reconciler: { enabled: true },
+        database: { enabled: true },
+      },
+      assistant: {
+        enabled: true,
+        image: 'ghcr.io/jonpulsifer/mate@sha256:beef',
+        sandboxImage: 'ghcr.io/jonpulsifer/mate-sandbox@sha256:cafe',
+        voice: {
+          enabled: true,
+          image: 'ghcr.io/jonpulsifer/mate-voice@sha256:deed',
+        },
+      },
+    });
+
+    const keys = objects.map((o) => `${o.kind}/${o.metadata.name}`);
+    expect(new Set(keys).size).toBe(keys.length);
+    one(objects, 'ServiceAccount', 'crew');
+    one(objects, 'Service', 'crew');
+    one(objects, 'Service', 'crew-assistant');
+    one(objects, 'Deployment', 'crew-web');
+    one(objects, 'Deployment', 'crew-reconciler');
+    one(objects, 'Deployment', 'crew');
+    one(objects, 'Deployment', 'crew-voice');
+    one(objects, 'ConfigMap', 'crew-sandbox-image');
+    one(objects, 'CiliumNetworkPolicy', 'crew');
+    one(objects, 'CiliumNetworkPolicy', 'crew-voice');
+  });
+
+  test('renders live offsite mate HelmRelease values with immutable selectors and policies', async () => {
+    const releaseFile = join(
+      REPO_ROOT,
+      'clusters/offsite/apps/mate/helm-release.yaml',
+    );
+    const release = Bun.YAML.parse(await Bun.file(releaseFile).text()) as {
+      spec: { values: Record<string, unknown> };
+    };
+    const objects = await render(release.spec.values, 'mate', 'mate');
+
+    expect(objects.map((o) => `${o.kind}/${o.metadata.name}`).sort()).toEqual([
+      'CiliumNetworkPolicy/mate',
+      'CiliumNetworkPolicy/mate-voice',
+      'ConfigMap/mate-sandbox-image',
+      'Deployment/mate',
+      'Deployment/mate-voice',
+      'Service/mate',
+    ]);
+
+    const mate = one(objects, 'Deployment', 'mate');
+    expect(mate.spec.strategy.type).toBe('Recreate');
+    expect(mate.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'mate',
+    });
+    expect(mate.spec.template.spec.securityContext).toEqual({
+      runAsNonRoot: true,
+      runAsUser: 65532,
+      runAsGroup: 65532,
+      seccompProfile: { type: 'RuntimeDefault' },
+    });
+    expect(
+      mate.spec.template.spec.containers[0].readinessProbe.httpGet.path,
+    ).toBe('/healthz');
+    expect(
+      mate.spec.template.spec.containers[0].securityContext
+        .readOnlyRootFilesystem,
+    ).toBe(true);
+    expect(
+      mate.spec.template.spec.containers[0].securityContext
+        .allowPrivilegeEscalation,
+    ).toBe(false);
+
+    const voice = one(objects, 'Deployment', 'mate-voice');
+    expect(voice.spec.strategy.type).toBe('Recreate');
+    expect(voice.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'mate-voice',
+    });
+    expect(voice.spec.template.spec.automountServiceAccountToken).toBe(false);
+    expect(
+      voice.spec.template.spec.containers[0].readinessProbe.httpGet.path,
+    ).toBe('/healthz');
+
+    const service = one(objects, 'Service', 'mate');
+    expect(service.spec.selector).toEqual({ 'app.kubernetes.io/name': 'mate' });
+    expect(service.spec.ports).toHaveLength(2);
+
+    const sandbox = one(objects, 'ConfigMap', 'mate-sandbox-image');
+    expect(sandbox.data?.image).toStartWith(
+      'ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:',
+    );
+
+    const netpol = one(objects, 'CiliumNetworkPolicy', 'mate');
+    expect(netpol.spec.ingress).toHaveLength(4);
+    expect(netpol.spec.egress).toHaveLength(16);
+
+    const voiceNetpol = one(objects, 'CiliumNetworkPolicy', 'mate-voice');
+    expect(voiceNetpol.spec.ingress).toHaveLength(1);
+    expect(voiceNetpol.spec.egress).toHaveLength(5);
+  });
+});

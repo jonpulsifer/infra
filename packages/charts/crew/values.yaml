@@ -1,0 +1,131 @@
+fullnameOverride: ""
+namespaceOverride: ""
+partOfOverride: ""
+
+serviceAccount:
+  name: ""
+
+engine:
+  enabled: false
+  image: ""
+  serviceAccount:
+    create: true
+    name: ""
+    token:
+      audience: api
+      gcpAudience: ""
+      gcpImpersonationUrl: ""
+      kthxAudience: ""
+      mateAudience: ""
+      jwksConfigMap: ""
+      expirationSeconds: 3600
+      mountPath: /var/run/secrets/spindrift
+      caConfigMap: kube-root-ca.crt
+  hostname: ""
+  web:
+    replicas: 1
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 500m
+  reconciler:
+    enabled: false
+    replicas: 1
+    resources:
+      requests:
+        memory: 256Mi
+        cpu: 100m
+      limits:
+        memory: 512Mi
+        cpu: 500m
+  port: 3000
+  sandbox: false
+  envFromSecret: ""
+  installation: {}
+  env: []
+  database:
+    enabled: false
+    instances: 1
+    size: 2Gi
+    name: spindrift
+    storageClass: local-path
+    keepOnDelete: true
+    migration:
+      enabled: true
+  backup:
+    endpointURL: ""
+    bucket: cnpg
+    schedule: "0 40 5 * * *"
+    retention: 30d
+    region: garage
+    externalSecret: true
+    secretStore: onepassword-connect
+    item: ""
+    serverName: ""
+    recoverFrom: ""
+    recoverFromPath: ""
+  ingress:
+    enabled: true
+    clusterIssuer: letsencrypt-production
+    gatewayClassName: cilium
+    dnsControllerHoldout: ""
+    gatewayRef:
+      name: ""
+      namespace: ""
+      sectionName: ""
+
+assistant:
+  enabled: false
+  image: ""
+  replicas: 1
+  terminationGracePeriodSeconds: 120
+  automountServiceAccountToken: true
+  reloadSecrets: ""
+  podReloadSecrets: ""
+  ports:
+    http: 8080
+    web: 8081
+  sandboxImage: ""
+  env: []
+  volumeMounts: []
+  volumes: []
+  resources:
+    requests:
+      cpu: 100m
+      memory: 384Mi
+    limits:
+      memory: 1Gi
+  readinessProbe:
+    path: /healthz
+    initialDelaySeconds: 2
+    periodSeconds: 10
+  networkPolicy:
+    enabled: true
+    ingress: []
+    egress: []
+  voice:
+    enabled: false
+    image: ""
+    replicas: 1
+    terminationGracePeriodSeconds: 10
+    port: 8080
+    env: []
+    volumeMounts: []
+    volumes: []
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+    readinessProbe:
+      path: /healthz
+      initialDelaySeconds: 2
+      periodSeconds: 10
+    networkPolicy:
+      enabled: true
+      ingress: []
+      egress: []

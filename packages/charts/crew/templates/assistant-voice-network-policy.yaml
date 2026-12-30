@@ -1,0 +1,21 @@
+{{- if and .Values.assistant.enabled .Values.assistant.voice.enabled .Values.assistant.voice.networkPolicy.enabled }}
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: {{ include "crew.fullname" . }}-voice
+  namespace: {{ include "crew.namespace" . }}
+  labels:
+    {{- include "crew.voiceLabels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "crew.fullname" . }}-voice
+  {{- with .Values.assistant.voice.networkPolicy.ingress }}
+  ingress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.assistant.voice.networkPolicy.egress }}
+  egress:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}

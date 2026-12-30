@@ -1,0 +1,242 @@
+{{- if .Values.engine.enabled }}
+{{- $top := . -}}
+{{- $engine := .Values.engine -}}
+{{- $processes := list (dict "name" "web" "command" "src/web/server.ts" "replicas" $engine.web.replicas "resources" $engine.web.resources "serves" true "federates" true) -}}
+{{- if $engine.reconciler.enabled -}}
+{{- $processes = append $processes (dict "name" "reconciler" "command" "src/reconciler/main.ts" "replicas" $engine.reconciler.replicas "resources" $engine.reconciler.resources "serves" false "federates" true) -}}
+{{- end -}}
+{{- range $process := $processes }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "crew.fullname" $top }}-{{ $process.name }}
+  namespace: {{ include "crew.namespace" $top }}
+  labels:
+    {{- include "crew.engineLabels" $top | nindent 4 }}
+    app.kubernetes.io/component: {{ $process.name }}
+  annotations:
+    {{- if $engine.database.enabled }}
+    app.kubernetes.io/database: {{ include "crew.databaseName" $top }}
+    {{- end }}
+    {{- if $engine.installation }}
+    configmap.reloader.stakater.com/reload: {{ printf "%s,%s-installation" $engine.serviceAccount.token.caConfigMap (include "crew.fullname" $top) | quote }}
+    {{- else }}
+    configmap.reloader.stakater.com/reload: {{ $engine.serviceAccount.token.caConfigMap | quote }}
+    {{- end }}
+    {{- with $engine.envFromSecret }}
+    secret.reloader.stakater.com/reload: {{ . | quote }}
+    {{- end }}
+spec:
+  replicas: {{ $process.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "crew.engineSelectorLabels" (dict "Release" $top.Release "Values" $top.Values "Chart" $top.Chart "component" $process.name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "crew.engineLabels" $top | nindent 8 }}
+        app.kubernetes.io/component: {{ $process.name }}
+    spec:
+      {{- if $engine.sandbox }}
+      runtimeClassName: gvisor
+      {{- end }}
+      serviceAccountName: {{ include "crew.serviceAccountName" $top }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if and $engine.database.enabled $engine.database.migration.enabled }}
+      initContainers:
+        - name: wait-for-schema
+          image: {{ $engine.image }}
+          imagePullPolicy: IfNotPresent
+          command: ["bun", "run", "src/db/wait-for-schema.ts"]
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: /tmp
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "crew.databaseName" $top }}-app
+                  key: uri
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+      {{- end }}
+      containers:
+        - name: {{ $process.name }}
+          image: {{ $engine.image }}
+          imagePullPolicy: IfNotPresent
+          command: ["bun", "run", {{ $process.command | quote }}]
+          {{- if $process.serves }}
+          ports:
+            - containerPort: {{ $engine.port }}
+              protocol: TCP
+          {{- end }}
+          env:
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: /tmp
+            - name: PORT
+              value: {{ $engine.port | quote }}
+            {{- if $process.serves }}
+            {{- include "crew.engineEnv" (dict "name" "SERVICE_NAME" "value" (include "crew.fullname" $top)) | nindent 12 }}
+            {{- include "crew.engineEnv" (dict "name" "SERVICE_NAMESPACE" "value" (include "crew.namespace" $top)) | nindent 12 }}
+            {{- end }}
+            {{- if contains "@" $engine.image }}
+            {{- include "crew.engineEnv" (dict "name" "VERSION" "value" ($engine.image | splitList "@" | last | trunc 19)) | nindent 12 }}
+            {{- end }}
+            {{- if $process.federates }}
+            {{- include "crew.engineEnv" (dict "name" "IDENTITY_TOKEN_PATH" "value" (printf "%s/token" $engine.serviceAccount.token.mountPath)) | nindent 12 }}
+            - name: NODE_EXTRA_CA_CERTS
+              value: {{ printf "%s/ca.crt" $engine.serviceAccount.token.mountPath | quote }}
+            {{- if $engine.serviceAccount.token.gcpAudience }}
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: {{ printf "%s/gcp-credentials.json" $engine.serviceAccount.token.mountPath | quote }}
+            {{- end }}
+            {{- if $engine.serviceAccount.token.kthxAudience }}
+            {{- include "crew.engineEnv" (dict "name" "KTHX_TOKEN_PATH" "value" (printf "%s/kthx-token" $engine.serviceAccount.token.mountPath)) | nindent 12 }}
+            {{- end }}
+            {{- if $engine.serviceAccount.token.mateAudience }}
+            {{- include "crew.engineEnv" (dict "name" "MATE_TOKEN_PATH" "value" (printf "%s/mate-token" $engine.serviceAccount.token.mountPath)) | nindent 12 }}
+            {{- end }}
+            {{- if $engine.serviceAccount.token.jwksConfigMap }}
+            {{- include "crew.engineEnv" (dict "name" "PROXY_JWKS_FILE" "value" (printf "%s/jwks.json" $engine.serviceAccount.token.mountPath)) | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- if $engine.hostname }}
+            {{- include "crew.engineEnv" (dict "name" "HOSTNAME" "value" $engine.hostname) | nindent 12 }}
+            {{- end }}
+            {{- if $engine.installation }}
+            {{- include "crew.engineEnv" (dict "name" "INSTALLATION_PATH" "value" "/etc/kthx/installation.yaml") | nindent 12 }}
+            {{- end }}
+            {{- if $engine.database.enabled }}
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "crew.databaseName" $top }}-app
+                  key: uri
+            {{- end }}
+            {{- range $engine.env }}
+            {{- if hasPrefix "KTHX_ENGINE_" .name }}
+            {{- include "crew.engineEnv" (dict "name" (trimPrefix "KTHX_ENGINE_" .name) "value" .value) | nindent 12 }}
+            {{- else }}
+            - name: {{ .name }}
+              value: {{ .value | quote }}
+            {{- end }}
+            {{- end }}
+          {{- with $engine.envFromSecret }}
+          envFrom:
+            - secretRef:
+                name: {{ . }}
+          {{- end }}
+          {{- if $process.serves }}
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: {{ $engine.port }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if $engine.installation }}
+            - name: installation
+              mountPath: /etc/kthx
+              readOnly: true
+            {{- end }}
+            {{- if $process.federates }}
+            - name: federated-identity
+              mountPath: {{ $engine.serviceAccount.token.mountPath }}
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml $process.resources | nindent 12 }}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsUser: 65532
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if $engine.installation }}
+        - name: installation
+          configMap:
+            name: {{ include "crew.fullname" $top }}-installation
+            items:
+              - key: installation.yaml
+                path: installation.yaml
+        {{- end }}
+        {{- if $process.federates }}
+        - name: federated-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: {{ $engine.serviceAccount.token.audience | quote }}
+                  expirationSeconds: {{ $engine.serviceAccount.token.expirationSeconds }}
+                  path: token
+              - configMap:
+                  name: {{ $engine.serviceAccount.token.caConfigMap }}
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              {{- if $engine.serviceAccount.token.gcpAudience }}
+              - serviceAccountToken:
+                  audience: {{ $engine.serviceAccount.token.gcpAudience | quote }}
+                  expirationSeconds: {{ $engine.serviceAccount.token.expirationSeconds }}
+                  path: gcp-token
+              - configMap:
+                  name: {{ include "crew.fullname" $top }}-federated-identity
+                  items:
+                    - key: gcp-credentials.json
+                      path: gcp-credentials.json
+              {{- end }}
+              {{- if $engine.serviceAccount.token.kthxAudience }}
+              - serviceAccountToken:
+                  audience: {{ $engine.serviceAccount.token.kthxAudience | quote }}
+                  expirationSeconds: {{ $engine.serviceAccount.token.expirationSeconds }}
+                  path: kthx-token
+              {{- end }}
+              {{- if $engine.serviceAccount.token.mateAudience }}
+              - serviceAccountToken:
+                  audience: {{ $engine.serviceAccount.token.mateAudience | quote }}
+                  expirationSeconds: {{ $engine.serviceAccount.token.expirationSeconds }}
+                  path: mate-token
+              {{- end }}
+              {{- if $engine.serviceAccount.token.jwksConfigMap }}
+              - configMap:
+                  name: {{ $engine.serviceAccount.token.jwksConfigMap }}
+                  items:
+                    - key: jwks.json
+                      path: jwks.json
+              {{- end }}
+        {{- end }}
+{{- end }}
+{{- end }}
