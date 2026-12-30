@@ -40,7 +40,7 @@ spec:
     partOfOverride: crew
     engine:
       enabled: true
-      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:6c5085db7664df589d43d06032ef29a150f59cc6456e613ccf5ecd0b80334ec6
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:48454db01a160e4bf2a0533c4e9a5925310b58ce505f2f1db5dcdfa45606efb3
       hostname: crew.kthx.dev
       env:
         - name: KTHX_ENGINE_PUBLIC_HOSTNAME
@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:c53b03e3fa1b64cd4cac4b92f313dae1eb9e54ba8e2e3038878b176f018a494e
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:3f2a4880ca0997cf7ec2cb300a07e8be7bae078495bf17a94fdb338a91ca8145
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
@@ -236,7 +236,7 @@ spec:
       ports:
         http: 8080
         web: 8081
-      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:330377c26ed72f6ab7c1fe398f00b25eba67c9384fa898460c3f2f3a2c3f7261
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
       env:
         - name: MATE_REX_HOST
           value: ${REX_FQDN}
@@ -716,7 +716,7 @@ spec:
                     protocol: TCP
       voice:
         enabled: true
-        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:49d83d643b3190218415befff89473e54193f25c8a606fac666a9e3efda0ae3d
+        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:9f2ce1f8e1a905c1baa9b801918fa3228a43eca139a616d6e20e02283b38aea5
         replicas: 1
         terminationGracePeriodSeconds: 10
         port: 8080
