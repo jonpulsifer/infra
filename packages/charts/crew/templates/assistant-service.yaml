@@ -9,6 +9,9 @@ metadata:
 spec:
   selector:
     app.kubernetes.io/name: {{ include "crew.fullname" . }}
+    {{- if .Values.engine.enabled }}
+    app.kubernetes.io/component: assistant
+    {{- end }}
   ports:
     - name: http
       port: {{ .Values.assistant.ports.http }}

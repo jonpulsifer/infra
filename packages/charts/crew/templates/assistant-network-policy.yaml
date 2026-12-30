@@ -10,6 +10,9 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: {{ include "crew.fullname" . }}
+      {{- if .Values.engine.enabled }}
+      app.kubernetes.io/component: assistant
+      {{- end }}
   {{- with .Values.assistant.networkPolicy.ingress }}
   ingress:
     {{- toYaml . | nindent 4 }}
