@@ -886,5 +886,16 @@ describe('web and optional services', () => {
     });
     expect(mixed.port).toBe(9092);
     expect(mixed.web.ownerLogin).toBe('fallback@example.test');
+
+    const withServiceLinks = readConfig({
+      ...minimal,
+      MATE_PORT: '8080',
+      CREW_PORT: 'tcp://10.11.239.140:3000',
+      CREW_SERVICE_HOST: '10.11.239.140',
+      CREW_SERVICE_PORT: '3000',
+      CREW_SERVICE_PORT_HTTP: '3000',
+      CREW_PORT_3000_TCP: 'tcp://10.11.239.140:3000',
+    });
+    expect(withServiceLinks.port).toBe(8080);
   });
 });
