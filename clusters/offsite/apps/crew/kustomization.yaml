@@ -1,0 +1,19 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - ca-bundle.yaml
+  - oidc-jwks.yaml
+  - kthx-route-grant.yaml
+  - rbac.yaml
+  - sandbox-rbac.yaml
+  - kthx-deployer.yaml
+  - external-secret.yaml
+  - radio-reader.yaml
+  - secret.sops.yaml
+  - people.sops.yaml
+  - git-mirror.yaml
+  - npm-cache.yaml
+  - turbo-cache.yaml
+  - oci-repository.yaml

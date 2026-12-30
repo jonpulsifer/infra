@@ -1,0 +1,22 @@
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: crew-radio-reader
+  namespace: crew
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: onepassword-connect
+  target:
+    name: crew-radio-reader
+    creationPolicy: Owner
+    template:
+      engineVersion: v2
+      mergePolicy: Replace
+      data:
+        sha256: '{{ if not (regexMatch "^[0-9a-f]{64}$" .password) }}{{ fail "invalid reader format" }}{{ end }}{{ .password | sha256sum }}'
+  data:
+    - secretKey: password
+      remoteRef: {key: radiopi0 radio reader, property: password}
