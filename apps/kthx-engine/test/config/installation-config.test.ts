@@ -127,10 +127,10 @@ policy:
       '../../../../clusters/offsite/apps/kthx-engine/helm-release.yaml',
     );
     const release = Bun.YAML.parse(await Bun.file(releasePath).text()) as {
-      spec: { values: { installation: Record<string, unknown> } };
+      spec: { values: { engine: { installation: Record<string, unknown> } } };
     };
     const config = parseInstallationConfig(
-      Bun.YAML.stringify(release.spec.values.installation),
+      Bun.YAML.stringify(release.spec.values.engine.installation),
       releasePath,
     );
     const federation = {

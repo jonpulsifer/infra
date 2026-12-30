@@ -20,7 +20,7 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 ## Declare the installation
 
-`clusters/offsite/apps/kthx-engine/` is the installation, and `packages/charts/kthx-engine/values.yaml` describes its values. A Target is where kthx deploys built apps.
+`clusters/offsite/apps/kthx-engine/` is the installation, and `packages/charts/crew/values.yaml` describes its `engine` values. A Target is where kthx deploys built apps.
 
 1. In `helm-release.yaml`, set `hostname` to `crew.kthx.dev`, `ingress.enabled` to `true`, and declare the concise `installation` block (clusters, GCP region/artifacts project, Cloudflare/Vercel connectors, DNS zone reach policy, build routes, and target order).
 

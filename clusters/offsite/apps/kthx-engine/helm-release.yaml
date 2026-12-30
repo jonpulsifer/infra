@@ -36,186 +36,190 @@ spec:
                             app.kubernetes.io/name: kthx-engine
                             app.kubernetes.io/component: web
   values:
-    image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:b67903fab45d59f5ac1b86372049a860037fd7cd20bfbe20a8b622a5bf9c9292
-    hostname: crew.kthx.dev
-    env:
-      - name: KTHX_ENGINE_PUBLIC_HOSTNAME
-        value: mcp.kthx.dev
-      - name: KTHX_HOOKS_HOSTNAME
-        value: hooks.kthx.dev
-      - name: KTHX_BUILDS_HOSTNAME
-        value: builds.kthx.dev
-      - name: KTHX_ENGINE_RESERVED_HOSTNAMES
-        value: kthx.dev,www.kthx.dev,docs.kthx.dev,hooks.kthx.dev,builds.kthx.dev,mcp.kthx.dev,crew.kthx.dev,oauth2-offsite.kthx.dev,oauth2-folly.kthx.dev
-      - name: KTHX_ENGINE_KTHX_URL
-        value: https://crew.kthx.dev
-      - name: KTHX_ENGINE_KTHX_ZONE
-        value: kthx.dev
-      - name: KTHX_ENGINE_OWNER_LOGIN
-        value: ${KTHX_OWNER_LOGIN}
-      - name: KTHX_ENGINE_MATE_UPSTREAM
-        value: http://mate.mate.svc.cluster.local:8081
-      - name: KTHX_ENGINE_KTHX_UPSTREAM
-        value: http://kthx.kthx.svc.cluster.local:8080
-      - name: KTHX_ENGINE_RADIO_FEED_PATH
-        value: /api/mate/radio-folly/
-      - name: KTHX_ENGINE_PROXY_ISSUER
-        value: https://oidc.lolwtf.ca/offsite
-      - name: KTHX_ENGINE_PROXY_AUDIENCE
-        value: kthx-engine
-      - name: KTHX_ENGINE_AGENT_SUBJECTS
-        value: system:serviceaccount:agentgateway:agentgateway
-    envFromSecret: kthx-engine-env
-    serviceAccount:
-      token:
-        gcpAudience: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
-        gcpImpersonationUrl: https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/kthx-engine-controller@bluenose.iam.gserviceaccount.com:generateAccessToken
-        caConfigMap: kthx-engine-ca-bundle
-        kthxAudience: kthx
-        mateAudience: mate
-        jwksConfigMap: oidc-jwks
-    ingress:
+    fullnameOverride: kthx-engine
+    partOfOverride: kthx-engine
+    engine:
       enabled: true
-      gatewayRef:
-        name: kthx-apps
-        namespace: kthx-apps
-        sectionName: kthx-apps-tls-kthx-dev
-      dnsControllerHoldout: lolwtf.ca/kthx-dnsendpoint
-    database:
-      enabled: true
-      instances: 2
-      size: 2Gi
-      name: spindrift
-      migration:
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:b67903fab45d59f5ac1b86372049a860037fd7cd20bfbe20a8b622a5bf9c9292
+      hostname: crew.kthx.dev
+      env:
+        - name: KTHX_ENGINE_PUBLIC_HOSTNAME
+          value: mcp.kthx.dev
+        - name: KTHX_HOOKS_HOSTNAME
+          value: hooks.kthx.dev
+        - name: KTHX_BUILDS_HOSTNAME
+          value: builds.kthx.dev
+        - name: KTHX_ENGINE_RESERVED_HOSTNAMES
+          value: kthx.dev,www.kthx.dev,docs.kthx.dev,hooks.kthx.dev,builds.kthx.dev,mcp.kthx.dev,crew.kthx.dev,oauth2-offsite.kthx.dev,oauth2-folly.kthx.dev
+        - name: KTHX_ENGINE_KTHX_URL
+          value: https://crew.kthx.dev
+        - name: KTHX_ENGINE_KTHX_ZONE
+          value: kthx.dev
+        - name: KTHX_ENGINE_OWNER_LOGIN
+          value: ${KTHX_OWNER_LOGIN}
+        - name: KTHX_ENGINE_MATE_UPSTREAM
+          value: http://mate.mate.svc.cluster.local:8081
+        - name: KTHX_ENGINE_KTHX_UPSTREAM
+          value: http://kthx.kthx.svc.cluster.local:8080
+        - name: KTHX_ENGINE_RADIO_FEED_PATH
+          value: /api/mate/radio-folly/
+        - name: KTHX_ENGINE_PROXY_ISSUER
+          value: https://oidc.lolwtf.ca/offsite
+        - name: KTHX_ENGINE_PROXY_AUDIENCE
+          value: kthx-engine
+        - name: KTHX_ENGINE_AGENT_SUBJECTS
+          value: system:serviceaccount:agentgateway:agentgateway
+      envFromSecret: kthx-engine-env
+      serviceAccount:
+        token:
+          gcpAudience: //iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/fml-pool/providers/offsite
+          gcpImpersonationUrl: https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/kthx-engine-controller@bluenose.iam.gserviceaccount.com:generateAccessToken
+          caConfigMap: kthx-engine-ca-bundle
+          kthxAudience: kthx
+          mateAudience: mate
+          jwksConfigMap: oidc-jwks
+      ingress:
         enabled: true
-    backup:
-      endpointURL: ${GARAGE_S3_ENDPOINT}
-      item: garage-${CLUSTER_NAME}
-      serverName: kthx-engine-db
-    reconciler:
-      enabled: true
-      resources:
-        requests:
-          memory: 512Mi
-          cpu: 100m
-        limits:
-          memory: 2Gi
-          cpu: 1000m
-    web:
-      replicas: 2
-      resources:
-        requests:
-          memory: 256Mi
-          cpu: 100m
-        limits:
-          memory: 768Mi
-          cpu: 1000m
-    installation:
-      name: offsite
-      clusters:
-        - name: offsite
-          controlPlane: true
-          tunnelHostname: 3f90ee1e-5250-410d-8488-4eae5bc6843d.cfargotunnel.com
-          reachableRegistries:
-            - ghcr.io
-          externalAuth:
-            name: oauth2-proxy-authz
-            namespace: oauth2-proxy
-            port: 4181
-        - name: folly
-          apiServer: https://folly.lolwtf.ca:6443
-          reachableRegistries:
-            - ghcr.io/jonpulsifer
-          externalAuth:
-            name: oauth2-proxy-authz
-            namespace: oauth2-proxy
-            port: 4181
-      gcp:
-        name: bluenose
-        region: northamerica-northeast1
-        artifactsProject: trusted-builds
-        sourceBucket: bluenose-kthx-engine-source
-        network: spindrift-vessel
-        serviceAccount: spindrift-runtime@bluenose.iam.gserviceaccount.com
-        reachableRegistries:
-          - northamerica-northeast1-docker.pkg.dev
-      vercel:
-        name: jonpulsifer
-        team: jonpulsifer
-      cloudflare:
-        name: fml
-        account: d7f641bb9f4b9de593f721ad06989dbe
-      dns:
-        zones:
-          - name: lolwtf.dev
-            reaches: [private, public]
-          - name: lolwtf.ca
-            reaches: [private, public]
-          - name: embarrassing.ca
-            reaches: [public]
-          - name: wishin.app
-            reaches: [public]
-          - name: clankerbanker.ca
-            reaches: [public]
-          - name: kthx.dev
-            reaches: [public]
-      charts:
-        app: oci://ghcr.io/jonpulsifer/charts/kthx-app
-      supplyChain:
-        registry:
-          - ghcr.io/jonpulsifer
-          - docker.io/jonpulsifer
-          - northamerica-northeast1-docker.pkg.dev/trusted-builds/i
-        verifier: ghcr.io/jonpulsifer/spindrift-verifier
-      github:
-        appSlug: kthx-bot
-        accounts:
-          - jonpulsifer
-          - homelab-ng
-        buildWorkflow: jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@main
-      build:
-        routes:
-          - name: hosted
-            adapter: github-actions
-            sealPublicKey: |-
-              -----BEGIN PUBLIC KEY-----
-              MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA12eIAj8sBPOEpx0AxnRs
-              sIqzP9Q4XrdDuWfw84/l0lfTbomnFxLGiD/0IG43unx0ENCkKt2gdX5BSU3bkv+0
-              wYCYX5VPpxE4CeB8DBm7WtFlcQBYDc63GE5ckSzuZnDvCh3yioid/6Sx3jZixntn
-              Ec/PxGnDxaWNucrBdE//Afd9PplpiD/xrE39sZFH2bd0QKM4N52xjdQb3vWf6BOZ
-              6J0Fk2YzvyZotPoFj9tatWZtKk/OkK7HPHWP0ywF7+RjIYacD6vA/rX1B6AESm4N
-              6bEkH2BBGlgodXUdLFgtw/kibZXvPTmQ6LaQOgcCkD8yZUZboXDLbexQtcrkzEk/
-              zAFV3k86mu4KQFHXf3R5RlH+oaQruodAtg85DK3hmo+xy+/kZahmQfsUk+G8hn3H
-              eM3QA+ePJf2Eol/NgH2JcvV/GkMCyplQB2d6qAG5ORX3b04sLb42477ZOUnsn0KS
-              ooZ+FT5a7s2R7XVPTB5xkADSCOjzngjmH2rIE4/Sx3gOA9JDEDbbqCbccK0j2x1X
-              JRG98fTJk71FnTOYVy5NJd0GistEFuORMAEOkXFsV6S33rG6HtY11llhH+t3zeym
-              DAhHb7z7lrtu51TCnyUqMG8bjlvfdxzcOc2cHDRi8Uv+NC8hWXPobM55vQ+Y6R7S
-              qJB6IkdoFagB7FL/93/MJm0CAwEAAQ==
-              -----END PUBLIC KEY-----
-          - name: managed
-            adapter: cloud-build
-            project: trusted-builds
-            region: northamerica-northeast1
-            image: moby/buildkit:v0.32.2@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
-          - name: pool
-            adapter: bosun
-            class: skiff-build-xl
-            provenanceBuilderId: https://bosun.lolwtf.ca/skiff
+        gatewayRef:
+          name: kthx-apps
+          namespace: kthx-apps
+          sectionName: kthx-apps-tls-kthx-dev
+        dnsControllerHoldout: lolwtf.ca/kthx-dnsendpoint
+      database:
+        enabled: true
+        instances: 2
+        size: 2Gi
+        name: spindrift
+        migration:
+          enabled: true
+      backup:
+        endpointURL: ${GARAGE_S3_ENDPOINT}
+        item: garage-${CLUSTER_NAME}
+        serverName: kthx-engine-db
+      reconciler:
+        enabled: true
+        resources:
+          requests:
+            memory: 512Mi
+            cpu: 100m
+          limits:
+            memory: 2Gi
+            cpu: 1000m
+      web:
+        replicas: 2
+        resources:
+          requests:
+            memory: 256Mi
+            cpu: 100m
+          limits:
+            memory: 768Mi
+            cpu: 1000m
+      installation:
+        name: offsite
+        clusters:
           - name: offsite
-            adapter: in-cluster
-            image: docker.io/moby/buildkit:v0.34.0-rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855
-            nodeSelector:
-              lolwtf.ca/sandbox: "true"
-            tolerations:
-              - key: lolwtf.ca/sandbox
-                operator: Equal
-                value: "true"
-                effect: NoSchedule
-      policy:
-        targetOrder:
-          - offsite/kubernetes
-          - folly/kubernetes
-          - bluenose/cloudrun
-          - bluenose/static
-          - jonpulsifer/vercel
-          - fml/cloudflare-pages
+            controlPlane: true
+            tunnelHostname: 3f90ee1e-5250-410d-8488-4eae5bc6843d.cfargotunnel.com
+            reachableRegistries:
+              - ghcr.io
+            externalAuth:
+              name: oauth2-proxy-authz
+              namespace: oauth2-proxy
+              port: 4181
+          - name: folly
+            apiServer: https://folly.lolwtf.ca:6443
+            reachableRegistries:
+              - ghcr.io/jonpulsifer
+            externalAuth:
+              name: oauth2-proxy-authz
+              namespace: oauth2-proxy
+              port: 4181
+        gcp:
+          name: bluenose
+          region: northamerica-northeast1
+          artifactsProject: trusted-builds
+          sourceBucket: bluenose-kthx-engine-source
+          network: spindrift-vessel
+          serviceAccount: spindrift-runtime@bluenose.iam.gserviceaccount.com
+          reachableRegistries:
+            - northamerica-northeast1-docker.pkg.dev
+        vercel:
+          name: jonpulsifer
+          team: jonpulsifer
+        cloudflare:
+          name: fml
+          account: d7f641bb9f4b9de593f721ad06989dbe
+        dns:
+          zones:
+            - name: lolwtf.dev
+              reaches: [private, public]
+            - name: lolwtf.ca
+              reaches: [private, public]
+            - name: embarrassing.ca
+              reaches: [public]
+            - name: wishin.app
+              reaches: [public]
+            - name: clankerbanker.ca
+              reaches: [public]
+            - name: kthx.dev
+              reaches: [public]
+        charts:
+          app: oci://ghcr.io/jonpulsifer/charts/kthx-app
+        supplyChain:
+          registry:
+            - ghcr.io/jonpulsifer
+            - docker.io/jonpulsifer
+            - northamerica-northeast1-docker.pkg.dev/trusted-builds/i
+          verifier: ghcr.io/jonpulsifer/spindrift-verifier
+        github:
+          appSlug: kthx-bot
+          accounts:
+            - jonpulsifer
+            - homelab-ng
+          buildWorkflow: jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@main
+        build:
+          routes:
+            - name: hosted
+              adapter: github-actions
+              sealPublicKey: |-
+                -----BEGIN PUBLIC KEY-----
+                MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA12eIAj8sBPOEpx0AxnRs
+                sIqzP9Q4XrdDuWfw84/l0lfTbomnFxLGiD/0IG43unx0ENCkKt2gdX5BSU3bkv+0
+                wYCYX5VPpxE4CeB8DBm7WtFlcQBYDc63GE5ckSzuZnDvCh3yioid/6Sx3jZixntn
+                Ec/PxGnDxaWNucrBdE//Afd9PplpiD/xrE39sZFH2bd0QKM4N52xjdQb3vWf6BOZ
+                6J0Fk2YzvyZotPoFj9tatWZtKk/OkK7HPHWP0ywF7+RjIYacD6vA/rX1B6AESm4N
+                6bEkH2BBGlgodXUdLFgtw/kibZXvPTmQ6LaQOgcCkD8yZUZboXDLbexQtcrkzEk/
+                zAFV3k86mu4KQFHXf3R5RlH+oaQruodAtg85DK3hmo+xy+/kZahmQfsUk+G8hn3H
+                eM3QA+ePJf2Eol/NgH2JcvV/GkMCyplQB2d6qAG5ORX3b04sLb42477ZOUnsn0KS
+                ooZ+FT5a7s2R7XVPTB5xkADSCOjzngjmH2rIE4/Sx3gOA9JDEDbbqCbccK0j2x1X
+                JRG98fTJk71FnTOYVy5NJd0GistEFuORMAEOkXFsV6S33rG6HtY11llhH+t3zeym
+                DAhHb7z7lrtu51TCnyUqMG8bjlvfdxzcOc2cHDRi8Uv+NC8hWXPobM55vQ+Y6R7S
+                qJB6IkdoFagB7FL/93/MJm0CAwEAAQ==
+                -----END PUBLIC KEY-----
+            - name: managed
+              adapter: cloud-build
+              project: trusted-builds
+              region: northamerica-northeast1
+              image: moby/buildkit:v0.32.2@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+            - name: pool
+              adapter: bosun
+              class: skiff-build-xl
+              provenanceBuilderId: https://bosun.lolwtf.ca/skiff
+            - name: offsite
+              adapter: in-cluster
+              image: docker.io/moby/buildkit:v0.34.0-rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855
+              nodeSelector:
+                lolwtf.ca/sandbox: "true"
+              tolerations:
+                - key: lolwtf.ca/sandbox
+                  operator: Equal
+                  value: "true"
+                  effect: NoSchedule
+        policy:
+          targetOrder:
+            - offsite/kubernetes
+            - folly/kubernetes
+            - bluenose/cloudrun
+            - bluenose/static
+            - jonpulsifer/vercel
+            - fml/cloudflare-pages

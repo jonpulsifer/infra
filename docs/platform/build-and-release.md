@@ -59,7 +59,7 @@ The daily run rebuilds images behind `main` and skips unreadable pins. It applie
 
 ### Helm charts
 
-`.github/workflows/spindrift-charts.yml` publishes `packages/charts/kthx-engine/` and `packages/charts/kthx-app/` to GHCR, and their OCIRepository objects pin a version tag. Flux loads the other charts in `packages/charts/` from the `infra` GitRepository with `reconcileStrategy: Revision`, so it re-renders them on each commit to `main`. Under `clusters/`, Renovate skips first-party images and charts.
+`.github/workflows/spindrift-charts.yml` publishes `packages/charts/crew/`, `packages/charts/kthx-engine/` and `packages/charts/kthx-app/` to GHCR, and their OCIRepository objects pin a version tag. Flux loads the other charts in `packages/charts/` from the `infra` GitRepository with `reconcileStrategy: Revision`, so it re-renders them on each commit to `main`. Under `clusters/`, Renovate skips first-party images and charts.
 
 ## Renovate
 
