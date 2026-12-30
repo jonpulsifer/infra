@@ -322,7 +322,7 @@ describe('ingress isolation and offline JWKS', () => {
     expect(names).not.toContain('KTHX_TAILNET_PROXIES');
 
     const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    expect(from).toHaveLength(4);
+    expect(from).toHaveLength(5);
     expect(
       from.some(
         (entry: any) =>
@@ -352,6 +352,15 @@ describe('ingress isolation and offline JWKS', () => {
             'kubernetes.io/metadata.name'
           ] === 'mate' &&
           entry.podSelector?.matchLabels['app.kubernetes.io/name'] === 'mate',
+      ),
+    ).toBe(true);
+    expect(
+      from.some(
+        (entry: any) =>
+          entry.namespaceSelector?.matchLabels[
+            'kubernetes.io/metadata.name'
+          ] === 'crew' &&
+          entry.podSelector?.matchLabels['app.kubernetes.io/name'] === 'crew',
       ),
     ).toBe(true);
     expect(

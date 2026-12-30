@@ -33,6 +33,12 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: mate
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: crew
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: crew
       ports:
         - port: {{ .Values.port }}
           protocol: TCP

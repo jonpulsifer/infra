@@ -19,6 +19,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: mate
             app.kubernetes.io/name: mate
+        - matchLabels:
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: crew
       toPorts:
         - ports:
             - port: "443"
@@ -90,6 +93,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: mate
             app.kubernetes.io/name: mate
+        - matchLabels:
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: crew
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

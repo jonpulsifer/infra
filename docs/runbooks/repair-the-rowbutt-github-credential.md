@@ -102,7 +102,7 @@ If the `jonpulsifer` App is deleted or unusable, do this procedure. `<slug>` is 
 4. Install the App on the `jonpulsifer` account, for the `infra` repository only.
 5. Open a pull request that sets these values (Crew resolves the App's `<slug>[bot]` login and noreply address from GitHub automatically):
 
-   - `MATE_GITHUB_APP_ID` in `clusters/offsite/apps/mate/deployment.yaml`: the App ID
+   - `MATE_GITHUB_APP_ID` in `clusters/offsite/apps/mate/helm-release.yaml`: the App ID
    - `jonpulsifer[bot]` in `atlantis_users` in `clusters/offsite/apps/atlantis/policies/only-me.rego`: `<slug>[bot]`
    - `jonpulsifer[bot]` in `atlantis_appliers` in `clusters/offsite/apps/atlantis/policies/appliers.rego`: `<slug>[bot]`
 

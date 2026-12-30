@@ -200,5 +200,5 @@ A background handoff updates the assignment without starting a Coordinator turn.
 ## Reference
 
 - [Crew operations](../mate.md#operate)
-- Deployment: `clusters/offsite/apps/mate/deployment.yaml`
+- Deployment: `clusters/offsite/apps/mate/helm-release.yaml`
 - Alerts: `clusters/offsite/monitoring/mate-rules.yaml`
