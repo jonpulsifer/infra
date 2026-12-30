@@ -22,13 +22,13 @@ tofu -chdir=terraform/modules/talos-cluster validate
 | ---- | ------- |
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.11 |
 | <a name="requirement_onepassword"></a> [onepassword](#requirement\_onepassword) | ~> 3.0 |
-| <a name="requirement_talos"></a> [talos](#requirement\_talos) | ~> 0.12 |
+| <a name="requirement_talos"></a> [talos](#requirement\_talos) | 0.13.0-beta.1 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_talos"></a> [talos](#provider\_talos) | ~> 0.12 |
+| <a name="provider_talos"></a> [talos](#provider\_talos) | 0.13.0-beta.1 |
 | <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 
 ## Modules
@@ -41,11 +41,11 @@ tofu -chdir=terraform/modules/talos-cluster validate
 
 | Name | Type |
 | ---- | ---- |
-| [talos_cluster.this](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/cluster) | resource |
-| [talos_image_factory_schematic.this](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/image_factory_schematic) | resource |
-| [talos_machine.controlplane](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/machine) | resource |
-| [talos_machine.joining](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/machine) | resource |
-| [talos_machine.worker](https://registry.terraform.io/providers/siderolabs/talos/latest/docs/resources/machine) | resource |
+| [talos_cluster.this](https://registry.terraform.io/providers/siderolabs/talos/0.13.0-beta.1/docs/resources/cluster) | resource |
+| [talos_image_factory_schematic.this](https://registry.terraform.io/providers/siderolabs/talos/0.13.0-beta.1/docs/resources/image_factory_schematic) | resource |
+| [talos_machine.controlplane](https://registry.terraform.io/providers/siderolabs/talos/0.13.0-beta.1/docs/resources/machine) | resource |
+| [talos_machine.joining](https://registry.terraform.io/providers/siderolabs/talos/0.13.0-beta.1/docs/resources/machine) | resource |
+| [talos_machine.worker](https://registry.terraform.io/providers/siderolabs/talos/0.13.0-beta.1/docs/resources/machine) | resource |
 | [terraform_data.install](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 
 ## Inputs
@@ -59,7 +59,7 @@ tofu -chdir=terraform/modules/talos-cluster validate
 | <a name="input_extra_kernel_args"></a> [extra\_kernel\_args](#input\_extra\_kernel\_args) | Kernel arguments baked into the schematic (UKI installs cannot change them any other way). | `list(string)` | `[]` | no |
 | <a name="input_kubernetes_version"></a> [kubernetes\_version](#input\_kubernetes\_version) | Kubernetes version, e.g. v1.36.3. Changing it runs upgrade-k8s through talos\_cluster. | `string` | n/a | yes |
 | <a name="input_nameservers"></a> [nameservers](#input\_nameservers) | The resolvers of a node with a static address. | `list(string)` | `[]` | no |
-| <a name="input_nodes"></a> [nodes](#input\_nodes) | Every machine in the cluster, keyed by hostname. | <pre>map(object({<br/>    address     = string<br/>    role        = string # controlplane | worker<br/>    install     = string # CEL disk selector, e.g. disk.dev_path == "/dev/sda"<br/>    reboot_mode = optional(string, "DEFAULT")<br/>    patches     = optional(list(string), [])<br/>    labels      = optional(map(string), {})<br/>    taints      = optional(map(string), {}) # key => "value:Effect"<br/>    # Replaces the Image Factory installer. Tag it with talos_version and no<br/>    # digest, or Create upgrades the node.<br/>    installer_image = optional(string)<br/>    # A change replaces the node's talos_machine (see nodes.tf).<br/>    install_generation = optional(string)<br/>    # Replaces the bundle's bootstrap token in a worker's config. A worker<br/>    # that joins with a token another system creates for its install alone<br/>    # gets one no Secret holds, so the config this root applies leaves no<br/>    # lasting join credential on its disk.<br/>    bootstrap_token = optional(string)<br/>  }))</pre> | n/a | yes |
+| <a name="input_nodes"></a> [nodes](#input\_nodes) | Every machine in the cluster, keyed by hostname. | <pre>map(object({<br/>    address            = string<br/>    role               = string<br/>    install            = string<br/>    reboot_mode        = optional(string, "DEFAULT")<br/>    patches            = optional(list(string), [])<br/>    labels             = optional(map(string), {})<br/>    taints             = optional(map(string), {})<br/>    installer_image    = optional(string)<br/>    install_generation = optional(string)<br/>    bootstrap_token    = optional(string)<br/>  }))</pre> | n/a | yes |
 | <a name="input_op_vault"></a> [op\_vault](#input\_op\_vault) | 1Password vault UUID that holds the secrets bundle. The Atlantis service account must read it. | `string` | n/a | yes |
 | <a name="input_secrets_item_uuid"></a> [secrets\_item\_uuid](#input\_secrets\_item\_uuid) | UUID of the 1Password Secure Note whose note is this cluster's secrets.yaml (talosctl gen secrets shape, with the imported service-account signing key). | `string` | n/a | yes |
 | <a name="input_site"></a> [site](#input\_site) | Cluster site (folly or offsite). Selects the topology ConfigMap. | `string` | n/a | yes |

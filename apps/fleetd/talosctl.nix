@@ -4,7 +4,7 @@
   fetchurl,
 }:
 let
-  version = "1.14.5";
+  version = "1.15.0";
   arch =
     {
       x86_64-linux = "amd64";
@@ -13,8 +13,8 @@ let
     .${stdenvNoCC.hostPlatform.system};
   sha256 =
     {
-      amd64 = "ff432b68986709e6b69c563a08a2ced4232d5196b0dccd6d2e783e9d714d7d7d";
-      arm64 = "dfd3aa33c3159810e216fc39afb685d4d120c8f2728e017d8c7f7635d3139382";
+      amd64 = "609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da";
+      arm64 = "039f7b831dabb96a7811d9e7330a974e9cbf16d6e6f81406a54b1a47ec146399";
     }
     .${arch};
 in

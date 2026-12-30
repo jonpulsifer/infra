@@ -100,17 +100,26 @@ fi
 
 talosctl gen secrets -o "$work/secrets.yaml" >/dev/null
 
+talos_provider_version=$(awk '/^provider "registry\.opentofu\.org\/siderolabs\/talos"/ { in_block = 1; next } in_block && /^[[:space:]]*version[[:space:]]*=/ { gsub(/"/, "", $3); print $3; exit }' "$repo_root/$root_rel/.terraform.lock.hcl")
+if [[ -z "$talos_provider_version" ]]; then
+  echo "no locked siderolabs/talos provider version in $root_rel/.terraform.lock.hcl" >&2
+  exit 1
+fi
+
 render="$work/render"
 mkdir -p "$render"
 cp "$repo_root/$root_rel/.terraform.lock.hcl" "$render/"
-cat >"$render/main.tf" <<'EOF'
+cat >"$render/main.tf" <<EOF
 terraform {
   required_providers {
     talos = {
-      source = "siderolabs/talos"
+      source  = "siderolabs/talos"
+      version = "$talos_provider_version"
     }
   }
 }
+EOF
+cat >>"$render/main.tf" <<'EOF'
 
 variable "inputs_file" {
   type = string

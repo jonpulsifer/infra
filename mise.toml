@@ -22,7 +22,7 @@ rust = { version = "1.101.0", lazy = true }
 shellcheck = { version = "0.12.0", lazy = true }
 shfmt = { version = "3.15.0", lazy = true }
 sops = { version = "3.13.3", lazy = true }
-talosctl = { version = "1.14.8", lazy = true }
+talosctl = { version = "1.15.0", lazy = true }
 terraform-docs = { version = "0.25.1", lazy = true }
 trivy = { version = "0.77.0", lazy = true }
 yq = { version = "4.55.1", lazy = true }
