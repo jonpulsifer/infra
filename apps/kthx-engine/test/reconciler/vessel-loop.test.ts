@@ -302,9 +302,6 @@ describe('one pass over the boundaries', () => {
     expect(
       row.prerequisites?.find((item) => item.name === 'SOURCE_BUCKET')?.met,
     ).toBe(true);
-    for (const item of row.prerequisites ?? []) {
-      expect(item.remediation).toBeUndefined();
-    }
   });
 });
 

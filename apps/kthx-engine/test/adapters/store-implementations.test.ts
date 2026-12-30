@@ -4,26 +4,9 @@ import {
   secretIdFor,
 } from '../../src/adapters/store/gcp-secret-manager.ts';
 import { StoreRequestError } from '../../src/adapters/store/http.ts';
-import {
-  ITEM_SECTION,
-  OnePasswordStore,
-} from '../../src/adapters/store/onepassword.ts';
-import { FakeOnePasswordConnect } from '../harness/fakes/onepassword-connect.ts';
 import { FakeSecretManager } from '../harness/fakes/secret-manager-api.ts';
 
 const scope = { app: 'invoices', component: 'web', target: 'metal' };
-const other = { app: 'invoices', component: 'web', target: 'cloud' };
-
-function onepassword(token = 'connect-token') {
-  const connect = new FakeOnePasswordConnect();
-  const store = new OnePasswordStore({
-    baseUrl: connect.baseUrl,
-    vault: connect.vault,
-    token: () => token,
-    fetch: connect.fetch,
-  });
-  return { connect, store };
-}
 
 function secretManager(token = 'federated-token') {
   const api = new FakeSecretManager();
@@ -35,132 +18,6 @@ function secretManager(token = 'federated-token') {
   });
   return { api, store };
 }
-
-describe('1Password over Connect', () => {
-  test('a put creates a new item rather than editing one', async () => {
-    const { connect, store } = onepassword();
-    await store.put(scope, 'DATABASE_URL', 'one');
-    await store.put(scope, 'DATABASE_URL', 'two');
-
-    expect(connect.itemCount).toBe(2);
-    expect(
-      connect.requests.filter((request) => request.method === 'POST'),
-    ).toHaveLength(2);
-    expect(
-      connect.requests.some(
-        (request) => request.method === 'PATCH' || request.method === 'PUT',
-      ),
-    ).toBe(false);
-  });
-
-  test('the value is written concealed, labelled with the variable', async () => {
-    const { connect, store } = onepassword();
-    const reference = await store.put(scope, 'DATABASE_URL', 'postgres://x');
-
-    const created = connect.requests.find(
-      (request) => request.method === 'POST',
-    );
-    expect(created?.body).toMatchObject({
-      vault: { id: connect.vault },
-      category: 'API_CREDENTIAL',
-      title: 'invoices/web/metal/DATABASE_URL',
-      sections: [{ id: ITEM_SECTION }],
-      fields: [
-        {
-          type: 'CONCEALED',
-          label: 'DATABASE_URL',
-          value: 'postgres://x',
-          section: { id: ITEM_SECTION },
-        },
-      ],
-    });
-    expect(connect.valueOf(reference.version)).toBe('postgres://x');
-  });
-
-  test('reads back the variable it wrote, not a category default', async () => {
-    const { connect, store } = onepassword();
-    const reference = await store.put(scope, 'DATABASE_URL', 'postgres://x');
-
-    const item = (await connect
-      .fetch(
-        new Request(
-          `${connect.baseUrl}/v1/vaults/${connect.vault}/items/${reference.version}`,
-          { headers: { Authorization: 'Bearer connect-token' } },
-        ),
-      )
-      .then((response) => response.json())) as {
-      fields: { label?: string; type?: string }[];
-    };
-    expect(item.fields[0]?.label).not.toBe('DATABASE_URL');
-    expect(item.fields.map((field) => field.label)).toContain('credential');
-
-    const described = await store.describe(reference);
-    expect(described?.key).toBe('DATABASE_URL');
-  });
-
-  test('an item without a Spindrift field is not one this store wrote', async () => {
-    const { connect, store } = onepassword();
-    const created = (await connect
-      .fetch(
-        new Request(`${connect.baseUrl}/v1/vaults/${connect.vault}/items`, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer connect-token' },
-          body: JSON.stringify({
-            vault: { id: connect.vault },
-            title: 'invoices/web/metal/DATABASE_URL',
-            category: 'LOGIN',
-            fields: [],
-          }),
-        }),
-      )
-      .then((response) => response.json())) as { id: string };
-
-    expect(
-      await store.describe({
-        key: 'invoices/web/metal/DATABASE_URL',
-        version: created.id,
-      }),
-    ).toBeNull();
-  });
-
-  test('never reads a value back', async () => {
-    const { connect, store } = onepassword();
-    const reference = await store.put(scope, 'DATABASE_URL', 'secret');
-    await store.describe(reference);
-    await store.versions(scope, 'DATABASE_URL');
-
-    const described = await store.describe(reference);
-    expect(described).not.toBeNull();
-    expect(JSON.stringify(described)).not.toContain('secret');
-    expect(connect.requests.every((request) => request.method !== 'PUT')).toBe(
-      true,
-    );
-  });
-
-  test('two Targets do not share an item', async () => {
-    const { store } = onepassword();
-    const metal = await store.put(scope, 'DATABASE_URL', 'one');
-    const cloud = await store.put(other, 'DATABASE_URL', 'two');
-
-    expect(metal.key).not.toBe(cloud.key);
-    expect(await store.versions(scope, 'DATABASE_URL')).toHaveLength(1);
-  });
-
-  test('a reference whose item was retitled is reported absent', async () => {
-    const { store } = onepassword();
-    const reference = await store.put(scope, 'DATABASE_URL', 'one');
-    const moved = { ...reference, key: 'invoices/web/metal/OTHER' };
-
-    expect(await store.describe(moved)).toBeNull();
-  });
-
-  test('a rejected token is a fault, not an empty answer', async () => {
-    const { store } = onepassword('wrong-token');
-    expect(store.put(scope, 'DATABASE_URL', 'one')).rejects.toThrow(
-      StoreRequestError,
-    );
-  });
-});
 
 describe('Secret Manager', () => {
   test('creates the secret once and then only adds versions', async () => {
@@ -358,34 +215,5 @@ describe('the store fakes refuse what the real APIs refuse', () => {
       expect(response.status).toBe(400);
     }
     expect(api.secretCount).toBe(0);
-  });
-
-  test('Connect refuses a create with no vault or no category', async () => {
-    const connect = new FakeOnePasswordConnect();
-    const bodies = [
-      { title: 'invoices/web/metal/TOKEN', category: 'API_CREDENTIAL' },
-      { title: 'invoices/web/metal/TOKEN', vault: { id: connect.vault } },
-      {
-        title: 'invoices/web/metal/TOKEN',
-        vault: { id: 'another-vault' },
-        category: 'API_CREDENTIAL',
-      },
-      {
-        title: 'invoices/web/metal/TOKEN',
-        vault: { id: connect.vault },
-        category: 'NOT_A_CATEGORY',
-      },
-    ];
-    for (const body of bodies) {
-      const response = await connect.fetch(
-        new Request(`${connect.baseUrl}/v1/vaults/${connect.vault}/items`, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer connect-token' },
-          body: JSON.stringify(body),
-        }),
-      );
-      expect(response.status).toBe(422);
-    }
-    expect(connect.itemCount).toBe(0);
   });
 });

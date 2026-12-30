@@ -201,8 +201,6 @@ test('embedded Targets opens checks on deep link, updates mounted selection, and
       'Cloudflare',
       'Kubernetes',
       'Target suggestion order',
-      'Finish setup',
-      'Add a cluster',
     ]) {
       expect(screen.host.textContent).toContain(text);
     }
@@ -216,7 +214,8 @@ test('embedded Targets opens checks on deep link, updates mounted selection, and
     ).toBe('false');
 
     await screen.render(targets(waiting.id));
-    expect(selected()?.textContent).toContain('setup needed');
+    expect(selected()?.textContent).toContain('disconnected');
+    expect(selected()?.textContent).toContain('Static hosting needs setup');
     expect(screen.host.textContent).not.toContain('Target not found');
 
     await screen.render(targets('missing'));

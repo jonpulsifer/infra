@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { connectRepository } from '../../src/commands/repositories/connect.ts';
-import { connectTarget } from '../../src/commands/targets/connect.ts';
 import type {
   AdapterRegistry,
   CommandContext,
@@ -12,7 +11,11 @@ import { commandRoutes, pathFor } from '../../src/web/dispatch.ts';
 import { withIsolatedDatabase } from '../harness/db.ts';
 import { FakeDeployAdapter } from '../harness/fakes/deploy-adapter.ts';
 import { FakeGitHub } from '../harness/fakes/github-api.ts';
-import { clusterInput, fixtureManifest } from '../harness/installation.ts';
+import {
+  clusterInput,
+  fixtureManifest,
+  seedTarget,
+} from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
 const NOW = new Date('2026-07-28T12:00:00.000Z');
@@ -92,7 +95,7 @@ describe('listTargets and listRepositories over route boundary', () => {
 
   test('listTargets returns persisted targets and options for authenticated user', async () => {
     const ctx = await makeContext(null);
-    await connectTarget(clusterInput({ vessel: 'folly-cluster' }), ctx);
+    await seedTarget(clusterInput({ vessel: 'folly-cluster' }), ctx);
 
     const routes = serve(ctx, true);
     const res = await routes[pathFor('listTargets')]!(
@@ -117,7 +120,7 @@ describe('listTargets and listRepositories over route boundary', () => {
 
   test('listTargets reports prerequisite failure details for unhealthy targets over HTTP', async () => {
     const ctx = await makeContext(null);
-    await connectTarget(clusterInput({ vessel: 'unhealthy-cluster' }), ctx);
+    await seedTarget(clusterInput({ vessel: 'unhealthy-cluster' }), ctx);
 
     const [unhealthyVessel] = await ctx.db
       .select({ id: schema.vessels.id })

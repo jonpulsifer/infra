@@ -5,7 +5,12 @@ import type {
   ComponentKind,
   Platform,
 } from '../../domain/desired-state.ts';
-import type { RegistryAuth } from '../../storage/registry-credentials.ts';
+export interface RegistryAuth {
+  readonly host: string;
+  readonly username: string;
+  readonly secret: string;
+}
+
 import type { FailureReason } from '../deploy/contract.ts';
 
 export type BuildOrigin =

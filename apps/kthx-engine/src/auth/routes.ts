@@ -12,9 +12,7 @@ import {
   type CredentialAdminDeps,
   completeAddPasskey,
   credentialSettings,
-  linkGatewayIdentity,
   removePasskey,
-  unlinkGatewayIdentity,
 } from './credential-admin.ts';
 import {
   beginEnrolment,
@@ -315,16 +313,6 @@ export function authRoutes(
       humanPost(request, deps, removePasskeyInput, (input, principal) =>
         removePasskey(deps, principal, input),
       ),
-
-    'gateway/link': (request) =>
-      ownerPost(request, deps, assertionInput, (input, principal) =>
-        linkGatewayIdentity(deps, principal, request, input),
-      ),
-
-    'gateway/unlink': (request) =>
-      ownerPost(request, deps, assertionInput, (input, principal) =>
-        unlinkGatewayIdentity(deps, principal, input),
-      ),
   };
 
   return Object.fromEntries(
@@ -374,28 +362,6 @@ async function withAdmin(
   });
 }
 
-async function withOwner(
-  request: Request,
-  deps: GatewayDeps,
-  run: (principal: Principal) => Promise<Response>,
-): Promise<Response> {
-  return withHuman(request, deps, (principal) => {
-    if (
-      (deps.owner && principal.id !== deps.owner.id) ||
-      principal.installationOwner === false ||
-      (principal.role !== undefined && principal.role !== 'admin')
-    ) {
-      return Promise.resolve(
-        refuse(
-          'GATEWAY_IDENTITY_UNLINKED',
-          'credential settings require the installation owner',
-        ),
-      );
-    }
-    return run(principal);
-  });
-}
-
 async function humanPost<Schema extends z.ZodType>(
   request: Request,
   deps: GatewayDeps,
@@ -406,20 +372,6 @@ async function humanPost<Schema extends z.ZodType>(
   ) => Promise<AuthResult<unknown>>,
 ): Promise<Response> {
   return withHuman(request, deps, (principal) =>
-    post(request, schema, (input) => run(input, principal)),
-  );
-}
-
-async function ownerPost<Schema extends z.ZodType>(
-  request: Request,
-  deps: GatewayDeps,
-  schema: Schema,
-  run: (
-    input: z.infer<Schema>,
-    principal: Principal,
-  ) => Promise<AuthResult<unknown>>,
-): Promise<Response> {
-  return withOwner(request, deps, (principal) =>
     post(request, schema, (input) => run(input, principal)),
   );
 }

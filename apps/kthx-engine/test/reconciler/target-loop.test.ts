@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { resolveComponentPlacement } from '../../src/commands/apps/resolve-placement.ts';
-import { connectTarget } from '../../src/commands/targets/connect.ts';
 import type {
   AdapterRegistry,
   Clock,
@@ -21,6 +20,7 @@ import {
   clusterInput,
   fixtureManifest,
   insertVessel,
+  seedTarget,
   targetValues,
 } from '../harness/installation.ts';
 
@@ -220,7 +220,7 @@ describe('a capability flip changes candidacy on the next pass', () => {
     const clock = ticking();
     const ctx = () => context(registry, clock);
 
-    await connectTarget(clusterInput({ vessel: 'cluster' }), ctx());
+    await seedTarget(clusterInput({ vessel: 'cluster' }), ctx());
 
     const [app] = await database()
       .db.insert(apps)

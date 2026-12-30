@@ -7,7 +7,7 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
 ## Before you start
 
-- Sign in as the installation owner ([Install kthx](install-kthx.md#configure-the-console)). The Cloudflare tunnel forwards `/mcp` from the internet.
+- Sign in as the installation owner ([Install kthx](install-kthx.md#claim-the-console)). The Cloudflare tunnel forwards `/mcp` from the internet.
 - Get an MCP client that speaks streamable HTTP, such as Claude Code.
 
 ## Mint an agent token

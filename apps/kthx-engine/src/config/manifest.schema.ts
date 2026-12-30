@@ -1,37 +1,20 @@
 import type { FederationConfig } from '@repo/archive/federation';
 import { z } from 'zod';
+import {
+  buildRouteAdapterSchema,
+  buildRouteSchema,
+} from './build-route-schemas.ts';
+import {
+  appNamespaceSchema,
+  dnsZoneSchema,
+  reachSchema,
+  targetNameSchema,
+  zoneSchema,
+} from './installation.schema.ts';
+
+export { buildRouteAdapterSchema, buildRouteSchema, targetNameSchema };
 
 const nonEmptyString = z.string().trim().min(1);
-
-const appNamespaceSchema = nonEmptyString.refine(
-  (pattern) => pattern.includes('{app}'),
-  { message: 'must contain {app}, or every App shares one namespace' },
-);
-
-export const targetNameSchema = nonEmptyString
-  .max(63)
-  .regex(
-    /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/,
-    'must be lowercase letters, digits and hyphens',
-  );
-
-const zone = nonEmptyString.regex(
-  /^(localhost|(?!-)[a-z0-9-]+(\.[a-z0-9-]+)+)$/,
-  'must be a lowercase DNS name or localhost',
-);
-
-const headerName = nonEmptyString.regex(
-  /^[A-Za-z0-9-]+$/,
-  'must be an HTTP header name',
-);
-
-export const gatewayAuthSchema = z
-  .object({
-    adapterKey: nonEmptyString,
-    issuer: z.string().url(),
-    subjectHeader: headerName,
-  })
-  .strict();
 
 export const targetAdapterSchema = z.enum([
   'kubernetes',
@@ -41,45 +24,20 @@ export const targetAdapterSchema = z.enum([
   'cloudflare-pages',
 ]);
 
-export const storeAdapterSchema = z.enum([
-  'onepassword',
-  'gcp-secret-manager',
-  'vercel',
-]);
+export const storeAdapterSchema = z.enum(['gcp-secret-manager', 'vercel']);
 
-import {
-  buildRouteAdapterSchema,
-  buildRouteSchema,
-} from './build-route-schemas.ts';
-
-export { buildRouteAdapterSchema, buildRouteSchema };
-
-const kubernetesDeliverySchema = z.discriminatedUnion('flavour', [
-  z
-    .object({
-      flavour: z.literal('flux-helmrelease'),
-      namespace: nonEmptyString,
-      sourceRef: z
-        .object({
-          name: nonEmptyString,
-          namespace: nonEmptyString,
-        })
-        .strict(),
-    })
-    .strict(),
-  z
-    .object({
-      flavour: z.literal('argo-application'),
-      namespace: nonEmptyString,
-      project: nonEmptyString,
-      repoUrl: nonEmptyString,
-      revision: nonEmptyString,
-      server: nonEmptyString,
-    })
-    .strict(),
-]);
-
-const reachSchema = z.enum(['none', 'private', 'public']);
+const kubernetesDeliverySchema = z
+  .object({
+    flavour: z.literal('flux-helmrelease'),
+    namespace: nonEmptyString,
+    sourceRef: z
+      .object({
+        name: nonEmptyString,
+        namespace: nonEmptyString,
+      })
+      .strict(),
+  })
+  .strict();
 
 export const sharedServicesSchema = z
   .object({
@@ -89,17 +47,11 @@ export const sharedServicesSchema = z
   })
   .strict();
 
-const repositoryPath = nonEmptyString.refine(
-  (value) => !value.startsWith('/') && !value.split(/[\\/]/).includes('..'),
-  'must stay inside the repository',
-);
-
 const vesselFacts = {
   name: targetNameSchema,
   servedHosts: z.array(nonEmptyString).optional(),
   reachableRegistries: z.array(nonEmptyString).optional(),
   shared: sharedServicesSchema.optional(),
-  terraformRoot: repositoryPath.optional(),
 };
 
 export const vesselSeedSchema = z.discriminatedUnion('kind', [
@@ -241,29 +193,13 @@ export const installationManifestSchema = z
       .object({
         name: nonEmptyString,
         controlPlaneVessel: targetNameSchema,
-        disconnectedMcpHosts: z.array(zone).optional(),
         homeVessel: targetNameSchema,
-      })
-      .strict(),
-
-    auth: z
-      .object({
-        gateway: gatewayAuthSchema.nullable(),
       })
       .strict(),
 
     dns: z
       .object({
-        zones: z
-          .array(
-            z
-              .object({
-                name: zone,
-                reaches: z.array(z.enum(['private', 'public'])).min(1),
-              })
-              .strict(),
-          )
-          .min(1),
+        zones: z.array(dnsZoneSchema).min(1),
       })
       .strict(),
 
@@ -307,9 +243,6 @@ export const installationManifestSchema = z
             'must be owner/repo/.github/workflows/<file>@<ref>',
           )
           .nullable(),
-        infrastructureRepository: nonEmptyString
-          .regex(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/, 'must be owner/name')
-          .optional(),
       })
       .strict(),
 
@@ -328,19 +261,10 @@ export const installationManifestSchema = z
 
     secretStore: z
       .object({
-        adapter: storeAdapterSchema.exclude(['vercel']),
+        adapter: z.literal('gcp-secret-manager'),
         endpoint: z.string().url().optional(),
       })
-      .strict()
-      .refine(
-        (store) =>
-          store.adapter !== 'onepassword' || store.endpoint !== undefined,
-        {
-          error:
-            'the onepassword adapter needs an endpoint: a Connect server is self-hosted, so there is no universal address to assume',
-          path: ['endpoint'],
-        },
-      ),
+      .strict(),
 
     vessels: z
       .array(vesselSeedSchema)
@@ -408,21 +332,21 @@ export type BuildRouteConfig = z.infer<typeof buildRouteSchema>;
 export type TargetSeed = z.infer<typeof targetSeedSchema>;
 export type VesselSeed = z.infer<typeof vesselSeedSchema>;
 export type SharedServices = z.infer<typeof sharedServicesSchema>;
-export type GatewayAuthConfig = z.infer<typeof gatewayAuthSchema>;
 
 export type AuthoredManifest = z.infer<typeof installationManifestSchema>;
 
 export const externalMcpAppsSchema = z.array(
-  z.strictObject({ app: targetNameSchema, host: zone, access: nonEmptyString }),
+  z.strictObject({
+    app: targetNameSchema,
+    host: zoneSchema,
+    access: nonEmptyString,
+  }),
 );
 export type ExternalMcpApp = z.infer<typeof externalMcpAppsSchema>[number];
 
 export type InstallationManifest = AuthoredManifest & {
   readonly cloud: {
     readonly federation: FederationConfig | null;
-  };
-  readonly boundary: {
-    readonly trustedGateway: boolean;
   };
   readonly controlPlane: {
     readonly hostname: string;
@@ -476,22 +400,9 @@ export function isDeclaredInstallationVessel(
   );
 }
 
-export function terraformRootOf(
-  manifest: Pick<AuthoredManifest, 'vessels'>,
-  vessel: string,
-): string | null {
-  const declared = manifest.vessels.find((seed) => seed.name === vessel);
-  return declared?.terraformRoot ?? null;
-}
-
 export function toAuthoredManifest(
   manifest: InstallationManifest,
 ): AuthoredManifest {
-  const {
-    cloud: _cloud,
-    boundary: _boundary,
-    controlPlane: _controlPlane,
-    ...authored
-  } = manifest;
+  const { cloud: _cloud, controlPlane: _controlPlane, ...authored } = manifest;
   return authored;
 }

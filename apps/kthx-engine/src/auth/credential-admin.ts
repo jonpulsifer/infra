@@ -2,7 +2,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Principal } from '../commands/types.ts';
 import { credentials, users } from '../db/schema.ts';
 import { issueChallenge, spendChallenge } from './challenge.ts';
-import { assertedGatewayIdentity, type GatewayDeps } from './gateway.ts';
+import type { GatewayDeps } from './gateway.ts';
 import {
   readChallenge,
   type SignInResponse,
@@ -45,8 +45,6 @@ export interface CredentialSummary {
 export interface CredentialSettings {
   readonly passkeyOrigin: string;
   readonly passkeys: readonly CredentialSummary[];
-  readonly gatewayLinked: boolean;
-  readonly gatewayAvailable: boolean;
 }
 
 export async function credentialSettings(
@@ -66,10 +64,6 @@ export async function credentialSettings(
         eq(credentials.rpId, deps.relyingParty.id),
       ),
     );
-  const [user] = await deps.db
-    .select({ gatewayIdentity: users.gatewayIdentity })
-    .from(users)
-    .where(eq(users.id, principal.id));
 
   return {
     passkeyOrigin: deps.relyingParty.origin,
@@ -78,8 +72,6 @@ export async function credentialSettings(
       createdAt: passkey.createdAt.toISOString(),
       lastUsedAt: passkey.lastUsedAt?.toISOString() ?? null,
     })),
-    gatewayLinked: user?.gatewayIdentity !== null && user !== undefined,
-    gatewayAvailable: deps.gateway !== null,
   };
 }
 
@@ -245,37 +237,4 @@ export async function removePasskey(
       );
     return authOk(null);
   });
-}
-
-export async function linkGatewayIdentity(
-  deps: CredentialAdminDeps,
-  principal: Principal,
-  request: Request,
-  assertion: SignInResponse,
-): Promise<AuthResult<Principal>> {
-  const authorized = await authorizeChange(deps, principal, assertion);
-  if (!authorized.ok) return authorized;
-  const identity = assertedGatewayIdentity(deps, request);
-  if (!identity.ok) return identity;
-
-  await deps.db
-    .update(users)
-    .set({ gatewayIdentity: identity.value })
-    .where(eq(users.id, principal.id));
-  return authOk(principal);
-}
-
-export async function unlinkGatewayIdentity(
-  deps: CredentialAdminDeps,
-  principal: Principal,
-  assertion: SignInResponse,
-): Promise<AuthResult<Principal>> {
-  const authorized = await authorizeChange(deps, principal, assertion);
-  if (!authorized.ok) return authorized;
-
-  await deps.db
-    .update(users)
-    .set({ gatewayIdentity: null })
-    .where(eq(users.id, principal.id));
-  return authOk(principal);
 }

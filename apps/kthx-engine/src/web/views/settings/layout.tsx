@@ -15,7 +15,6 @@ import { Button } from '../../ui/button.tsx';
 import { Eyebrow } from '../../ui/card.tsx';
 import { AgentTokens } from '../auth/agent-tokens.tsx';
 import { HouseholdAccess } from '../auth/household-access.tsx';
-import { InstallationSettings } from '../auth/installation.tsx';
 import { OperatorPasskeys } from '../auth/operator-passkeys.tsx';
 import { useSessionSnapshot } from '../mate/lib/sessions-store.ts';
 import { MateSettingsPanel } from '../mate/settings.tsx';
@@ -239,8 +238,6 @@ export function SettingsScreen({
         </>
       ) : page.id === 'identity' ? (
         <AgentTokens />
-      ) : page.id === 'installation' ? (
-        <InstallationSettings />
       ) : (
         <>
           <SettingsDrafts pages={pages} onNavigate={onNavigate}>

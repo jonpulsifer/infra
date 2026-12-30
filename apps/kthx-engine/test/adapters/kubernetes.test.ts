@@ -33,56 +33,6 @@ const FLUX: KubernetesDelivery = {
   sourceRef: { name: 'charts', namespace: 'delivery' },
 };
 
-const ARGO: KubernetesDelivery = {
-  flavour: 'argo-application',
-  namespace: 'delivery',
-  project: 'default',
-  repoUrl: 'https://git.example.test/infra',
-  revision: 'main',
-  server: 'https://kubernetes.default.svc',
-};
-
-const ARGO_OCI: KubernetesDelivery = {
-  flavour: 'argo-application',
-  namespace: 'delivery',
-  project: 'default',
-  repoUrl: 'registry.example.test/charts',
-  revision: '1.4.0',
-  server: 'https://kubernetes.default.svc',
-};
-
-const SYNCED = () => ({
-  health: { status: 'Healthy' },
-  sync: { status: 'Synced' },
-});
-
-const ARGO_CLUSTER: FakeKubernetesOptions = {
-  objects: {
-    'namespaces//apps': {
-      apiVersion: 'v1',
-      kind: 'Namespace',
-      metadata: {
-        name: 'apps',
-        labels: {
-          'pod-security.kubernetes.io/enforce': 'restricted',
-          'pod-security.kubernetes.io/audit': 'restricted',
-          'pod-security.kubernetes.io/warn': 'restricted',
-        },
-      },
-    },
-  },
-  lists: {
-    clustersecretstores: [
-      {
-        apiVersion: 'external-secrets.io/v1',
-        kind: 'ClusterSecretStore',
-        metadata: { name: 'vault' },
-        spec: { provider: { gcpsm: {} } },
-      },
-    ],
-  },
-};
-
 const SERVED = {
   'helm.toolkit.fluxcd.io/v2': ['HelmRelease'],
   'argoproj.io/v1alpha1': ['Application'],
@@ -387,52 +337,6 @@ describe('the delivery object', () => {
     expect(verdict.phase).toBe('FAILED');
     expect(cluster.get('namespaces//app-blog')).toBeUndefined();
     expect(cluster.get('helmreleases/delivery/blog-web')).toBeUndefined();
-  });
-
-  test('the Target declares the flavour: the same state, an Argo Application', async () => {
-    const { adapter, cluster } = adapterFor({ status: SYNCED });
-    const { verdict } = await drain(
-      adapter.apply(target({ delivery: ARGO }), desiredState()),
-    );
-
-    expect(verdict.phase).toBe('LIVE');
-    const applied = cluster.get('applications/delivery/blog-web');
-    expect(applied?.kind).toBe('Application');
-    const spec = applied?.spec as any;
-    expect(spec.source.helm.valuesObject.app.component).toBe('web');
-    expect(spec.destination.namespace).toBe('app-blog');
-    expect(spec.source.repoURL).toBe('https://git.example.test/infra');
-    expect(spec.source.path).toBe(CHART);
-    expect(spec.source.chart).toBeUndefined();
-    expect(spec.syncPolicy.syncOptions).toEqual(['CreateNamespace=true']);
-    expect(spec.syncPolicy.managedNamespaceMetadata.labels).toMatchObject({
-      'pod-security.kubernetes.io/enforce': 'restricted',
-    });
-    expect(
-      spec.syncPolicy.managedNamespaceMetadata.annotations,
-    ).toBeUndefined();
-    expect(
-      cluster.requests.filter((request) =>
-        request.path.startsWith('/api/v1/namespaces/app-blog'),
-      ),
-    ).toEqual([]);
-  });
-
-  test('an oci:// chart is an Argo chart reference, never a path', async () => {
-    const { adapter, cluster } = adapterFor({ status: SYNCED }, OCI_CHART);
-    const { verdict } = await drain(
-      adapter.apply(target({ delivery: ARGO_OCI }), desiredState()),
-    );
-
-    expect(verdict.phase).toBe('LIVE');
-    const spec = cluster.get('applications/delivery/blog-web')?.spec as any;
-    expect(spec.source.repoURL).toBe('registry.example.test/charts');
-    expect(spec.source.chart).toBe('spindrift-app');
-    expect(spec.source.path).toBeUndefined();
-    expect(spec.source.targetRevision).toBe('1.4.0');
-    expect(spec.source.helm.valuesObject.app.image).toBe(
-      'registry.example.test/blog/web@sha256:feed',
-    );
   });
 
   test('the values carry the three classes, with Spindrift winning the shared one', async () => {
@@ -1634,54 +1538,6 @@ describe('the checklist', () => {
     expect(operator?.detail).toContain('HelmRelease');
   });
 
-  test('an Argo Target on a cluster that serves no Application says which operator is missing', async () => {
-    const { adapter } = adapterFor(
-      {
-        servedKinds: { 'helm.toolkit.fluxcd.io/v2': ['HelmRelease'] },
-        ...ARGO_CLUSTER,
-      },
-      OCI_CHART,
-    );
-
-    const { prerequisites } = await adapter.inspect(
-      target({ delivery: ARGO_OCI }),
-    );
-    const operator = prerequisites.find(
-      (item) => item.name === 'DELIVERY_OPERATOR',
-    );
-    expect(operator?.met).toBe(false);
-    expect(operator?.detail).toContain('Application');
-    expect(operator?.detail).not.toContain('HelmRelease');
-  });
-
-  test('an Argo Target pointed at another registry is not this chart’s source', async () => {
-    const { adapter } = adapterFor(ARGO_CLUSTER, OCI_CHART);
-
-    const { prerequisites } = await adapter.inspect(target({ delivery: ARGO }));
-    const chartSource = prerequisites.find(
-      (item) => item.name === 'CHART_SOURCE',
-    );
-    expect(chartSource?.met).toBe(false);
-    expect(chartSource?.detail).toContain('https://git.example.test/infra');
-    expect(chartSource?.detail).toContain('registry.example.test/charts');
-  });
-
-  test('an Argo Target naming the registry this installation is served from is met', async () => {
-    const artifact = adapterFor(ARGO_CLUSTER, OCI_CHART);
-    expect(
-      (
-        await artifact.adapter.inspect(target({ delivery: ARGO_OCI }))
-      ).prerequisites.filter((item) => !item.met),
-    ).toEqual([]);
-
-    const path = adapterFor(ARGO_CLUSTER, CHART);
-    expect(
-      (
-        await path.adapter.inspect(target({ delivery: ARGO }))
-      ).prerequisites.filter((item) => !item.met),
-    ).toEqual([]);
-  });
-
   test('an identity that may not write the delivery object fails OIDC', async () => {
     const { adapter } = adapterFor({ allowed: false });
     const { prerequisites } = await adapter.inspect(target());
@@ -1891,7 +1747,6 @@ describe('discovery reports observations, never judgements', () => {
     const { discovery } = await adapter.inspect(target());
     expect([...discovery.reachableSecretStores].sort()).toEqual([
       'gcp-secret-manager',
-      'onepassword',
     ]);
   });
 });
@@ -2229,10 +2084,7 @@ describe('probing a cluster before it is a Target', () => {
     });
 
     expect(probe.reachable).toBe(true);
-    expect(probe.deliveryFlavours).toEqual([
-      'flux-helmrelease',
-      'argo-application',
-    ]);
+    expect(probe.deliveryFlavours).toEqual(['flux-helmrelease']);
     expect(probe.namespaces).toEqual(['apps', 'delivery']);
     expect(probe.chartSources).toEqual([
       { name: 'charts', namespace: 'delivery' },
@@ -2859,53 +2711,5 @@ describe('restart', () => {
       await adapterAt(far).restart(target(), 'flux-helmrelease:delivery/gone'),
     ).toEqual({ kind: 'none', because: 'gone is no longer on this Target' });
     expect(far.pathsOf('PATCH')).toEqual([]);
-  });
-
-  test('the Argo flavour is stamped where it keeps its values', async () => {
-    const far = cluster({
-      'applications/delivery/blog-web': {
-        apiVersion: 'argoproj.io/v1alpha1',
-        kind: 'Application',
-        metadata: { name: 'blog-web', namespace: 'delivery' },
-        spec: {
-          project: 'default',
-          destination: { namespace: 'apps' },
-          source: {
-            repoURL: 'https://git.example.test/infra',
-            path: CHART,
-            helm: {
-              releaseName: 'blog-web',
-              valuesObject: {
-                app: { name: 'blog', component: 'web', kind: 'service' },
-                shared: {},
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const restarted = await adapterAt(far).restart(
-      target({ delivery: ARGO }),
-      'argo-application:delivery/blog-web',
-    );
-
-    expect(restarted.kind).toBe('restarted');
-    const spec = far.get('applications/delivery/blog-web')?.spec as {
-      source: {
-        repoURL: string;
-        path: string;
-        helm: {
-          releaseName: string;
-          valuesObject: { shared: { podAnnotations: Record<string, string> } };
-        };
-      };
-    };
-    expect(spec.source.helm.valuesObject.shared.podAnnotations).toEqual({
-      [RESTART_STAMP]: STAMPED,
-    });
-    expect(spec.source.repoURL).toBe('https://git.example.test/infra');
-    expect(spec.source.path).toBe(CHART);
-    expect(spec.source.helm.releaseName).toBe('blog-web');
   });
 });

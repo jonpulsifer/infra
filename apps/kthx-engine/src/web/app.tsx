@@ -29,7 +29,6 @@ import { NewAppScreen } from './views/apps/new/index.tsx';
 import { WorkspaceScreen } from './views/apps/workspace.tsx';
 import { Gate } from './views/auth/gate.tsx';
 import { MemberBanner } from './views/auth/impersonation.tsx';
-import { Onboarding } from './views/auth/onboarding.tsx';
 import { OperatorPasskeys } from './views/auth/operator-passkeys.tsx';
 import { CliScreen } from './views/developer/cli.tsx';
 import { McpScreen } from './views/developer/mcp.tsx';
@@ -65,21 +64,9 @@ type Gatekeeping =
     }
   | { readonly state: 'signed-in'; readonly principal: Principal };
 
-export type Configuration =
-  | { readonly state: 'asking' }
-  | { readonly state: 'unconfigured'; readonly manifest: unknown }
-  | {
-      readonly state: 'configured';
-    };
-
-const ASK_TIMEOUT_MS = 10_000;
-
 export function App() {
   const route = useRoute();
   const [gate, setGate] = useState<Gatekeeping>({ state: 'asking' });
-  const [installation, setInstallation] = useState<Configuration>({
-    state: 'asking',
-  });
   const [version, setVersion] = useState<string | null>(null);
 
   const openSite = /^\/open-site\/([a-z0-9-]{1,63})(?:\?(.*))?$/.exec(
@@ -129,36 +116,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (gate.state !== 'signed-in') {
-      setInstallation({ state: 'asking' });
-      return;
-    }
+    if (gate.state !== 'signed-in') return;
     let live = true;
-    let deadline: ReturnType<typeof setTimeout> | undefined;
-    Promise.race([
-      command('getInstallationManifest', {}),
-      new Promise<null>((resolve) => {
-        deadline = setTimeout(() => resolve(null), ASK_TIMEOUT_MS);
-      }),
-    ])
+    command('getInstallationManifest', {})
       .then((result) => {
-        if (!live) return;
-        if (result?.ok) setVersion(result.value.version);
-        setInstallation(
-          result?.ok && !result.value.configured
-            ? { state: 'unconfigured', manifest: result.value.manifest }
-            : { state: 'configured' },
-        );
+        if (live && result.ok) setVersion(result.value.version);
       })
-      .catch(() => {
-        if (live) {
-          setInstallation({ state: 'configured' });
-        }
-      })
-      .finally(() => clearTimeout(deadline));
+      .catch(() => {});
     return () => {
       live = false;
-      clearTimeout(deadline);
     };
   }, [gate.state]);
 
@@ -207,11 +173,9 @@ export function App() {
   return (
     <SignedIn
       principal={gate.principal}
-      installation={installation}
       version={version}
       path={screenPath}
       onNavigate={route.navigate}
-      onConfigured={() => setInstallation({ state: 'configured' })}
       onSignOut={() => {
         if (memberView) return void stopImpersonating();
         void signOut().then(() =>
@@ -228,19 +192,15 @@ export function App() {
 
 export function SignedIn({
   principal,
-  installation,
   version = null,
   path,
   onNavigate,
-  onConfigured,
   onSignOut,
 }: {
   readonly principal: Principal;
-  readonly installation: Configuration;
   readonly version?: string | null;
   readonly path: string;
   onNavigate(path: string): void;
-  onConfigured(): void;
   onSignOut(): void;
 }) {
   const [theme, setTheme] = useTheme();
@@ -254,21 +214,6 @@ export function SignedIn({
     },
     [onNavigate, path],
   );
-
-  if (installation.state === 'asking') return null;
-
-  if (installation.state === 'unconfigured' && isAdminPrincipal(principal)) {
-    return (
-      <Onboarding
-        settingsOwner={isSettingsOwner(principal)}
-        initial={installation.manifest}
-        onDone={(next) => {
-          onConfigured();
-          if (next !== null) onNavigate(next);
-        }}
-      />
-    );
-  }
 
   return (
     <AppShell

@@ -595,6 +595,25 @@ export class VercelDeployAdapter implements DeployAdapter {
     };
   }
 
+  async discoverTeam(endpoint?: string): Promise<string | null> {
+    const http = new CloudHttp({
+      baseUrl: endpoint ?? DEFAULT_ENDPOINT,
+      token: this.options.token,
+      ...(this.options.fetch ? { fetch: this.options.fetch } : {}),
+    });
+    const response = await http.json<{
+      teams?: { id?: string; slug?: string }[];
+    }>({
+      method: 'GET',
+      path: '/v2/teams',
+      query: { limit: '10' },
+    });
+    if (!response.ok) return null;
+    const teams = response.value?.teams ?? [];
+    if (teams.length !== 1) return null;
+    return teams[0]?.slug ?? teams[0]?.id ?? null;
+  }
+
   private async fetchBundle(
     http: CloudHttp,
     location: string,

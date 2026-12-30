@@ -1,17 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { listSourceBuckets } from '../../src/commands/storage/list-buckets.ts';
-import { useSourceBucket } from '../../src/commands/storage/use-bucket.ts';
 import type {
   AdapterRegistry,
   CommandContext,
 } from '../../src/commands/types.ts';
-import { sharedServicesOf } from '../../src/config/manifest.schema.ts';
-import {
-  readStoredManifest,
-  writeStoredManifest,
-} from '../../src/config/manifest-store.ts';
 import { withIsolatedDatabase } from '../harness/db.ts';
-import { authoredFixture, fixtureManifest } from '../harness/installation.ts';
+import { fixtureManifest } from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
 
@@ -44,7 +38,7 @@ const adapters: AdapterRegistry = {
   store: () => null,
   repository: () => null,
   supplyChain: () => {
-    throw new Error('declaring a bucket reached the supply chain');
+    throw new Error('listing buckets reached the supply chain');
   },
 };
 
@@ -66,8 +60,6 @@ async function context(bucketStatus = 200): Promise<CommandContext> {
     },
   } as CommandContext['manifest'];
 
-  await writeStoredManifest(database().db, await authoredFixture());
-
   return {
     principal: { id: 'user-1', displayName: 'Operator' },
     clock: { now: () => NOW },
@@ -77,94 +69,7 @@ async function context(bucketStatus = 200): Promise<CommandContext> {
   };
 }
 
-async function storedBuckets() {
-  const stored = await readStoredManifest(database().db);
-  if (stored === null) return null;
-  return {
-    buckets: stored.sources.buckets,
-    defaultBucket: sharedServicesOf(stored).sourceBucket,
-  };
-}
-
-describe('declaring a source bucket', () => {
-  test('checks the bucket, then declares it', async () => {
-    const result = await useSourceBucket(
-      { bucketName: 'a-second-bucket', makeDefault: false },
-      await context(),
-    );
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.buckets).toContain('a-second-bucket');
-    expect(await storedBuckets()).toMatchObject({
-      buckets: ['example-source-bucket', 'a-second-bucket'],
-      defaultBucket: 'example-source-bucket',
-    });
-  });
-
-  test('makes it the default when asked, in the same act', async () => {
-    const result = await useSourceBucket(
-      { bucketName: 'a-second-bucket', makeDefault: true },
-      await context(),
-    );
-
-    expect(result.ok).toBe(true);
-    expect(await storedBuckets()).toMatchObject({
-      defaultBucket: 'a-second-bucket',
-    });
-  });
-
-  test('moves the default onto a bucket already declared, without duplicating it', async () => {
-    const ctx = await context();
-    await useSourceBucket(
-      { bucketName: 'a-second-bucket', makeDefault: true },
-      ctx,
-    );
-    await useSourceBucket(
-      { bucketName: 'example-source-bucket', makeDefault: true },
-      ctx,
-    );
-
-    expect(await storedBuckets()).toMatchObject({
-      buckets: ['example-source-bucket', 'a-second-bucket'],
-      defaultBucket: 'example-source-bucket',
-    });
-  });
-
-  test('writes nothing when the bucket cannot be reached', async () => {
-    const result = await useSourceBucket(
-      { bucketName: 'not-ours', makeDefault: true },
-      await context(403),
-    );
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.failure.code).toBe('NOT_DEPLOYABLE');
-    expect(result.failure.message).toContain('not-ours');
-    expect(await storedBuckets()).toMatchObject({
-      buckets: ['example-source-bucket'],
-      defaultBucket: 'example-source-bucket',
-    });
-  });
-
-  test('refuses when there is no federated identity to check with', async () => {
-    const base = await context();
-    const result = await useSourceBucket(
-      { bucketName: 'a-second-bucket', makeDefault: false },
-      {
-        ...base,
-        manifest: {
-          ...base.manifest,
-          cloud: { ...base.manifest.cloud, federation: null },
-        } as CommandContext['manifest'],
-      },
-    );
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.failure.message).toContain('Workload Identity Federation');
-  });
-
+describe('listing source buckets', () => {
   test('the list says whether anything here can be checked at all', async () => {
     const base = await context();
 

@@ -1,18 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { base64urlDecode, base64urlEncode } from '@repo/archive/bytes';
 import {
   beginAddPasskey,
   beginCredentialChange,
   type CredentialAdminDeps,
   completeAddPasskey,
-  linkGatewayIdentity,
   removePasskey,
-  unlinkGatewayIdentity,
 } from '../../src/auth/credential-admin.ts';
 import { beginEnrolment, completeEnrolment } from '../../src/auth/enrol.ts';
-import { gatewayIdentityKey } from '../../src/auth/gateway.ts';
 import type { Principal } from '../../src/commands/types.ts';
-import { credentials, users } from '../../src/db/schema.ts';
+import { credentials } from '../../src/db/schema.ts';
 import {
   type Authenticator,
   createAuthenticator,
@@ -25,19 +21,12 @@ const RELYING_PARTY = {
   name: 'Spindrift',
   origin: 'https://spindrift.example.test',
 } as const;
-const GATEWAY = {
-  adapterKey: 'front-door',
-  issuer: 'https://issuer.example.test',
-  subjectHeader: 'x-auth-request-subject',
-  displayNameHeader: 'x-auth-request-name',
-} as const;
 
 function deps(): CredentialAdminDeps {
   return {
     db: database().db,
     clock: { now: () => new Date('2026-01-01T00:00:00Z') },
     relyingParty: RELYING_PARTY,
-    gateway: GATEWAY,
   };
 }
 
@@ -66,14 +55,6 @@ async function enrolled(): Promise<{
 async function fresh(principal: Principal, root: Authenticator) {
   const begun = await beginCredentialChange(deps(), principal);
   return root.assert(begun.challenge);
-}
-
-function forgeSignature(signature: string): string {
-  const bytes = base64urlDecode(signature);
-  if (!bytes) throw new Error('signature did not decode');
-  const mutated = new Uint8Array(bytes);
-  mutated[mutated.length - 1] = mutated[mutated.length - 1]! ^ 0xff;
-  return base64urlEncode(mutated);
 }
 
 describe('adding a passkey', () => {
@@ -155,57 +136,5 @@ describe('removing a passkey', () => {
     const remaining = await database().db.select().from(credentials);
     expect(remaining).toHaveLength(1);
     expect(remaining[0]?.credentialId).toBe(root.credentialId);
-  });
-});
-
-describe('the Gateway binding', () => {
-  test('links and unlinks only behind fresh passkey assertions', async () => {
-    const { principal, root } = await enrolled();
-    const gatewayRequest = new Request(RELYING_PARTY.origin, {
-      headers: { [GATEWAY.subjectHeader]: 'subject-123' },
-    });
-
-    const linked = await linkGatewayIdentity(
-      deps(),
-      principal,
-      gatewayRequest,
-      await fresh(principal, root),
-    );
-    expect(linked.ok).toBe(true);
-    let [user] = await database().db.select().from(users);
-    expect(user?.gatewayIdentity).toBe(
-      gatewayIdentityKey(GATEWAY, 'subject-123'),
-    );
-
-    const unlinked = await unlinkGatewayIdentity(
-      deps(),
-      principal,
-      await fresh(principal, root),
-    );
-    expect(unlinked.ok).toBe(true);
-    [user] = await database().db.select().from(users);
-    expect(user?.gatewayIdentity).toBeNull();
-  });
-
-  test('does not link when the fresh assertion is invalid', async () => {
-    const { principal, root } = await enrolled();
-    const assertion = await fresh(principal, root);
-    const forged = {
-      ...assertion,
-      signature: forgeSignature(assertion.signature),
-    };
-
-    const result = await linkGatewayIdentity(
-      deps(),
-      principal,
-      new Request(RELYING_PARTY.origin, {
-        headers: { [GATEWAY.subjectHeader]: 'subject-123' },
-      }),
-      { ...forged, credentialId: root.credentialId },
-    );
-    expect(result.ok).toBe(false);
-    expect(
-      (await database().db.select().from(users))[0]?.gatewayIdentity,
-    ).toBeNull();
   });
 });

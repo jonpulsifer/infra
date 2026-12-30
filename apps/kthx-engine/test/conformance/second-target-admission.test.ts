@@ -5,7 +5,6 @@ import type { DeployAdapter } from '../../src/adapters/deploy/contract.ts';
 import { helmRelease } from '../../src/adapters/deploy/kubernetes/flux-helmrelease.ts';
 import { uploadArchive } from '../../src/commands/apps/upload-archive.ts';
 import { createDeploy } from '../../src/commands/deploys/create.ts';
-import { connectTarget } from '../../src/commands/targets/connect.ts';
 import { listTargets } from '../../src/commands/targets/list.ts';
 import type {
   AdapterRegistry,
@@ -40,6 +39,7 @@ import {
   clusterInput,
   fixtureManifest,
   insertVessel,
+  seedTarget,
   targetValues,
 } from '../harness/installation.ts';
 
@@ -113,11 +113,11 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
     const ctx = context(harnessRegistry(adapterMap));
 
     const primaryInput = clusterInput({ vessel: 'primary-k8s' });
-    const res1 = await connectTarget(primaryInput, ctx);
+    const res1 = await seedTarget(primaryInput, ctx);
     expect(res1.ok).toBe(true);
 
     const secondaryInput = clusterInput({ vessel: 'secondary-k8s' });
-    const res2 = await connectTarget(secondaryInput, ctx);
+    const res2 = await seedTarget(secondaryInput, ctx);
     expect(res2.ok).toBe(true);
 
     const listRes = await listTargets({}, ctx);
@@ -143,8 +143,8 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
     ]);
     const ctx = context(harnessRegistry(adapterMap));
 
-    await connectTarget(clusterInput({ vessel: 'primary-k8s' }), ctx);
-    await connectTarget(clusterInput({ vessel: 'secondary-k8s' }), ctx);
+    await seedTarget(clusterInput({ vessel: 'primary-k8s' }), ctx);
+    await seedTarget(clusterInput({ vessel: 'secondary-k8s' }), ctx);
 
     await database()
       .db.update(targets)
@@ -153,7 +153,7 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
         reaches: ['none', 'private', 'public'],
         discovery: {
           ...CAPABLE_DISCOVERY,
-          reachableSecretStores: ['onepassword'],
+          reachableSecretStores: ['gcp-secret-manager'],
         },
       });
 
@@ -175,7 +175,7 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
       persistence: false,
       datastores: [],
       registries: ['registry.example.test'],
-      secretStore: 'onepassword',
+      secretStore: 'gcp-secret-manager',
     });
 
     expect(placementTargets).toHaveLength(2);
@@ -435,14 +435,8 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
     ]);
     const ctx = context(harnessRegistry(adapterMap, supplyChain));
 
-    const c1 = await connectTarget(
-      clusterInput({ vessel: 'primary-k8s' }),
-      ctx,
-    );
-    const c2 = await connectTarget(
-      clusterInput({ vessel: 'secondary-k8s' }),
-      ctx,
-    );
+    const c1 = await seedTarget(clusterInput({ vessel: 'primary-k8s' }), ctx);
+    const c2 = await seedTarget(clusterInput({ vessel: 'secondary-k8s' }), ctx);
     expect(c1.ok).toBe(true);
     expect(c2.ok).toBe(true);
     if (!c1.ok || !c2.ok) return;

@@ -401,8 +401,8 @@ export const ADAPTERS = {
   build: ['fake', 'github-actions', 'cloud-build', 'in-cluster', 'bosun'],
   store: [
     'fake native, standing for gcp-secret-manager',
-    'fake immutable item per version, standing for onepassword',
-    'onepassword',
+    'fake current only, standing for vercel',
+    'vercel',
     'gcp-secret-manager',
   ],
 } as const;

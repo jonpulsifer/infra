@@ -21,7 +21,15 @@ export interface CloudflareAccountOptions {
   readonly fetch?: Fetcher;
 }
 
+export interface CloudflareAccountSummary {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface CloudflareAccounts {
+  listAccounts?(options?: {
+    readonly endpoint?: string;
+  }): Promise<readonly CloudflareAccountSummary[]>;
   read(
     account: string,
     options?: { readonly endpoint?: string },
@@ -32,12 +40,44 @@ export function cloudflareAccounts(
   options: CloudflareAccountOptions,
 ): CloudflareAccounts {
   return {
+    listAccounts: (list) =>
+      listCloudflareAccounts({
+        ...options,
+        ...(list?.endpoint === undefined ? {} : { endpoint: list.endpoint }),
+      }),
     read: (account, read) =>
       readCloudflareAccount(account, {
         ...options,
         ...(read?.endpoint === undefined ? {} : { endpoint: read.endpoint }),
       }),
   };
+}
+
+interface AccountRow {
+  readonly id?: string;
+  readonly name?: string;
+}
+
+export async function listCloudflareAccounts(
+  options: CloudflareAccountOptions,
+): Promise<readonly CloudflareAccountSummary[]> {
+  const http = new CloudHttp({
+    baseUrl: options.endpoint ?? CLOUDFLARE_API_ROOT,
+    token: options.token,
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+  const response = await http.json<Envelope<readonly AccountRow[]>>({
+    method: 'GET',
+    path: '/accounts',
+    query: { per_page: PAGE_SIZE },
+  });
+  const outcome = unwrap(response);
+  if (!outcome.ok) return [];
+  return (outcome.value ?? [])
+    .filter(
+      (row): row is AccountRow & { id: string } => typeof row.id === 'string',
+    )
+    .map((row) => ({ id: row.id, name: row.name ?? row.id }));
 }
 
 interface ZoneRow {

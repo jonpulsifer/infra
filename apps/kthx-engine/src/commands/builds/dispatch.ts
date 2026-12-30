@@ -505,15 +505,10 @@ export const dispatchBuild = async (
   const attempt = subject.attempt;
 
   const allRegistries = context.manifest.supplyChain.registry;
-  const storedHosts = new Set(
-    (await context.adapters.registryCredentials?.()?.list())?.map(
-      (one) => one.host,
-    ) ?? [],
-  );
   const registries = publishableRegistries({
     registries: allRegistries,
     selfAuthorized: adapter.selfAuthorizedRegistries,
-    storedHosts,
+    storedHosts: new Set(),
   });
   if (registries.length === 0) {
     return refuseDispatch(
@@ -522,9 +517,8 @@ export const dispatchBuild = async (
       'NOT_BUILDABLE',
       `the "${adapter.name}" route can authorize a push to none of the ` +
         `registries this installation publishes to (${allRegistries.join(', ')}), ` +
-        'so a build on it would have nowhere to put the artifact. Store a ' +
-        'registry credential for one of them, or build on a route whose own ' +
-        'identity reaches one.',
+        'so a build on it would have nowhere to put the artifact. Build on a ' +
+        'route whose own identity reaches one.',
       { kind: 'waits' },
     );
   }
@@ -561,30 +555,8 @@ export const dispatchBuild = async (
           subpath: build.bundleSubpath ?? '.',
         };
 
-  const credentials = context.adapters.registryCredentials?.() ?? null;
-  const destinationHosts = [...new Set(destinations.map(registryHostOf))];
-  const unauthorizedHosts = destinationHosts.filter(
-    (host) => !adapter.selfAuthorizedRegistries.includes(registryFlavour(host)),
-  );
-  const registryAuth =
-    (await credentials?.authFor(
-      adapter.carriesHeldSecret ? destinationHosts : unauthorizedHosts,
-    )) ?? [];
-
-  if (registryAuth.length > 0 && !adapter.carriesHeldSecret) {
-    const hosts = registryAuth.map((one) => one.host).join(', ');
-    return refuseDispatch(
-      context,
-      subject,
-      'NOT_BUILDABLE',
-      `this installation holds a registry credential for ${hosts}, and the ` +
-        `"${adapter.name}" route cannot carry one — its dispatch inputs are ` +
-        'readable by anyone who can see the run. Admit a route that runs the ' +
-        'build in a container of its own, or remove the credential if that ' +
-        'registry does not need one.',
-      { kind: 'waits' },
-    );
-  }
+  const registryAuth: readonly import('../../adapters/build/contract.ts').RegistryAuth[] =
+    [];
 
   const buildSecretNames =
     effectiveTargetId === undefined

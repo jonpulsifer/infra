@@ -9,7 +9,6 @@ import type {
   Reach,
   Resources,
 } from './desired-state.ts';
-import type { Remediation } from './remediation.ts';
 import type { SurfaceProbe } from './vessel.ts';
 
 export const PREREQUISITES = [
@@ -52,7 +51,6 @@ export interface PrerequisiteResult {
   readonly detail?: string;
   readonly assessed?: boolean;
   readonly consumer?: string;
-  readonly remediation?: Remediation;
 }
 
 export type PolicyMode = 'ENFORCE' | 'AUDIT';

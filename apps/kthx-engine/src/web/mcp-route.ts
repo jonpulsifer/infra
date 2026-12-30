@@ -91,7 +91,6 @@ async function handle(request: Request, deps: McpRouteDeps): Promise<Response> {
             ? TOOLS.filter(
                 (tool) =>
                   tool.name !== 'runFunction' &&
-                  tool.name !== 'setExternalMcpConnection' &&
                   (principal.discovery ||
                     isCommandAllowedForPrincipal(tool.name, principal)),
               )

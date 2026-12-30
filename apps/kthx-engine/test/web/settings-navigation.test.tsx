@@ -42,7 +42,6 @@ test('no user bookmark substitutes an unrelated chat panel or exposes admin cont
       '/settings/channels',
       '/settings/identity',
       '/settings/targets/abc',
-      '/settings/installation',
       '/settings/connections',
       '/targets',
       '/repos',

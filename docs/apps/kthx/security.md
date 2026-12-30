@@ -10,8 +10,8 @@ The owner manages [kthx](../kthx.md) infrastructure through git and [built apps]
 | Controller | Resources | Source |
 | --- | --- | --- |
 | OpenTofu through Atlantis | Vessels, tunnels, signing keys | `terraform/` |
-| Flux | Engine, sites, Target permissions, image policy | `clusters/` |
-| Engine | App namespaces, releases, DNS, Datastores, Targets, build routes | Database (export settings from the console) |
+| Flux | Engine, installation ConfigMap, sites, Target permissions, image policy | `clusters/` |
+| Engine | App namespaces, releases, DNS, Datastores, discovered connector health | ConfigMap + observed DB state |
 
 The engine deletes only namespaces labelled `app.kubernetes.io/managed-by: kthx-engine`. Target permissions exclude Secrets. External Secrets delivers Postgres credentials. Valkey relies on ingress policy alone.
 

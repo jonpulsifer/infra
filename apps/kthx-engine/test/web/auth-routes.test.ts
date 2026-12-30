@@ -32,7 +32,6 @@ function serve() {
     db: database().db,
     clock: { now: () => new Date('2026-01-01T00:00:00Z') },
     relyingParty: RELYING_PARTY,
-    gateway: null,
   };
 
   const routes = webRoutes(
@@ -261,12 +260,10 @@ describe('credential Settings over the route table', () => {
     const body = (await authenticated.json()) as {
       value: {
         passkeys: unknown[];
-        gatewayAvailable: boolean;
         passkeyOrigin: string;
       };
     };
     expect(body.value.passkeys).toHaveLength(1);
-    expect(body.value.gatewayAvailable).toBe(false);
     expect(body.value.passkeyOrigin).toBe(RELYING_PARTY.origin);
   });
 });

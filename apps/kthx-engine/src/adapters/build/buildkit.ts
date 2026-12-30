@@ -1,5 +1,9 @@
-import type { RegistryAuth } from '../../storage/registry-credentials.ts';
-import type { BuildSecretValue, BuildSource, BuildSpec } from './contract.ts';
+import type {
+  BuildSecretValue,
+  BuildSource,
+  BuildSpec,
+  RegistryAuth,
+} from './contract.ts';
 import { LEGACY_BUILD_REPORT_MARKER } from './report.ts';
 
 export const REGISTRY_AUTH_VAR = 'SPINDRIFT_REGISTRY_AUTH';

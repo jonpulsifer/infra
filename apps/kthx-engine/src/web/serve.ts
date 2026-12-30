@@ -10,10 +10,9 @@ import {
 import { resolveAgentToken } from '../auth/session.ts';
 import { type Principal, systemClock } from '../commands/types.ts';
 import { engineEnvVar, readEnv } from '../config/env.ts';
-import { assertTrustedGatewayBoundary } from '../config/manifest.ts';
 import {
-  currentStoredManifest,
-  loadStoredManifest,
+  currentInstallation,
+  loadInstallation,
 } from '../config/manifest-store.ts';
 import { CredentialKeyring } from '../crypto/credential-envelope.ts';
 import { createDb } from '../db/client.ts';
@@ -21,6 +20,7 @@ import {
   GitHubAppAuth,
   githubAppWebhookSecret,
 } from '../integrations/github/app-auth.ts';
+import { enrichInstallationFromConnectors } from '../reconciler/connector-loop.ts';
 import {
   httpRequestCounter,
   httpRequestDuration,
@@ -154,8 +154,8 @@ export async function start(
   initTelemetry('web');
 
   const db = createDb();
-  const manifest = await loadStoredManifest(db);
-  assertTrustedGatewayBoundary(manifest);
+  const loaded = await loadInstallation(db);
+  const manifest = loaded.manifest;
   const adapters = createAdapterRegistry({
     manifest,
     db,
@@ -163,19 +163,59 @@ export async function start(
   });
 
   let current = { manifest, adapters };
-  const installationNow = async () => {
-    const stored = await currentStoredManifest(db);
-    if (stored === null || Bun.deepEquals(stored, current.manifest, true)) {
-      return current;
+  let enrichInFlight: Promise<void> | null = null;
+  let lastEnrichAt = 0;
+  const ENRICH_TTL_MS = 60_000;
+
+  const scheduleEnrich = (base: typeof loaded) => {
+    if (enrichInFlight !== null || Date.now() - lastEnrichAt < ENRICH_TTL_MS) {
+      return;
     }
-    current = {
-      manifest: stored,
-      adapters: createAdapterRegistry({
-        manifest: stored,
+    lastEnrichAt = Date.now();
+    enrichInFlight = enrichInstallationFromConnectors(
+      base.manifest,
+      base.policy,
+      createAdapterRegistry({
+        manifest: base.manifest,
         db,
         clock: systemClock,
       }),
-    };
+      db,
+    )
+      .then((enriched) => {
+        if (!Bun.deepEquals(enriched, current.manifest, true)) {
+          current = {
+            manifest: enriched,
+            adapters: createAdapterRegistry({
+              manifest: enriched,
+              db,
+              clock: systemClock,
+            }),
+          };
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        enrichInFlight = null;
+      });
+  };
+  scheduleEnrich(loaded);
+
+  const installationNow = async () => {
+    const next = await currentInstallation(db);
+    if (next === null) return current;
+    if (!Bun.deepEquals(next.manifest, loaded.manifest, true)) {
+      current = {
+        manifest: next.manifest,
+        adapters: createAdapterRegistry({
+          manifest: next.manifest,
+          db,
+          clock: systemClock,
+        }),
+      };
+      lastEnrichAt = 0;
+    }
+    scheduleEnrich(next);
     return current;
   };
 
@@ -233,7 +273,6 @@ export async function start(
       name: manifest.installation.name,
       origin: `https://${manifest.controlPlane.hostname}`,
     },
-    gateway: manifest.auth.gateway,
   };
 
   const keyring = CredentialKeyring.fromEnvironment(Bun.env);

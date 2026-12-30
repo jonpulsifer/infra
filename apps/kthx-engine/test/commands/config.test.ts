@@ -57,8 +57,8 @@ let elsewhere: FakeSecretStore;
 beforeEach(() => {
   store = new FakeSecretStore({ adapter: manifest.secretStore.adapter });
   elsewhere = new FakeSecretStore({
-    adapter: 'onepassword',
-    pinning: 'IMMUTABLE_ITEM_PER_VERSION',
+    adapter: 'vercel',
+    pinning: 'CURRENT_ONLY',
   });
 });
 
@@ -261,7 +261,7 @@ describe('a store of record is per Target, and core writes to nobody else’s', 
   test('a Target in front of another vault is refused, and nothing is written', async () => {
     const { component } = await fixture();
     const elsewhereOnly = await connectedTarget({
-      reachableSecretStores: ['onepassword'],
+      reachableSecretStores: ['vercel'],
     });
 
     const result = await setConfig(
@@ -285,7 +285,7 @@ describe('a store of record is per Target, and core writes to nobody else’s', 
   test('a Target that reaches both writes to the installation’s store', async () => {
     const { component } = await fixture();
     const both = await connectedTarget({
-      reachableSecretStores: ['onepassword', manifest.secretStore.adapter],
+      reachableSecretStores: ['vercel', manifest.secretStore.adapter],
     });
 
     const result = await setConfig(
@@ -297,7 +297,7 @@ describe('a store of record is per Target, and core writes to nobody else’s', 
       await context(
         registryOf(new FakeDeployAdapter({ adapter: 'kubernetes' }), {
           [manifest.secretStore.adapter]: store,
-          onepassword: elsewhere,
+          vercel: elsewhere,
         }),
       ),
     );
@@ -578,7 +578,7 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
     const commands = await context(
       registryOf(new FakeDeployAdapter({ adapter: 'kubernetes' }), {
         [manifest.secretStore.adapter]: store,
-        onepassword: elsewhere,
+        vercel: elsewhere,
       }),
     );
     await setConfig(
@@ -601,7 +601,7 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
 
   test('Place names the keys and refuses', async () => {
     const { component, destination, commands } = await configuredElsewhere([
-      'onepassword',
+      'vercel',
     ]);
 
     const moved = await placeComponent(
@@ -618,7 +618,7 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
 
   test('and the deploy that would skip Place refuses too', async () => {
     const { component, destination, commands } = await configuredElsewhere([
-      'onepassword',
+      'vercel',
     ]);
     const build = await succeededBuild(component.id, 1);
 
@@ -638,7 +638,7 @@ describe('a cross-store re-placement is blocked until the keys are supplied', ()
 
   test('supplying them commits the move', async () => {
     const { component, destination, commands } = await configuredElsewhere([
-      'onepassword',
+      'vercel',
     ]);
 
     const moved = await placeComponent(

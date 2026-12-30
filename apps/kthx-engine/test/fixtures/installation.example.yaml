@@ -3,9 +3,6 @@ installation:
   controlPlaneVessel: cluster
   homeVessel: cloud
 
-auth:
-  gateway: null
-
 dns:
   zones:
     - name: apps.example.test
@@ -29,7 +26,6 @@ github:
   webBaseUrl: https://git.example.test
   apiBaseUrl: https://api.git.example.test
   buildWorkflow: example/platform/.github/workflows/kthx-engine-build.yml@4bf1f21a7c1e2d3b5a6f708192a3b4c5d6e7f809
-  infrastructureRepository: example/infrastructure
 
 build:
   routes:
@@ -59,7 +55,6 @@ vessels:
     kind: cluster
   - name: cloud
     kind: gcp-project
-    terraformRoot: terraform/projects/cloud
     shared:
       sourceBucket: example-source-bucket
       artifactsProject: example-artifacts

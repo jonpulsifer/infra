@@ -2,7 +2,7 @@ import { ArrowUpRight, Hammer, RefreshCw } from 'lucide-react';
 import { type MouseEvent, useState } from 'react';
 import type { ExternalMcpApp } from '../../../config/manifest.schema.ts';
 import { BUILD_ADAPTER } from '../../client/build-adapters.ts';
-import { command, type OutputOf } from '../../client.ts';
+import type { OutputOf } from '../../client.ts';
 import { AppIcon } from '../../components/identity.tsx';
 import { useRead } from '../../poll.ts';
 import { Badge } from '../../ui/badge.tsx';
@@ -10,12 +10,10 @@ import { Button } from '../../ui/button.tsx';
 import { Card, Eyebrow } from '../../ui/card.tsx';
 import { CopyButton } from '../../ui/copy.tsx';
 import { Logo } from '../../ui/logo.tsx';
-import { ConnectionToggle } from '../mate/connection-controls.tsx';
 import {
   ConnectionFailure,
   ConnectionSection,
   LoadingConnections,
-  useConnectorMutation,
 } from './build-connection-controls.tsx';
 import {
   ArtifactRegistrySection,
@@ -39,35 +37,19 @@ export function ExternalMcp() {
       </ConnectionFailure>
     );
   const surfaces = read.value[0];
-  return (
-    <ExternalMcpList
-      apps={surfaces.externalMcpApps ?? []}
-      disconnected={surfaces.disconnectedMcpApps ?? []}
-      {...(surfaces.canManageExternalMcp ? { reload: read.reload } : {})}
-    />
-  );
+  return <ExternalMcpList apps={surfaces.externalMcpApps ?? []} />;
 }
 
-export function ExternalMcpList({
-  apps,
-  disconnected = [],
-  reload,
-}: {
-  apps: readonly ExternalMcpApp[];
-  disconnected?: readonly ExternalMcpApp[];
-  reload?(): void;
-}) {
-  if (!apps.length && !disconnected.length) return null;
+export function ExternalMcpList({ apps }: { apps: readonly ExternalMcpApp[] }) {
+  if (!apps.length) return null;
   return (
     <section aria-label="Published app MCP endpoints" className="mt-8">
       <Eyebrow>Published app MCP endpoints</Eyebrow>
       <p className="mt-1 text-sm text-muted-foreground">
-        Directory entries only. Adding or removing an entry does not change Crew
-        connections.
+        Directory entries only, declared in platform configuration.
       </p>
       <div className="mt-3 divide-y rounded-xl border bg-card">
-        {[...apps, ...disconnected].map(({ app, host, access }) => {
-          const connected = apps.some((row) => row.host === host);
+        {apps.map(({ app, host, access }) => {
           const url = `https://${host}/mcp`;
           return (
             <div key={host} className="flex flex-wrap items-center gap-3 p-4">
@@ -80,30 +62,13 @@ export function ExternalMcpList({
                   >
                     {app}
                   </a>
-                  <Badge>{connected ? access : 'Disconnected'}</Badge>
+                  <Badge>{access}</Badge>
                 </div>
                 <code className="break-all text-xs text-muted-foreground">
-                  {connected ? url : host}
+                  {url}
                 </code>
               </div>
-              {connected && (
-                <CopyButton value={url} label={`${app} MCP address`} />
-              )}
-              {reload && (
-                <ConnectionToggle
-                  label={app}
-                  connected={connected}
-                  notice={`Remove ${app} from the published MCP directory? Its deployed endpoint and billing stay unchanged.`}
-                  change={async (next) => {
-                    const result = await command('setExternalMcpConnection', {
-                      host,
-                      connected: next,
-                    });
-                    if (!result.ok) throw Error(result.failure.message);
-                    reload();
-                  }}
-                />
-              )}
+              <CopyButton value={url} label={`${app} MCP address`} />
             </div>
           );
         })}
@@ -137,7 +102,6 @@ export function BuildInfrastructure({
 }) {
   const buckets = useSourceBucketConnections();
   const registries = useArtifactRegistryConnections();
-  const mutation = useConnectorMutation();
   const [checkingAll, setCheckingAll] = useState(false);
   const target = buildFocus(focus);
   const checking =
@@ -190,7 +154,6 @@ export function BuildInfrastructure({
             variant="outline"
             disabled={
               checking ||
-              mutation.saving ||
               buckets.read.pending ||
               registries.read.pending ||
               (buckets.keys.length === 0 && registries.keys.length === 0)
@@ -210,14 +173,10 @@ export function BuildInfrastructure({
       <div className="mt-5 divide-y divide-border border-y border-border">
         <SourceBucketSection
           connections={buckets}
-          mutation={mutation}
-          checking={checking}
           focus={target?.group === 'buckets' ? target : undefined}
         />
         <ArtifactRegistrySection
           connections={registries}
-          mutation={mutation}
-          checking={checking}
           focus={target?.group === 'registries' ? target : undefined}
         />
         <Builders focused={target?.group === 'builders'} />
@@ -262,7 +221,7 @@ function Builders({ focused = false }: { readonly focused?: boolean } = {}) {
       mark={<Hammer aria-hidden="true" className="size-5 text-foreground" />}
       status={`${routes.length} configured`}
       tone={routes.length > 0 ? 'success' : 'idle'}
-      description="Build routes turn source into artifacts. Change the default order in Installation or select a builder in an app’s workspace."
+      description="Build routes turn source into artifacts. Routes and order are declared in Git IaC."
     >
       <Card className="divide-y divide-border">
         {routes.map((route) => (

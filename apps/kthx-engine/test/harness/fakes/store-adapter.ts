@@ -6,7 +6,6 @@ import type {
   SecretVersion,
 } from '../../../src/adapters/store/contract.ts';
 import { secretIdFor } from '../../../src/adapters/store/gcp-secret-manager.ts';
-import { itemTitleFor } from '../../../src/adapters/store/onepassword.ts';
 import type { StoreAdapter } from '../../../src/config/manifest.schema.ts';
 
 interface StoredVersion {
@@ -24,8 +23,11 @@ const STANDS_FOR: Record<
   { adapter: StoreAdapter; name: (scope: ConfigScope, key: string) => string }
 > = {
   NATIVE: { adapter: 'gcp-secret-manager', name: secretIdFor },
-  IMMUTABLE_ITEM_PER_VERSION: { adapter: 'onepassword', name: itemTitleFor },
-  CURRENT_ONLY: { adapter: 'vercel', name: itemTitleFor },
+  IMMUTABLE_ITEM_PER_VERSION: {
+    adapter: 'gcp-secret-manager',
+    name: secretIdFor,
+  },
+  CURRENT_ONLY: { adapter: 'vercel', name: secretIdFor },
 };
 
 export class FakeSecretStore implements SecretStore {

@@ -18,8 +18,6 @@ export const AUTH_ACTS = [
   'passkeys/add/begin',
   'passkeys/add/complete',
   'passkeys/remove',
-  'gateway/link',
-  'gateway/unlink',
 ] as const;
 
 export type AuthAct = (typeof AUTH_ACTS)[number];

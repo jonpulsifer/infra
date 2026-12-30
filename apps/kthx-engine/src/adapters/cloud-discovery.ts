@@ -8,6 +8,7 @@ import {
 const RESOURCE_MANAGER = 'https://cloudresourcemanager.googleapis.com';
 const STORAGE = 'https://storage.googleapis.com';
 const KEY_MANAGEMENT = 'https://cloudkms.googleapis.com';
+const ARTIFACT_REGISTRY = 'https://artifactregistry.googleapis.com';
 
 const SERVICE_DISABLED = 'SERVICE_DISABLED';
 
@@ -44,6 +45,7 @@ export class GcpDiscovery {
   private readonly resourceManager: CloudHttp;
   private readonly storage: CloudHttp;
   private readonly keyManagement: CloudHttp;
+  private readonly artifactRegistry: CloudHttp;
 
   constructor(options: GcpDiscoveryOptions) {
     const client = (baseUrl: string) =>
@@ -55,6 +57,7 @@ export class GcpDiscovery {
     this.resourceManager = client(RESOURCE_MANAGER);
     this.storage = client(STORAGE);
     this.keyManagement = client(KEY_MANAGEMENT);
+    this.artifactRegistry = client(ARTIFACT_REGISTRY);
   }
 
   async projects(): Promise<Discovered<string>> {
@@ -158,6 +161,40 @@ export class GcpDiscovery {
       }
     }
     return found(keys);
+  }
+
+  async artifactRegistries(
+    project: string,
+    location: string,
+  ): Promise<Discovered<string>> {
+    const where = `${encodeURIComponent(project)}/locations/${encodeURIComponent(location)}`;
+    const listed = await this.collect<{ name?: string; format?: string }>(
+      this.artifactRegistry,
+      {
+        service: 'Artifact Registry',
+        scope: `the repositories in ${project} at ${location}`,
+      },
+      `/v1/projects/${where}/repositories`,
+      (page) =>
+        (page.repositories as
+          | { name?: string; format?: string }[]
+          | undefined) ?? [],
+    );
+    if (!listed.ok) return unavailable(listed.reason);
+    return found(
+      listed.items.flatMap((repo) => {
+        if (
+          repo.name === undefined ||
+          (repo.format !== undefined && repo.format !== 'DOCKER')
+        ) {
+          return [];
+        }
+        const id = repo.name.split('/').pop();
+        return id === undefined
+          ? []
+          : [`${location}-docker.pkg.dev/${project}/${id}`];
+      }),
+    );
   }
 
   private async collect<Item>(

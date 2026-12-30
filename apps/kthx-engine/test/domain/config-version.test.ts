@@ -56,7 +56,7 @@ describe('the store of record is a Target property', () => {
   test('the installation store wins where the Target reaches it', () => {
     expect(
       storeOfRecordFor(
-        ['onepassword', 'gcp-secret-manager'],
+        ['vercel', 'gcp-secret-manager'],
         () => true,
         'gcp-secret-manager',
       ),
@@ -70,10 +70,8 @@ describe('the store of record is a Target property', () => {
   });
 
   test('two Targets in front of one vault share it', () => {
-    expect(sharesStoreOfRecord('onepassword', 'onepassword')).toBe(true);
-    expect(sharesStoreOfRecord('onepassword', 'gcp-secret-manager')).toBe(
-      false,
-    );
+    expect(sharesStoreOfRecord('vercel', 'vercel')).toBe(true);
+    expect(sharesStoreOfRecord('vercel', 'gcp-secret-manager')).toBe(false);
     expect(sharesStoreOfRecord(null, null)).toBe(false);
   });
 });

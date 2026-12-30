@@ -13,6 +13,7 @@ import type {
   BuildResult,
   BuildSource,
   BuildSpec,
+  RegistryAuth,
 } from '../../src/adapters/build/contract.ts';
 import {
   GitHubActionsBuildRoute,
@@ -35,7 +36,6 @@ import {
   buildWorkflowCaller,
   RUN_NAME_PREFIX,
 } from '../../src/integrations/github/config-pr.ts';
-import type { RegistryAuth } from '../../src/storage/registry-credentials.ts';
 import {
   ATTACHMENT_DIGEST,
   attested,
