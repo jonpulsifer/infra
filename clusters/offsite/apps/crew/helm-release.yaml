@@ -40,7 +40,7 @@ spec:
     partOfOverride: crew
     engine:
       enabled: true
-      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:48454db01a160e4bf2a0533c4e9a5925310b58ce505f2f1db5dcdfa45606efb3
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:1f40bde4e470eb452a85a2bc13919790b10fd6a28e41af55888d7899f05ea274
       hostname: crew.kthx.dev
       env:
         - name: KTHX_ENGINE_PUBLIC_HOSTNAME
