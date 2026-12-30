@@ -249,9 +249,19 @@ type Env = Record<string, string | undefined>;
 function normalizeCrewEnv(raw: Env): Env {
   const merged: Env = { ...raw };
   for (const [key, value] of Object.entries(raw)) {
-    if (key.startsWith('CREW_') && value !== undefined && value !== '') {
-      merged[`MATE_${key.slice(5)}`] = value;
+    if (!key.startsWith('CREW_') || value === undefined || value === '') {
+      continue;
     }
+    if (
+      key === 'CREW_SERVICE_HOST' ||
+      key === 'CREW_SERVICE_PORT' ||
+      key.startsWith('CREW_SERVICE_PORT_') ||
+      key.startsWith('CREW_PORT_') ||
+      (key === 'CREW_PORT' && /^(tcp|udp):\/\//.test(value))
+    ) {
+      continue;
+    }
+    merged[`MATE_${key.slice(5)}`] = value;
   }
   return merged;
 }

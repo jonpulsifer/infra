@@ -49,6 +49,7 @@ engine:
   database:
     enabled: false
     instances: 1
+    imageName: ""
     size: 2Gi
     name: spindrift
     storageClass: local-path

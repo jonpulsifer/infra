@@ -11,6 +11,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   postgresql:
     pg_hba:
       - hostssl mate mate_sessions all cert
