@@ -35,19 +35,13 @@ spec:
   monitoring:
     enablePodMonitor: true
   bootstrap:
-    recovery:
-      source: origin
+    initdb:
       database: mate
       owner: mate
-      recoveryTarget:
-        backupID: "20261230T052500"
-  externalClusters:
-    - name: origin
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: garage-mate-origin
-          serverName: mate-db
+      encoding: UTF8
+      localeCollate: C
+      localeCType: C
+      dataChecksums: true
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: DatabaseRole

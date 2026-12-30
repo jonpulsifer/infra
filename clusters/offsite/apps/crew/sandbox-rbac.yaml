@@ -32,9 +32,6 @@ roleRef:
   name: cluster-admin
 subjects:
   - kind: ServiceAccount
-    name: mate-sandbox-admin
-    namespace: mate
-  - kind: ServiceAccount
     name: crew-sandbox-admin
     namespace: crew
 ---
@@ -51,9 +48,6 @@ roleRef:
   name: view
 subjects:
   - kind: ServiceAccount
-    name: mate-sandbox-reader
-    namespace: mate
-  - kind: ServiceAccount
     name: crew-sandbox-reader
     namespace: crew
 ---
@@ -69,9 +63,6 @@ roleRef:
   kind: ClusterRole
   name: mate-sandbox-reader
 subjects:
-  - kind: ServiceAccount
-    name: mate-sandbox-reader
-    namespace: mate
   - kind: ServiceAccount
     name: crew-sandbox-reader
     namespace: crew
