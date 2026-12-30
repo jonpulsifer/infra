@@ -516,7 +516,9 @@ test('site tools use the agent identity and do not save a second set of grants',
       expect(root.textContent).not.toContain('Read-only source');
       expect(root.textContent).not.toContain('site_write_files');
       expect(root.textContent).toContain('helper-agent@kthx.dev');
-      expect(root.textContent).not.toContain('Radio Folly publishing');
+      expect(root.textContent).not.toContain(
+        'Publish and roll back the physical radio feed',
+      );
       expect(root.textContent).toContain('Editor to write');
       for (const label of ['Read site files', 'Write site files']) {
         const field = nodes(root).find(
@@ -1200,6 +1202,12 @@ test.each([
         return Response.json({
           versioning: true,
           radioConfigured: configured,
+          settings: {
+            radioPublishing: {
+              label: 'Station publishing',
+              description: 'Publish to the radio feed.',
+            },
+          },
           agents: [
             {
               id: 'disco-studio',
@@ -1224,6 +1232,7 @@ test.each([
         checked: granted,
         disabled: !configured && !granted,
       });
+      expect(host.textContent).toContain('Station publishing');
       expect(host.textContent).toContain('including in shared chats');
       if (!configured)
         expect(host.textContent).toContain('Configure the radio reader first.');

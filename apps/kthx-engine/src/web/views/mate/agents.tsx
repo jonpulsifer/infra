@@ -1366,7 +1366,9 @@ function AgentEditor({
                       draft.radioPublishing) && (
                       <Options
                         icon={ShieldCheck}
-                        title="Radio Folly publishing"
+                        title={
+                          settings?.radioPublishing?.label ?? 'Radio publishing'
+                        }
                         settings="radioPublishing"
                         hint={draft.radioPublishing ? 'On' : 'Off'}
                       >
@@ -1394,9 +1396,9 @@ function AgentEditor({
                         <p className="text-sm text-muted-foreground">
                           Anyone who can run Disco Studio in chat can request
                           changes without further approval, including in shared
-                          chats. Only MP3s from the private radio-folly-inbox
-                          site are used. Give Disco Viewer access there. This
-                          does not grant a shell or change playback controls.
+                          chats. Give Disco Viewer access to the private radio
+                          inbox for approved MP3s. This does not grant a shell
+                          or change playback controls.
                         </p>
                         {catalogue.radioConfigured === false && (
                           <p className="text-sm">
