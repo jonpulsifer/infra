@@ -1872,6 +1872,9 @@ describe('profiles', () => {
       members: new MemoryMemberStore(),
       crewAccess: () => access,
       radio: {
+        publishingTool: () => {
+          throw Error('Unexpected direct publishing');
+        },
         tool: (authorize) => ({
           name: 'radio_folly',
           description: 'test',
@@ -1913,6 +1916,74 @@ describe('profiles', () => {
     scoped = false;
     await run('revoked');
     expect(count).toBe(1);
+  });
+  test('Disco can program from a shared chat only with the active publishing grant', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const registry = new AgentRegistry([], null);
+    const roster = initialRoster();
+    roster.entries[id] = {
+      capabilities: scopedCapabilities(),
+      definition: {
+        prompt: '',
+        setup: '',
+        skills: [],
+        tools: ['site_read_files', 'site_write_files'],
+        repositories: [{ name: 'example/studio', access: 'read-write' }],
+        radioPublishing: true,
+      },
+    };
+    registry.loadRoster(roster);
+    const profile = registry.profiles.get(id)!;
+    profiles.set(id, { ...profiles.get('short')!, profile });
+    const access = {
+      person: {
+        id: 'u2',
+        profile: 'operator',
+        agentAccess: { all: false, ids: [id] },
+      },
+      admin: {},
+    } as unknown as CrewAccess;
+    const checks: boolean[] = [];
+    const built = build(model, {
+      profiles,
+      activePerson: (_, id) => id,
+      resolvePerson: () => access.person,
+      crewAccess: () => access,
+      radio: {
+        tool: () => {
+          throw Error('Unexpected approval tool');
+        },
+        publishingTool: (guard) => ({
+          name: 'radio_folly',
+          description: 'test',
+          parameters: { type: 'object', properties: {} } as never,
+          execute: async (_, api) => {
+            const allowed = guard(api.conversationId);
+            checks.push(await allowed());
+            profiles.set(id, {
+              ...profiles.get(id)!,
+              profile: { ...profile, radioPublishing: undefined },
+            });
+            checks.push(await allowed());
+            return { output: [{ type: 'text', text: 'ok' }] };
+          },
+        }),
+      },
+    });
+    const ref = { ...thread(), channel: 'web' as const };
+    await built.store.create(ref, id, 'u1', null, { visibility: 'household' });
+    const { session } = await opened(built, ref, id);
+    model.script(tool('radio_folly', {}), fauxAssistantMessage('done'));
+    const result = await built.brain.prompt(
+      session,
+      'program',
+      new Recorder(),
+      { ...ASKER, asker: 'u2' },
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(checks).toEqual([true, false]);
   });
   test('scoped file tools run as the agent only for a direct owner and recheck tool revocation', async () => {
     const model = faux();

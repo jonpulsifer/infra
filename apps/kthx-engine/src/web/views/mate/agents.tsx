@@ -1360,6 +1360,56 @@ function AgentEditor({
                       })}
                     </Options>
                   ) : null}
+                  {id === 'disco-studio' &&
+                    scopedSites &&
+                    (catalogue.radioConfigured !== undefined ||
+                      draft.radioPublishing) && (
+                      <Options
+                        icon={ShieldCheck}
+                        title="Radio Folly publishing"
+                        settings="radioPublishing"
+                        hint={draft.radioPublishing ? 'On' : 'Off'}
+                      >
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={!!draft.radioPublishing}
+                            disabled={
+                              busy ||
+                              catalogue.radioConfigured === undefined ||
+                              (!draft.radioPublishing &&
+                                (!catalogue.radioConfigured ||
+                                  selected.includes('radio_folly')))
+                            }
+                            onChange={({ target }) =>
+                              change({
+                                radioPublishing: target.checked
+                                  ? true
+                                  : undefined,
+                              })
+                            }
+                          />
+                          Publish and roll back the physical radio feed
+                        </label>
+                        <p className="text-sm text-muted-foreground">
+                          Anyone who can run Disco Studio in chat can request
+                          changes without further approval, including in shared
+                          chats. Only MP3s from the private radio-folly-inbox
+                          site are used. Give Disco Viewer access there. This
+                          does not grant a shell or change playback controls.
+                        </p>
+                        {catalogue.radioConfigured === false && (
+                          <p className="text-sm">
+                            Configure the radio reader first.
+                          </p>
+                        )}
+                        {selected.includes('radio_folly') && (
+                          <p className="text-sm">
+                            Disable the private approval tool first.
+                          </p>
+                        )}
+                      </Options>
+                    )}
                   <Options
                     icon={ShieldCheck}
                     title="Permissions"

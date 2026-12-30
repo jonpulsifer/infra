@@ -1886,7 +1886,7 @@ export class WebApi {
             body.definition,
             managesConnectors(admin, person),
             {
-              terminalOwner: owner,
+              directOwner: owner,
               person,
               expected: body.expected,
               linksRevision: body.linksRevision,
@@ -2153,6 +2153,7 @@ export class WebApi {
       ...catalogue,
       ...(owner
         ? {
+            radioConfigured: !!this.deps.radio,
             terminalTargets: fleetHosts(
               this.deps,
               this.deps.admin?.rexHosts?.(),

@@ -129,6 +129,7 @@ export const SpriteRecipeSchema = z.strictObject({
 });
 
 const AgentFields = z.strictObject({
+  radioPublishing: z.literal(true).optional(),
   terminalHosts: z
     .array(
       z.strictObject({
@@ -518,6 +519,11 @@ function settingOptions<T extends string>(
 }
 
 const AGENT_SETTINGS = {
+  radioPublishing: {
+    label: 'Radio Folly publishing',
+    description:
+      'Allow Disco Studio to publish or roll back the physical radio feed from the approved MP3 inbox without per-release approval. Off by default.',
+  },
   terminalHosts: {
     label: 'Terminal access',
     description:
@@ -1065,6 +1071,20 @@ export class AgentRegistry {
     const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
     if (
+      (value.radioPublishing ||
+        this.roster?.entries[id]?.definition.radioPublishing) &&
+      (!owner || scopedCreate)
+    )
+      return 'Only the installation owner can edit the radio publisher.';
+    if (
+      value.radioPublishing &&
+      (id !== RADIO_PROFILE ||
+        email !== RADIO_PRINCIPAL ||
+        !isScopedCeiling(ceiling) ||
+        selected.has(RADIO_TOOL))
+    )
+      return 'Choose the scoped Disco Studio identity without the private approval tool.';
+    if (
       selected.has(RADIO_TOOL) &&
       (!owner ||
         !isScopedCeiling(ceiling) ||
@@ -1273,6 +1293,11 @@ export class AgentRegistry {
         ),
         ...(scoped
           ? {
+              ...(id === RADIO_PROFILE &&
+              definition.radioPublishing &&
+              !enabled.has(RADIO_TOOL)
+                ? { radioPublishing: true }
+                : {}),
               ...(id === RADIO_PROFILE && enabled.has(RADIO_TOOL)
                 ? { radio: true }
                 : {}),

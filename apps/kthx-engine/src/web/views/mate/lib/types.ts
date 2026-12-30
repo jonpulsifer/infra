@@ -424,6 +424,7 @@ export type TeamMemory = {
 };
 
 export type AgentDefinition = {
+  radioPublishing?: true;
   terminalHosts?: {
     host: string;
     access: 'diagnostics' | 'shell' | 'kiosk' | 'radio';
@@ -481,6 +482,7 @@ export type AgentVersions = {
   }>;
 };
 export type AgentCatalogue = {
+  radioConfigured?: boolean;
   terminalTargets?: string[];
   versioning?: boolean;
   linksRevision?: string;

@@ -230,7 +230,7 @@ type GuardrailsView = GuardrailsState & {
 };
 
 type AgentChange = {
-  terminalOwner?: boolean;
+  directOwner?: boolean;
   linksRevision?: string;
   person: PersonEntry;
   expected?: number;
@@ -527,6 +527,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       return false;
     const d = entry.definition;
     return (
+      !d.radioPublishing &&
       !d.terminalHosts?.length &&
       !d.setup &&
       !d.repositories.length &&
@@ -1238,12 +1239,19 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               if (roster !== rosterForWrite()) throw conflict();
               if (
                 (definition.terminalHosts?.length ||
+                  definition.radioPublishing ||
+                  roster.entries[id]?.definition.radioPublishing ||
                   roster.entries[id]?.definition.terminalHosts?.length) &&
-                !change?.terminalOwner
+                !change?.directOwner
               )
                 throw new AdminError(
                   403,
-                  'Use the installation owner’s versioned editor for terminal access.',
+                  'Use the installation owner’s versioned editor for terminal or radio access.',
+                );
+              if (definition.radioPublishing && !deps.radio)
+                throw new AdminError(
+                  400,
+                  'Configure the physical radio reader before enabling publishing.',
                 );
               const hosts = fleetHosts(
                 deps.config.web,
