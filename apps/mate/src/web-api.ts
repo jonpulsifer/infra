@@ -80,7 +80,7 @@ import {
 import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
-import { RexHosts, registry } from './rex-hosts.ts';
+import { fleetHosts, RexHosts, registry } from './rex-hosts.ts';
 import { grantKioskReload, grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
@@ -1803,6 +1803,8 @@ export class WebApi {
     ) {
       if (!admin.canManageAgents?.(person))
         return failed(403, 'this action requires a qualified administrator');
+      const owner =
+        this.directOwner(person, request) && managesConnectors(admin, person);
       if (
         pathname === '/api/admin/agents' &&
         method === 'GET' &&
@@ -1813,7 +1815,7 @@ export class WebApi {
           : admin.playgroundOptions?.(person);
         return Response.json(
           {
-            ...this.inspectCatalogue(admin.agents(), person),
+            ...this.inspectCatalogue(admin.agents(), person, owner),
             versioning: !!admin.agentVersions,
             ...(playground ? { playground } : {}),
           },
@@ -1884,6 +1886,7 @@ export class WebApi {
             body.definition,
             managesConnectors(admin, person),
             {
+              terminalOwner: owner,
               person,
               expected: body.expected,
               linksRevision: body.linksRevision,
@@ -1893,7 +1896,10 @@ export class WebApi {
             },
           );
           return Response.json(
-            { ...this.inspectCatalogue(catalogue, person), versioning: true },
+            {
+              ...this.inspectCatalogue(catalogue, person, owner),
+              versioning: true,
+            },
             { headers },
           );
         }
@@ -1942,7 +1948,11 @@ export class WebApi {
       }
       if (id && method === 'DELETE' && admin.deleteAgent) {
         return json({
-          ...this.inspectCatalogue(await admin.deleteAgent(id, person), person),
+          ...this.inspectCatalogue(
+            await admin.deleteAgent(id, person),
+            person,
+            owner,
+          ),
           versioning: !!admin.agentVersions,
         });
       }
@@ -1956,6 +1966,7 @@ export class WebApi {
               { person },
             ),
             person,
+            owner,
           ),
         );
       }
@@ -2121,7 +2132,11 @@ export class WebApi {
     return this.deps.spaces?.() ?? DEFAULT_SPACES;
   }
 
-  private inspectCatalogue(catalogue: AgentCatalogue, person: PersonEntry) {
+  private inspectCatalogue(
+    catalogue: AgentCatalogue,
+    person: PersonEntry,
+    owner: boolean,
+  ) {
     const current = this.deps.people.get(person.id);
     const configured = this.deps.configured;
     const labels = (g: Grants) =>
@@ -2136,6 +2151,14 @@ export class WebApi {
       ].filter(Boolean);
     return {
       ...catalogue,
+      ...(owner
+        ? {
+            terminalTargets: fleetHosts(
+              this.deps,
+              this.deps.admin?.rexHosts?.(),
+            ),
+          }
+        : {}),
       agents: catalogue.agents.map((agent) => {
         const profile = this.profiles.get(agent.id);
         if (!profile || profile.personalChat) return agent;

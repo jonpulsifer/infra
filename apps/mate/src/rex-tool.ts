@@ -9,8 +9,9 @@ export type RexGrant = ((
   recheck?: () => Promise<unknown>,
 ) => Promise<string>) & { readonly kiosk?: true };
 
-const reload = [
-  `code=$(curl -fsS --max-time 5 -o /dev/null -w '%{http_code}' http://radiopi0.lolwtf.ca:8077/studio)`,
+export const radioOrigin = 'http://radiopi0.lolwtf.ca:8077';
+export const reloadKiosk = [
+  `code=$(curl -qfsS --max-time 5 -o /dev/null -w '%{http_code}' ${radioOrigin}/studio)`,
   'test "$code" = 200',
   'systemctl is-active --quiet cage-tty1.service',
   'sudo -n systemctl try-restart cage-tty1.service',
@@ -29,7 +30,7 @@ export function grantKioskReload(
   if (!host) return;
   const current = () =>
     rows().find((row) => row.enabled && row.host === host)?.host;
-  const grant = grantCommand(reload, current, allowed, dial);
+  const grant = grantCommand(reloadKiosk, current, allowed, dial);
   return grant && Object.assign(grant, { kiosk: true as const });
 }
 

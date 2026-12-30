@@ -129,6 +129,19 @@ export const SpriteRecipeSchema = z.strictObject({
 });
 
 const AgentFields = z.strictObject({
+  terminalHosts: z
+    .array(
+      z.strictObject({
+        host: z
+          .string()
+          .max(253)
+          .regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9-]+\.ts\.net$/),
+        access: z.enum(['diagnostics', 'shell', 'kiosk', 'radio']),
+      }),
+    )
+    .max(64)
+    .refine((rows) => distinct(rows.map((r) => r.host)))
+    .optional(),
   sprite: SpriteRecipeSchema.or(z.enum(inkys)).optional(),
   description: z.string().trim().min(1).max(160).nullable().optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
@@ -505,6 +518,11 @@ function settingOptions<T extends string>(
 }
 
 const AGENT_SETTINGS = {
+  terminalHosts: {
+    label: 'Terminal access',
+    description:
+      'Grant fixed diagnostics or shell commands on individual fleet hosts. Shell runs as rowbutt with passwordless sudo. Off by default.',
+  },
   links: {
     label: 'Linked blocks',
     description:
@@ -978,6 +996,27 @@ export class AgentRegistry {
       (scopedCreate ? scopedCapabilities() : undefined);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
+    const terminal = value.terminalHosts ?? [];
+    if (
+      terminal.length ||
+      this.roster?.entries[id]?.definition.terminalHosts?.length
+    ) {
+      if (
+        terminal.some(
+          (t) =>
+            (t.access === 'kiosk' || t.access === 'radio') &&
+            (id !== RADIO_PROFILE || !t.host.startsWith('homepi4.')),
+        )
+      )
+        return 'Radio and kiosk access are only available to Disco Studio on homepi4.';
+      if (!owner || scopedCreate)
+        return 'Only the installation owner can edit an agent with terminal access.';
+      if (
+        terminal.some((t) => t.access === 'shell') &&
+        capabilities?.sandbox.network === 'mate-sandbox-reader'
+      )
+        return 'Reader profiles cannot run shell commands on fleet hosts.';
+    }
     const email = agentEmail(id, this.identityDomain);
     if (
       this.roster?.retired.some(
@@ -1226,6 +1265,7 @@ export class AgentRegistry {
             Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
           handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
         },
+        terminalHosts: definition.terminalHosts,
         privateMcp: [...enabled].filter(
           (name) =>
             privateTool(privatePrefixes, name) ||

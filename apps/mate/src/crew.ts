@@ -64,6 +64,7 @@ import {
   repositoryContextForProfile,
 } from './repo-source.ts';
 import { githubRepoSourceReader } from './repo-source-github.ts';
+import { fleetHosts } from './rex-hosts.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
   type PoolExecutor,
@@ -859,6 +860,7 @@ export class Crew {
         : undefined;
     const audio = db.sql ? new AudioTakes(db.sql) : undefined;
     const brain = new PiBrain({
+      terminalTargets: () => fleetHosts(config.web, settings.get().rexHosts),
       defaultProfile: () => agents.defaultAgent(),
       radio,
       audio,

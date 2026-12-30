@@ -35,6 +35,7 @@ async function edit(
   const root = createRoot(container as unknown as Element);
   const original = globalThis.fetch;
   const catalogue = {
+    terminalTargets: ['forge.example.ts.net', 'homepi4.example.ts.net'],
     models: ['fast'],
     subagentRoles: [
       {
@@ -1155,6 +1156,29 @@ test('the picker stages a persona, tool and color without changing agent permiss
     repositories: [],
     siteAccess: { maxRole: 'viewer' },
     enginePolicy: { role: 'viewer', allowedCommands: ['listApps'] },
+  });
+});
+
+test('host access starts off and saves only the selected mode and host', async () => {
+  const result = await edit(<AgentsTab />, (root) => {
+    const access = nodes(root).find(
+      (node) => node.tagName === 'BUTTON' && node.textContent === 'Access',
+    )!;
+    act(() => props(access).onClick());
+    expect(root.textContent).toContain('passwordless sudo');
+    expect(root.textContent).not.toContain('Refresh display only');
+    const picks = nodes(root).filter(
+      (node) =>
+        node.tagName === 'SELECT' && node.textContent.includes('Shell (root)'),
+    );
+    expect(picks).toHaveLength(2);
+    act(() => props(picks[0]!).onChange({ target: { value: 'diagnostics' } }));
+    act(() => props(picks[1]!).onChange({ target: { value: 'shell' } }));
+    act(() => props(picks[1]!).onChange({ target: { value: 'off' } }));
+  });
+  expect(result).toMatchObject({
+    terminalHosts: [{ host: 'forge.example.ts.net', access: 'diagnostics' }],
+    tools: null,
   });
 });
 

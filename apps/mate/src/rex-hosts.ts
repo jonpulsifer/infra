@@ -35,6 +35,14 @@ export function registry(config: Config, saved?: RexRows | null) {
   const rows = (saved ?? initial).filter((r) => approved.includes(r.host));
   return { approved, rows };
 }
+export function fleetHosts(config: Config, saved?: RexRows | null) {
+  const { rows } = registry(config, saved);
+  return resolveRexTargets(config)
+    .filter(
+      (t) => !t.tls && rows.some((row) => row.host === t.host && row.enabled),
+    )
+    .map((t) => t.host);
+}
 export function resolveRex(rows: RexRows, target?: string) {
   return rows.find(
     (r) =>

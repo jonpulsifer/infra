@@ -632,7 +632,7 @@ spec:
                 matchExpressions:
                   - key: tailscale.com/parent-resource
                     operator: In
-                    values: [rex-fleet, crew-aperture]
+                    values: [rex-fleet, crew-aperture, crew-rex]
           - toEndpoints:
               - matchLabels:
                   io.kubernetes.pod.namespace: kube-system

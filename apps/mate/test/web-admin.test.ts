@@ -271,6 +271,8 @@ describe('web admin API', () => {
       MATE_WEB_VOICE_ID: 'OwnerVoice00001',
       MATE_ELEVENLABS_KEY_FILE: '/nonexistent/elevenlabs-key',
       MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
+      MATE_REX_HOST: 'rex.example.ts.net',
+      MATE_REX_FLEET_HOSTS: 'homepi4',
     });
     const db = { sql: database().sql, up: () => storeUp };
     credentials = new PostgresCredentialStore({ db, log, clock, metrics });
@@ -455,6 +457,8 @@ describe('web admin API', () => {
     });
     await threads.add(channel);
     const api = new WebApi({
+      rexHost: config.web.rexHost,
+      rexFleetHosts: config.web.rexFleetHosts,
       spaces: () => settings.get().spaces,
       configured: {
         github: false,
@@ -541,6 +545,66 @@ describe('web admin API', () => {
       log,
     };
   }
+
+  test('terminal grants use the direct owner and versioned roster, not an alias or legacy PUT', async () => {
+    const { call, agents, admin } = await mount({ owner: true });
+    const login = 'owner@example.test';
+    const path = '/api/admin/agents';
+    const id = 'reporter';
+    const endpoint = `${path}/${id}`;
+    const host = 'homepi4.example.ts.net';
+    const base = {
+      prompt: '',
+      skills: [],
+      tools: [],
+      repositories: [],
+      setup: '',
+    };
+    const grant = { host, access: 'diagnostics' as const };
+    const definition = { ...base, terminalHosts: [grant] };
+    const create = (entry: unknown, user = login) =>
+      call(`${endpoint}/versions`, {
+        method: 'POST',
+        login: user,
+        body: { action: 'create', definition: entry },
+      });
+    expect(await (await call(path, { login })).json()).toMatchObject({
+      terminalTargets: [host],
+    });
+    expect(await (await call(path)).json()).not.toHaveProperty(
+      'terminalTargets',
+    );
+    expect((await create(definition, ADMIN)).status).toBe(403);
+    expect(
+      (await call(endpoint, { method: 'PUT', login, body: definition })).status,
+    ).toBe(403);
+    for (const terminalHosts of [
+      [{ ...grant, host: 'rex.example.ts.net' }],
+      [grant, grant],
+      [{ ...grant, access: 'kiosk' }],
+      [{ ...grant, access: 'radio' }],
+    ])
+      expect((await create({ ...base, terminalHosts })).status).toBe(400);
+    expect((await create(definition)).status).toBe(200);
+    expect(agents.profiles.get(id)?.terminalHosts).toEqual([grant]);
+    expect(admin.isScopedAgent?.(id)).toBe(false);
+    expect(
+      (await call(endpoint, { method: 'PUT', login, body: base })).status,
+    ).toBe(403);
+    const versions = `${endpoint}/versions`;
+    const { revision } = (await (await call(versions, { login })).json()) as {
+      revision: number;
+    };
+    const publish = (entry: unknown) =>
+      call(versions, {
+        method: 'POST',
+        login,
+        body: { action: 'publish', definition: entry, expected: revision },
+      });
+    expect((await publish(base)).status).toBe(200);
+    expect((await publish(definition)).status).toBe(409);
+    expect(agents.profiles.get(id)?.terminalHosts).toBeUndefined();
+  });
 
   test.each([true, false])(
     'only the owner grants individual private tools (owner: %s)',

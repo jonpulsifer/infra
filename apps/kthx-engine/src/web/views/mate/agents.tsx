@@ -1272,6 +1272,94 @@ function AgentEditor({
                       change={change}
                     />
                   </Options>
+                  {catalogue.terminalTargets?.length ||
+                  draft.terminalHosts?.length ? (
+                    <Options
+                      icon={Network}
+                      title="Terminal access"
+                      settings="terminalHosts"
+                      hint={
+                        draft.terminalHosts?.length
+                          ? `${draft.terminalHosts.length} granted`
+                          : 'Off'
+                      }
+                    >
+                      <p className="text-sm text-muted-foreground">
+                        Diagnostics reports uptime, load, disk use and failed
+                        unit count. Anyone who can run this agent can request
+                        granted diagnostics, display or playback actions. Shell
+                        runs commands as rowbutt with passwordless sudo (root
+                        access) in private superadmin chats and superadmin
+                        schedules. It returns only the exit code. Your personal
+                        terminal stays separate.
+                      </p>
+                      {[
+                        ...new Set([
+                          ...(catalogue.terminalTargets ?? []),
+                          ...(draft.terminalHosts ?? []).map((t) => t.host),
+                        ]),
+                      ].map((host) => {
+                        const available =
+                          catalogue.terminalTargets?.includes(host);
+                        const mode =
+                          draft.terminalHosts?.find((t) => t.host === host)
+                            ?.access ?? 'off';
+                        return (
+                          <label
+                            key={host}
+                            className="flex items-center justify-between gap-3 py-1 text-sm"
+                          >
+                            <span>
+                              {host.split('.')[0]}
+                              {catalogue.terminalTargets && !available
+                                ? ' (unavailable)'
+                                : ''}
+                            </span>
+                            <select
+                              className={inputClass}
+                              disabled={busy || !catalogue.terminalTargets}
+                              value={mode}
+                              onChange={(event) => {
+                                const access = event.target.value;
+                                const next = (draft.terminalHosts ?? []).filter(
+                                  (t) => t.host !== host,
+                                );
+                                if (
+                                  access === 'diagnostics' ||
+                                  access === 'kiosk' ||
+                                  access === 'radio' ||
+                                  access === 'shell'
+                                )
+                                  next.push({ host, access });
+                                change({
+                                  terminalHosts: next.length ? next : undefined,
+                                });
+                              }}
+                            >
+                              <option value="off">Off</option>
+                              <option value="diagnostics" disabled={!available}>
+                                Diagnostics
+                              </option>
+                              {id === 'disco-studio' &&
+                                host.startsWith('homepi4.') && (
+                                  <>
+                                    <option value="kiosk" disabled={!available}>
+                                      Refresh display only
+                                    </option>
+                                    <option value="radio" disabled={!available}>
+                                      Playback + display
+                                    </option>
+                                  </>
+                                )}
+                              <option value="shell" disabled={!available}>
+                                Shell (root)
+                              </option>
+                            </select>
+                          </label>
+                        );
+                      })}
+                    </Options>
+                  ) : null}
                   <Options
                     icon={ShieldCheck}
                     title="Permissions"

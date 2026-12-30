@@ -163,11 +163,16 @@ export class Rex {
   }
   async create(command: string) {
     if (command.length > 4096 || /\p{Cc}/u.test(command)) throw failure();
+    const { id, session } = await this.start({});
+    if (command.trim()) await this.write(id, `${command}\r`);
+    return { id, session };
+  }
+  private async start(options: object) {
     const created = await this.call<Created>('session.create', {
       initial_windows: [
         {
           layout: {
-            block: { flavor: 'com.superlogical.terminal.shell', options: {} },
+            block: { flavor: 'com.superlogical.terminal.shell', options },
           },
         },
       ],
@@ -175,8 +180,43 @@ export class Rex {
     const id = created.initial_windows[0]?.block_ids[0];
     if (!id) throw failure();
     await this.attach(created.session_id);
-    if (command.trim()) await this.write(id, `${command}\r`);
     return { id, session: created.session_id };
+  }
+  async account() {
+    const { account } = await this.call<{ account?: string }>('server.whoami');
+    return account;
+  }
+  async runIsolated(command: string[], capture: boolean, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const { id, session } = await this.start({
+      command,
+      exit: { on_completion: false },
+    });
+    try {
+      while (true) {
+        signal.throwIfAborted();
+        const { last_exit } = await this.block<{
+          last_exit: { exit_code: number } | null;
+        }>(id, 'process', {});
+        if (last_exit) {
+          if (!Number.isInteger(last_exit.exit_code)) throw failure();
+          const output = capture
+            ? (
+                await this.block<{ content: string }>(id, 'format', {
+                  format: 'text',
+                  trim: true,
+                  max_bytes: 1024,
+                })
+              ).content
+            : undefined;
+          return { exitCode: last_exit.exit_code, output };
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+    } finally {
+      await this.call('session.destroy', { session_id: session });
+      this.session = '';
+    }
   }
   private block<T = void>(block_id: string, method: string, args: object) {
     return this.call<T>('block.method', {

@@ -139,6 +139,7 @@ export interface Profile {
   readonly skills?: readonly string[] | null;
   readonly siteTools?: boolean;
   readonly radio?: boolean;
+  readonly terminalHosts?: AgentDefinition['terminalHosts'];
   readonly privateSiteTools?: readonly string[];
   readonly privateMcp?: readonly string[];
   readonly workspace?: AgentWorkspace;
