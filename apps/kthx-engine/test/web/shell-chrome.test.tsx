@@ -82,7 +82,7 @@ describe('the shell names where it goes', () => {
   test('every rail destination is a word, not only a glyph', () => {
     const markup = shell('/builds');
 
-    for (const label of ['Overview', 'Platform', 'New chat']) {
+    for (const label of ['Operations', 'Platform', 'New chat']) {
       expect(markup).toContain(`>${label}</span>`);
     }
   });
@@ -265,6 +265,7 @@ describe('exactly one row lights, in the desktop rail, for a sample of paths', (
     '/targets',
     '/settings/identity',
     '/settings/connections',
+    '/builds',
     '/deploys/1187',
     '/apps/some-app',
     '/sites/acme',
@@ -934,6 +935,9 @@ test('finds attached pull requests in All sessions and opens Automations through
 
     expect(find('Automations')).toBeUndefined();
     expect(find('Terminal')?.getAttribute('href')).toBe('/terminal');
+    expect(find('Overview')?.getAttribute('href')).toBe('/overview');
+    await act(async () => click(find('Operations')!));
+    expect(find('Supply chain')?.getAttribute('href')).toBe('/builds');
     expect(find('Analytics')?.getAttribute('href')).toBe('/mate/analytics');
     expect(titleOf('/mate/analytics')).toContain('Analytics');
     expect(crumbsFor('/mate/analytics').at(-1)?.label).toBe('Analytics');
@@ -1008,6 +1012,9 @@ test('finds attached pull requests in All sessions and opens Automations through
 
     const beforeMember = automationReads;
     await act(async () => render('/mate/automations', MEMBER));
+    if (find('Operations')?.getAttribute('aria-expanded') !== 'true')
+      await act(async () => click(find('Operations')!));
+    expect(find('Supply chain')).toBeDefined();
     expect(find('Analytics')).toBeUndefined();
     expect(find('Automations')).toBeUndefined();
     expect(find('Terminal')).toBeUndefined();
@@ -1238,7 +1245,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(platform.getAttribute('aria-expanded')).toBe('false');
       await togglePlatform();
       expect(platform.getAttribute('aria-expanded')).toBe('true');
-      for (const path of ['/apps', '/deploys', '/functions'])
+      for (const path of ['/apps', '/deploys', '/datastores', '/functions'])
         expect(
           findNodes(aside()!, (n) => n.getAttribute('href') === path),
         ).toHaveLength(1);

@@ -108,7 +108,7 @@ interface RailDestination {
 }
 
 export const WORKSPACE: readonly (RailDestination & {
-  readonly platform?: boolean;
+  readonly group?: 'Platform' | 'Operations';
 })[] = [
   {
     key: 'overview',
@@ -119,7 +119,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'apps',
-    platform: true,
+    group: 'Platform',
     label: 'Apps',
     icon: Boxes,
     path: '/apps',
@@ -134,6 +134,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'analytics',
+    group: 'Operations',
     label: 'Analytics',
     icon: ChartNoAxesCombined,
     path: '/mate/analytics',
@@ -148,7 +149,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'deploys',
-    platform: true,
+    group: 'Platform',
     label: 'Deploys',
     icon: Rocket,
     path: '/deploys',
@@ -156,7 +157,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'supply-chain',
-    platform: true,
+    group: 'Operations',
     label: 'Supply chain',
     icon: Hammer,
     path: '/builds',
@@ -164,7 +165,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'datastores',
-    platform: true,
+    group: 'Platform',
     label: 'Datastores',
     icon: Database,
     path: '/datastores',
@@ -172,7 +173,7 @@ export const WORKSPACE: readonly (RailDestination & {
   },
   {
     key: 'functions',
-    platform: true,
+    group: 'Platform',
     label: 'Functions',
     icon: Zap,
     path: '/functions',
@@ -519,7 +520,10 @@ function AppSidebarContents({
   const [sessionLimit, setSessionLimit] = useState(SESSION_BATCH);
   const sessionScroll = useRef<HTMLUListElement>(null);
   const sessionEnd = useRef<HTMLLIElement>(null);
-  const [platformOpen, setPlatformOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState({
+    Platform: false,
+    Operations: false,
+  });
   const navigateAndClose = (destination: string) => {
     setOpenMobile(false);
     onNavigate(destination);
@@ -630,28 +634,58 @@ function AppSidebarContents({
     FOOTER_SETTINGS,
   ]);
   const appsMeta = appsSummary(apps);
-  const platform = WORKSPACE.filter((item) => item.platform);
-  const platformActive = platform.some((item) => item.key === winner);
-  const expanded = platformOpen && !collapsed;
-  const platformTrigger = (
-    <SidebarMenuButton
-      aria-label="Platform"
-      title={`Apps: ${appsMeta.detail}`}
-      aria-description={`Apps: ${appsMeta.detail}`}
-      isActive={platformActive && !expanded}
-      className="group gap-1.5"
-      icon={<Layers className="size-4" />}
-      badge={
-        <>
-          <AppsSummaryBadge summary={appsMeta} />
-          <ChevronRight className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-data-[state=open]:rotate-90" />
-        </>
-      }
-    >
-      Platform
-    </SidebarMenuButton>
+  const visible = WORKSPACE.filter(
+    (item) =>
+      (item.key !== 'agents' ||
+        canManageAgents ||
+        (isAdminPrincipal(principal) && crewAdmin)) &&
+      (item.key !== 'analytics' ||
+        (isAdminPrincipal(principal) && crewAdmin)) &&
+      (item.key !== 'terminal' || canUseTerminal),
   );
-  function platformLink({
+  function navigationGroup(group: 'Platform' | 'Operations') {
+    const items = visible.filter((item) => item.group === group);
+    const expanded = openGroups[group] && !collapsed;
+    const isPlatform = group === 'Platform';
+    const Icon = isPlatform ? Layers : ChartNoAxesCombined;
+    const description = isPlatform ? `Apps: ${appsMeta.detail}` : undefined;
+    return (
+      <SidebarMenuItem>
+        <Collapsible
+          open={expanded}
+          onOpenChange={(open) => {
+            if (open && collapsed) setOpen(true);
+            setOpenGroups((previous) => ({ ...previous, [group]: open }));
+          }}
+        >
+          <CollapsibleTrigger asChild>
+            <SidebarMenuButton
+              aria-label={group}
+              title={description ?? group}
+              aria-description={description}
+              isActive={!expanded && items.some((item) => item.key === winner)}
+              className="group gap-1.5"
+              icon={<Icon className="size-4" />}
+              badge={
+                <>
+                  {isPlatform && <AppsSummaryBadge summary={appsMeta} />}
+                  <ChevronRight className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-data-[state=open]:rotate-90" />
+                </>
+              }
+            >
+              {group}
+            </SidebarMenuButton>
+          </CollapsibleTrigger>
+          <CollapsibleContent className="overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] motion-safe:data-open:animate-accordion-down motion-safe:data-closed:animate-accordion-up">
+            <SidebarMenu className="ml-4 w-auto border-l border-brand/25 pl-2">
+              {items.map(groupLink)}
+            </SidebarMenu>
+          </CollapsibleContent>
+        </Collapsible>
+      </SidebarMenuItem>
+    );
+  }
+  function groupLink({
     key,
     label,
     icon: Icon,
@@ -661,6 +695,7 @@ function AppSidebarContents({
       <SidebarMenuItem key={key}>
         <a
           href={destination}
+          aria-label={label}
           onClick={followLink(navigateAndClose)}
           aria-current={winner === key ? 'page' : undefined}
           className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus:bg-sidebar-accent focus:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:font-semibold aria-[current=page]:text-sidebar-accent-foreground"
@@ -682,14 +717,21 @@ function AppSidebarContents({
             inMobileSheet && 'pr-10',
           )}
         >
-          <div className="flex min-w-0 flex-1">
+          <a
+            href="/overview"
+            aria-label="Overview"
+            title="Overview"
+            aria-current={winner === 'overview' ? 'page' : undefined}
+            onClick={followLink(navigateAndClose)}
+            className="flex min-w-0 flex-1 items-center rounded-md focus-visible:ring-2"
+          >
             <DefaultAgent header />
             {!collapsed && (
               <span className="ml-2 self-center font-mono text-lg font-bold tracking-tight">
                 CREW<span className="text-brand">_</span>
               </span>
             )}
-          </div>
+          </a>
           <Button
             variant="ghost"
             size="icon"
@@ -747,51 +789,28 @@ function AppSidebarContents({
           </SidebarGroupLabel>
           <SidebarGroupContent aria-labelledby="rail-group-crew">
             <SidebarMenu>
-              {WORKSPACE.filter(
-                (item) =>
-                  !item.platform &&
-                  (item.key !== 'agents' ||
-                    canManageAgents ||
-                    (isAdminPrincipal(principal) && crewAdmin)) &&
-                  (item.key !== 'analytics' ||
-                    (isAdminPrincipal(principal) && crewAdmin)) &&
-                  (item.key !== 'terminal' || canUseTerminal),
-              ).map(({ key, label, path: destination, icon: Icon }) => (
-                <SidebarMenuItem key={key}>
-                  <SidebarMenuButton
-                    isActive={winner === key}
-                    tooltip={label}
-                    aria-label={label}
-                    href={
-                      key === 'agents' && !canManageAgents
-                        ? '/mate/automations'
-                        : destination
-                    }
-                    onClick={followLink(navigateAndClose)}
-                    icon={<Icon className="size-4" />}
-                  >
-                    {label}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-              <SidebarMenuItem>
-                <Collapsible
-                  open={expanded}
-                  onOpenChange={(open) => {
-                    if (open && collapsed) setOpen(true);
-                    setPlatformOpen(open);
-                  }}
-                >
-                  <CollapsibleTrigger asChild>
-                    {platformTrigger}
-                  </CollapsibleTrigger>
-                  <CollapsibleContent className="overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] motion-safe:data-open:animate-accordion-down motion-safe:data-closed:animate-accordion-up">
-                    <SidebarMenu className="ml-4 w-auto border-l border-brand/25 pl-2">
-                      {platform.map(platformLink)}
-                    </SidebarMenu>
-                  </CollapsibleContent>
-                </Collapsible>
-              </SidebarMenuItem>
+              {visible
+                .filter((item) => !item.group && item.key !== 'overview')
+                .map(({ key, label, path: destination, icon: Icon }) => (
+                  <SidebarMenuItem key={key}>
+                    <SidebarMenuButton
+                      isActive={winner === key}
+                      tooltip={label}
+                      aria-label={label}
+                      href={
+                        key === 'agents' && !canManageAgents
+                          ? '/mate/automations'
+                          : destination
+                      }
+                      onClick={followLink(navigateAndClose)}
+                      icon={<Icon className="size-4" />}
+                    >
+                      {label}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                ))}
+              {navigationGroup('Platform')}
+              {navigationGroup('Operations')}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
