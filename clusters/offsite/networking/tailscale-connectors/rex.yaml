@@ -107,6 +107,10 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: ate-system
             app: atenet-egress
+        - matchLabels:
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: crew
+            app.kubernetes.io/component: assistant
 ---
 apiVersion: v1
 kind: Service

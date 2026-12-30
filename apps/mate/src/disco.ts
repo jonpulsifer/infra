@@ -193,14 +193,14 @@ export function discoTools(
       replay: 'unsafe',
       parameters: z.toJSONSchema(empty) as TSchema,
       description:
-        'Only for the owner’s exact /reload-radio message. Submit one display-only refresh on homepi4. Does not restart radiopi0. No host or command input. Submission is not proof of completion.',
+        'Legacy owner shortcut only for an exact /reload-radio message. Do not ask for a slash command. For autonomous refresh, enable homepi4 display access under Agents → Access.',
       execute: async (params, api, context) => {
         empty.parse(params);
         const authorize = guard(api, context);
         const grant = approval();
         if (!grant?.kiosk)
           return fail(
-            'Send /reload-radio alone in this private chat with homepi4 enabled.',
+            'Display access not granted. Enable homepi4 display access under Agents → Access.',
           );
         const recheck = async () => {
           await authorize();

@@ -93,9 +93,14 @@ export function dialRex(host: string): RexSocket {
       options,
     );
   }
+  return fleetSocket(host, 'rex');
+}
+export function fleetSocket(host: string, proxy: 'rex' | 'crew-rex') {
   const id = host.split('.')[0] ?? '';
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(id))
+    throw Error('Invalid fleet target');
   return new RexSocket(
-    `ws://rex-${id}.tailscale.svc.cluster.local:${FLEET_REX_PORT}/api/control`,
+    `ws://${proxy}-${id}.tailscale.svc.cluster.local:${FLEET_REX_PORT}/api/control`,
     REX_PROTOCOL,
     {
       headers: { host: `${host}:${FLEET_REX_PORT}` },

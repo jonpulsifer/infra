@@ -54,7 +54,7 @@ import { lists, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS, policyDefaults } from './prompt-defaults.ts';
 import type { ProviderHealth } from './provider-health.ts';
 import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
-import type { RexRows } from './rex-hosts.ts';
+import { fleetHosts, type RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -230,6 +230,7 @@ type GuardrailsView = GuardrailsState & {
 };
 
 type AgentChange = {
+  terminalOwner?: boolean;
   linksRevision?: string;
   person: PersonEntry;
   expected?: number;
@@ -526,6 +527,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       return false;
     const d = entry.definition;
     return (
+      !d.terminalHosts?.length &&
       !d.setup &&
       !d.repositories.length &&
       !d.githubPolicy &&
@@ -1234,6 +1236,26 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               )
                 throw new AdminError(404, 'Agent unavailable.');
               if (roster !== rosterForWrite()) throw conflict();
+              if (
+                (definition.terminalHosts?.length ||
+                  roster.entries[id]?.definition.terminalHosts?.length) &&
+                !change?.terminalOwner
+              )
+                throw new AdminError(
+                  403,
+                  'Use the installation owner’s versioned editor for terminal access.',
+                );
+              const hosts = fleetHosts(
+                deps.config.web,
+                deps.settings.get().rexHosts,
+              );
+              if (
+                definition.terminalHosts?.some((t) => !hosts.includes(t.host))
+              )
+                throw new AdminError(
+                  400,
+                  'Select an enabled fleet host or remove its grant.',
+                );
               const error = registry.validate(
                 id,
                 definition,

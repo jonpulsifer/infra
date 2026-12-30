@@ -19,6 +19,7 @@ export const areas = {
     'setup',
     'sandboxPool',
     'githubPolicy',
+    'terminalHosts',
     'tools',
     'skills',
     'enginePolicy',

@@ -424,6 +424,10 @@ export type TeamMemory = {
 };
 
 export type AgentDefinition = {
+  terminalHosts?: {
+    host: string;
+    access: 'diagnostics' | 'shell' | 'kiosk' | 'radio';
+  }[];
   teammates?: string[];
   links?: Partial<
     Record<AgentBlockKind, { source: string; base: AgentBlock['values'] }>
@@ -477,6 +481,7 @@ export type AgentVersions = {
   }>;
 };
 export type AgentCatalogue = {
+  terminalTargets?: string[];
   versioning?: boolean;
   linksRevision?: string;
   settings?: Record<
