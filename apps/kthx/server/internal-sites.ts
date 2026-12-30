@@ -1,8 +1,13 @@
 import { createHmac } from 'node:crypto';
-import { listGcsObjects, writeGcsObject } from '@repo/archive/gcs';
+import {
+  listGcsObjects,
+  openGcsObject,
+  writeGcsObject,
+} from '@repo/archive/gcs';
 import {
   clearSiteObjects,
   FILE_CACHE_CONTROL,
+  isPreconditionFailure,
   isPrivateStorage,
   MARKER,
   type Marker,
@@ -13,8 +18,9 @@ import {
   type SiteVisibility,
   writeMarker,
 } from './bucket.ts';
+import { createGcsFile } from './depot.ts';
 import { bodyOf, dbApi, isPlainObject } from './documents.ts';
-import { filesApi } from './files.ts';
+import { filesApi, legalPath } from './files.ts';
 import {
   deleteSiteGrant,
   effectiveSiteRole,
@@ -28,6 +34,7 @@ import {
   upsertSiteGrant,
 } from './grants.ts';
 import {
+  bodyWithin,
   internalSiteRequest,
   logCause,
   ok,
@@ -556,6 +563,8 @@ export async function internalSitesApi(
   if (segments.length === 6 && sub === 'files') {
     if (request.method === 'GET') return readFiles(request, ctx, name, login);
     if (request.method === 'PUT') return writeFiles(request, ctx, name, login);
+    if (request.method === 'POST')
+      return importAudio(request, ctx, name, login);
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
   if (
@@ -900,6 +909,88 @@ async function readFiles(
     },
     ctx.id,
   );
+}
+
+async function importAudio(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name);
+  if (!marker) return refuse('NOT_FOUND', ctx.id);
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'editor')) return refuse('FORBIDDEN', ctx.id);
+
+  const paths = new URL(request.url).searchParams.getAll('path');
+  const path = paths[0];
+  if (
+    paths.length !== 1 ||
+    !path ||
+    !legalPath(path) ||
+    cleanRelativePath(path) !== path ||
+    !/\.(mp3|wav|ogg)$/i.test(path)
+  )
+    return refuse('INVALID_PATH', ctx.id);
+  if (
+    request.headers.get('content-type')?.toLowerCase() !==
+    'application/octet-stream'
+  )
+    return refuse('MALFORMED_REQUEST', ctx.id);
+  if (Number(request.headers.get('content-length')) > MAX_DEPLOY_BYTES)
+    return refuse('TOO_LARGE', ctx.id);
+  ctx.server?.timeout(request, 130);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await bodyWithin(request, 120_000, MAX_DEPLOY_BYTES);
+  } catch {
+    return refuse('TIMEOUT', ctx.id);
+  }
+  if (!bytes) return refuse('TOO_LARGE', ctx.id);
+  if (!bytes.length) return refuse('MALFORMED_REQUEST', ctx.id);
+  if ((await ctx.sites.marker(name))?.generation !== marker.generation)
+    return refuse('PRECONDITION_FAILED', ctx.id);
+
+  const { visibility } = marker;
+  const restricted = isPrivateStorage(visibility);
+  const objectName = restricted
+    ? privateObjectName(name, path)
+    : `${name}/${path}`;
+  const created = restricted
+    ? await ctx.depot.create(objectName, bytes)
+    : await createGcsFile(ctx.sites.bucket, objectName, bytes);
+  if (!created) return refuse('EXISTS', ctx.id);
+  const stream = restricted
+    ? await ctx.depot.open(objectName, bytes.length)
+    : await openGcsObject({
+        ...ctx.sites.bucket,
+        objectName,
+        maxBytes: bytes.length,
+      });
+  if (!stream) return refuse('STORAGE_FAILURE', ctx.id);
+  const stored = Buffer.from(await new Response(stream).arrayBuffer());
+  if (!stored.equals(bytes)) return refuse('STORAGE_FAILURE', ctx.id);
+  const sha256 = new Bun.CryptoHasher('sha256').update(stored).digest('hex');
+  try {
+    const { generation } = await writeMarker(
+      ctx.sites.bucket,
+      name,
+      marker.owner,
+      marker,
+      new Date(),
+      visibility,
+    );
+    ctx.sites.forget(name);
+    return ok(
+      { name, path, visibility, generation, bytes: stored.length, sha256 },
+      ctx.id,
+      201,
+    );
+  } catch (cause) {
+    if (isPreconditionFailure(cause))
+      return refuse('PRECONDITION_FAILED', ctx.id);
+    throw cause;
+  }
 }
 
 async function writeFiles(

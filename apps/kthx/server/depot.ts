@@ -1,17 +1,44 @@
-import { mkdir, readdir, rm } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { loadDeploymentFederation } from '@repo/archive/federation-credential';
 import {
   deleteGcsObject,
   deleteGcsPrefix,
+  federatedAuth,
+  isPreconditionFailure,
   listGcsObjects,
   readGcsObject,
   uploadToGcsBucket,
+  writeGcsObject,
 } from '@repo/archive/gcs';
+import { type Bucket, FILE_CACHE_CONTROL } from './bucket.ts';
+import { contentType } from './mime.ts';
 
 const PUT_TIMEOUT_MS = 60_000;
 
+export async function createGcsFile(
+  bucket: Bucket,
+  objectName: string,
+  bytes: Uint8Array,
+): Promise<boolean> {
+  try {
+    await writeGcsObject({
+      ...bucket,
+      objectName,
+      bytes,
+      contentType: contentType(objectName),
+      cacheControl: FILE_CACHE_CONTROL,
+      ifGenerationMatch: 0,
+    });
+    return true;
+  } catch (cause) {
+    if (isPreconditionFailure(cause)) return false;
+    throw cause;
+  }
+}
+
 export interface Depot {
+  create(objectName: string, bytes: Uint8Array): Promise<boolean>;
   put(objectName: string, bytes: Uint8Array): Promise<void>;
   open(
     objectName: string,
@@ -37,6 +64,13 @@ export function bucketDepot(
   };
 
   return {
+    async create(objectName, bytes) {
+      return createGcsFile(
+        { bucketName: bucket, auth: federatedAuth(await federationOf()) },
+        objectName,
+        bytes,
+      );
+    },
     async put(objectName, bytes) {
       await uploadToGcsBucket({
         bucketName: bucket,
@@ -63,7 +97,6 @@ export function bucketDepot(
     },
     async list(prefix) {
       const federation = await federationOf();
-      const { federatedAuth } = await import('@repo/archive/gcs');
       const objects = await listGcsObjects({
         bucketName: bucket,
         auth: federatedAuth(federation),
@@ -73,7 +106,6 @@ export function bucketDepot(
     },
     async removePrefix(prefix) {
       const federation = await federationOf();
-      const { federatedAuth } = await import('@repo/archive/gcs');
       await deleteGcsPrefix({
         bucketName: bucket,
         auth: federatedAuth(federation),
@@ -85,6 +117,22 @@ export function bucketDepot(
 
 export function diskDepot(root: string): Depot {
   return {
+    async create(objectName, bytes) {
+      const path = join(root, objectName);
+      await mkdir(dirname(path), { recursive: true });
+      const stage = await mkdtemp(join(root, '.import-'));
+      try {
+        const file = join(stage, 'file');
+        await writeFile(file, bytes, { flag: 'wx' });
+        await link(file, path);
+        return true;
+      } catch (cause) {
+        if ((cause as NodeJS.ErrnoException).code === 'EEXIST') return false;
+        throw cause;
+      } finally {
+        await rm(stage, { recursive: true });
+      }
+    },
     async put(objectName, bytes) {
       const path = join(root, objectName);
       await mkdir(dirname(path), { recursive: true });
