@@ -179,4 +179,41 @@ describe('crew chart modes', () => {
     expect(voiceNetpol.spec.ingress).toHaveLength(1);
     expect(voiceNetpol.spec.egress).toHaveLength(5);
   });
+
+  test('renders live offsite kthx-engine HelmRelease values with immutable selectors', async () => {
+    const releaseFile = join(
+      REPO_ROOT,
+      'clusters/offsite/apps/kthx-engine/helm-release.yaml',
+    );
+    const release = Bun.YAML.parse(await Bun.file(releaseFile).text()) as {
+      spec: { values: Record<string, unknown> };
+    };
+    const objects = await render(
+      release.spec.values,
+      'kthx-engine',
+      'kthx-engine',
+    );
+
+    one(objects, 'ServiceAccount', 'kthx-engine');
+    one(objects, 'Service', 'kthx-engine');
+    one(objects, 'Cluster', 'kthx-engine-db');
+    one(objects, 'ConfigMap', 'kthx-engine-installation');
+    one(objects, 'ConfigMap', 'kthx-engine-federated-identity');
+    one(objects, 'HTTPRoute', 'kthx-engine-http-route');
+    const migration = one(objects, 'Job');
+    expect(migration.metadata.name).toMatch(
+      /^kthx-engine-migrate-[a-f0-9]{20}$/,
+    );
+
+    const web = one(objects, 'Deployment', 'kthx-engine-web');
+    expect(web.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'kthx-engine',
+      'app.kubernetes.io/component': 'web',
+    });
+    const reconciler = one(objects, 'Deployment', 'kthx-engine-reconciler');
+    expect(reconciler.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'kthx-engine',
+      'app.kubernetes.io/component': 'reconciler',
+    });
+  });
 });

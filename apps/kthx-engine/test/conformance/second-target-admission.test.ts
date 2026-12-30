@@ -335,7 +335,7 @@ describe('Ticket 12 — Admit the artifact on a second Target', () => {
 
   test('each chart consumer pins the version its Chart.yaml carries', async () => {
     const consumers: [string, string][] = [
-      ['kthx-engine', 'clusters/offsite/apps/kthx-engine/oci-repository.yaml'],
+      ['crew', 'clusters/offsite/apps/kthx-engine/oci-repository.yaml'],
       [
         'kthx-app',
         'clusters/base/platform/kthx-engine-target/oci-repository.yaml',
