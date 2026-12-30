@@ -40,7 +40,7 @@ spec:
       database: mate
       owner: mate
       recoveryTarget:
-        backupID: backup-20261230052500
+        backupID: "20261230T052500"
   externalClusters:
     - name: origin
       plugin:
