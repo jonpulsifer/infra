@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createAdapterRegistry } from '../../src/adapters/registry.ts';
 import {
@@ -8,13 +11,14 @@ import {
 } from '../../src/commands/types.ts';
 import type { InstallationManifest } from '../../src/config/manifest.schema.ts';
 import { toAuthoredManifest } from '../../src/config/manifest.schema.ts';
-import { writeStoredManifest } from '../../src/config/manifest-store.ts';
+import { INSTALLATION_PATH_VAR } from '../../src/config/manifest.ts';
 import {
   apps,
   builds,
   components,
   componentTargetDesired,
   deploys,
+  installation,
   targets,
 } from '../../src/db/schema.ts';
 import type { RepositoryHost } from '../../src/domain/repository.ts';
@@ -192,55 +196,82 @@ describe('reconciler loop composition', () => {
   });
 });
 
-describe('a manifest saved after boot', () => {
+describe('an installation file updated after boot', () => {
   test('reaches the loops without restarting the process', async () => {
     await pendingBuildNoRouteSatisfies();
     const shutdown = new AbortController();
     const assembled: InstallationManifest[] = [];
     const routedThrough: number[] = [];
     const ATTESTOR = 'projects/trusted-builds/attestors/spindrift';
-
+    const dir = mkdtempSync(join(tmpdir(), 'kthx-install-'));
+    const configPath = join(dir, 'installation.yaml');
+    const baseYaml = `
+name: example
+clusters:
+  - name: cluster
+    controlPlane: true
+    apiServer: https://cluster.example.test
+    namespace: apps
+gcp:
+  name: cloud
+  project: example-vessel
+  region: somewhere
+  artifactsProject: example-artifacts
+  sourceBucket: example-source-bucket
+dns:
+  zones:
+    - name: apps.example.test
+      reaches: [private]
+build:
+  routes:
+    - name: hosted
+      adapter: github-actions
+`;
     let written = false;
-    await writeStoredManifest(database().db, toAuthoredManifest(manifest));
-    await startReconciler({
-      signal: shutdown.signal,
-      client: database().connect(),
-      clock,
-      manifestIntervalMs: 5,
-      env: {
-        ...FIXTURE_DEPLOYMENT_ENV,
-      },
-      createAdapters(storedManifest) {
-        const generation = assembled.push(storedManifest);
-        return {
-          ...adaptersFor(new FakeDeployAdapter()),
-          build: () => {
-            routedThrough.push(generation);
-            return null;
-          },
-        };
-      },
-      async onEvent(event) {
-        if (event.type !== 'pass') return;
+    try {
+      await Bun.write(configPath, baseYaml);
+      await startReconciler({
+        signal: shutdown.signal,
+        client: database().connect(),
+        clock,
+        manifestIntervalMs: 5,
+        env: {
+          ...FIXTURE_DEPLOYMENT_ENV,
+          [INSTALLATION_PATH_VAR]: configPath,
+        },
+        createAdapters(storedManifest) {
+          const generation = assembled.push(storedManifest);
+          return {
+            ...adaptersFor(new FakeDeployAdapter()),
+            build: () => {
+              routedThrough.push(generation);
+              return null;
+            },
+          };
+        },
+        async onEvent(event) {
+          if (event.type !== 'pass') return;
 
-        if (event.loop === 'manifest' && !written) {
-          written = true;
-          const authored = toAuthoredManifest(manifest);
-          await writeStoredManifest(database().db, {
-            ...authored,
-            supplyChain: { ...authored.supplyChain, attestor: ATTESTOR },
-          });
-          return;
-        }
+          if (event.loop === 'manifest' && !written) {
+            written = true;
+            await Bun.write(
+              configPath,
+              `${baseYaml}\nsupplyChain:\n  attestor: ${ATTESTOR}\n`,
+            );
+            return;
+          }
 
-        if (routedThrough.includes(2)) shutdown.abort();
-      },
-    });
+          if (routedThrough.includes(2)) shutdown.abort();
+        },
+      });
 
-    expect(assembled).toHaveLength(2);
-    expect(assembled[0]?.supplyChain.attestor).toBeUndefined();
-    expect(assembled[1]?.supplyChain.attestor).toBe(ATTESTOR);
-    expect(routedThrough).toContain(2);
+      expect(assembled).toHaveLength(2);
+      expect(assembled[0]?.supplyChain.attestor).not.toBe(ATTESTOR);
+      expect(assembled[1]?.supplyChain.attestor).toBe(ATTESTOR);
+      expect(routedThrough).toContain(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 20_000);
 
   test('an unchanged document rebuilds nothing', async () => {
@@ -249,7 +280,9 @@ describe('a manifest saved after boot', () => {
     const assembled: InstallationManifest[] = [];
     let manifestPasses = 0;
 
-    await writeStoredManifest(database().db, toAuthoredManifest(manifest));
+    await database()
+      .db.insert(installation)
+      .values({ manifest: toAuthoredManifest(manifest) });
     await startReconciler({
       signal: shutdown.signal,
       client: database().connect(),
@@ -328,7 +361,9 @@ function configuredAdapters(): AdapterRegistry {
 async function reconcilePendingDeploy(platform: FakeDeployAdapter) {
   const deploy = await pendingDeploy();
   const shutdown = new AbortController();
-  await writeStoredManifest(database().db, toAuthoredManifest(manifest));
+  await database()
+    .db.insert(installation)
+    .values({ manifest: toAuthoredManifest(manifest) });
   let bootManifest: unknown;
   await startReconciler({
     signal: shutdown.signal,
@@ -363,7 +398,7 @@ async function pendingBuildNoRouteSatisfies() {
     .values({ appId: app!.id, name: 'web', kind: 'service' })
     .returning();
   const vessel = await insertVessel(db, 'kubernetes', {
-    name: `cluster-${crypto.randomUUID()}`,
+    name: 'cluster',
   });
   const [target] = await db
     .insert(targets)
@@ -403,7 +438,7 @@ async function pendingDeploy() {
     })
     .returning();
   const vessel = await insertVessel(db, 'kubernetes', {
-    name: `cluster-${crypto.randomUUID()}`,
+    name: 'cluster',
   });
   const [target] = await db
     .insert(targets)

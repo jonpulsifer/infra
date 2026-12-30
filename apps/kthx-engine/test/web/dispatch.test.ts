@@ -91,23 +91,6 @@ describe('each command answers on its own route', () => {
   }
 });
 
-test('an unspecified identity cannot change external MCP connections', async () => {
-  const path = pathFor('setExternalMcpConnection');
-  const routes = commandRoutes({
-    authenticate: async () => ({
-      kind: 'authenticated',
-      principal: { id: OPERATOR.id, displayName: OPERATOR.displayName },
-    }),
-    context: () => {
-      throw new Error('an unspecified identity reached the command layer');
-    },
-  });
-  const response = await routes[path]!(
-    post(path, { host: 'demo.example.test', connected: false }),
-  );
-  expect(response.status).toBe(403);
-});
-
 describe('the surface is session-authenticated', () => {
   const routes = commandRoutes(anonymous);
 

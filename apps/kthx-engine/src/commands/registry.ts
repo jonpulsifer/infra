@@ -95,11 +95,8 @@ import { listDeploys, listDeploysInput } from './deploys/list.ts';
 import { listAllDeploys, listAllDeploysInput } from './deploys/list-all.ts';
 import { rollbackDeploy, rollbackDeployInput } from './deploys/rollback.ts';
 import {
-  canManageExternalMcp,
   getDeveloperSurfaces,
   getDeveloperSurfacesInput,
-  setExternalMcpConnection,
-  setExternalMcpConnectionInput,
 } from './developer/surfaces.ts';
 import { deleteFunction, deleteFunctionInput } from './functions/delete.ts';
 import { getFunction, getFunctionInput } from './functions/get.ts';
@@ -107,14 +104,6 @@ import { listFunctions, listFunctionsInput } from './functions/list.ts';
 import { probeFunction, probeFunctionInput } from './functions/probe.ts';
 import { runFunction, runFunctionInput } from './functions/run.ts';
 import { saveFunction, saveFunctionInput } from './functions/save.ts';
-import {
-  configureInstallation,
-  configureInstallationInput,
-} from './installation/configure.ts';
-import {
-  discoverInstallationFacts,
-  discoverInstallationFactsInput,
-} from './installation/discover.ts';
 import {
   getInstallationManifest,
   getInstallationManifestInput,
@@ -138,10 +127,6 @@ import {
 import { getSite, getSiteInput } from './sites/get.ts';
 import { listSources, listSourcesInput } from './sources/list.ts';
 import {
-  forgetRegistryCredential,
-  forgetRegistryCredentialInput,
-} from './storage/forget-registry-credential.ts';
-import {
   listSourceBuckets,
   listSourceBucketsInput,
 } from './storage/list-buckets.ts';
@@ -150,10 +135,6 @@ import {
   listArtifactRegistriesInput,
 } from './storage/list-registries.ts';
 import {
-  setRegistryCredential,
-  setRegistryCredentialInput,
-} from './storage/set-registry-credential.ts';
-import {
   testBucketPermissions,
   testBucketPermissionsInput,
 } from './storage/test-bucket.ts';
@@ -161,22 +142,7 @@ import {
   testRegistryReachability,
   testRegistryReachabilityInput,
 } from './storage/test-registry.ts';
-import { useSourceBucket, useSourceBucketInput } from './storage/use-bucket.ts';
-import {
-  useArtifactRegistry,
-  useArtifactRegistryInput,
-} from './storage/use-registry.ts';
-import { connectTarget, connectTargetInput } from './targets/connect.ts';
-import {
-  disconnectTarget,
-  disconnectTargetInput,
-} from './targets/disconnect.ts';
 import { listTargets, listTargetsInput } from './targets/list.ts';
-import { probeCluster, probeClusterInput } from './targets/probe.ts';
-import {
-  openPrerequisiteRemediation,
-  openPrerequisiteRemediationInput,
-} from './targets/remediate.ts';
 import { getClusterUsage, getClusterUsageInput } from './targets/usage.ts';
 import {
   type Command,
@@ -225,10 +191,6 @@ export const commandRegistry = {
   listApps: { input: listAppsInput, handler: listApps },
   listAppRows: { input: listAppRowsInput, handler: listAppRows },
   getSite: { input: getSiteInput, handler: getSite },
-  setExternalMcpConnection: {
-    input: setExternalMcpConnectionInput,
-    handler: setExternalMcpConnection,
-  },
   getDeveloperSurfaces: {
     input: getDeveloperSurfacesInput,
     handler: getDeveloperSurfaces,
@@ -313,17 +275,9 @@ export const commandRegistry = {
   probeFunction: { input: probeFunctionInput, handler: probeFunction },
   setConfig: { input: setConfigInput, handler: setConfig },
   setBuildSecrets: { input: setBuildSecretsInput, handler: setBuildSecrets },
-  configureInstallation: {
-    input: configureInstallationInput,
-    handler: configureInstallation,
-  },
   getInstallationManifest: {
     input: getInstallationManifestInput,
     handler: getInstallationManifest,
-  },
-  discoverInstallationFacts: {
-    input: discoverInstallationFactsInput,
-    handler: discoverInstallationFacts,
   },
   replaceConfig: { input: replaceConfigInput, handler: replaceConfig },
   uploadArchive: { input: uploadArchiveInput, handler: uploadArchive },
@@ -341,16 +295,6 @@ export const commandRegistry = {
     input: inspectRepositoryInput,
     handler: inspectRepository,
   },
-  probeCluster: { input: probeClusterInput, handler: probeCluster },
-  openPrerequisiteRemediation: {
-    input: openPrerequisiteRemediationInput,
-    handler: openPrerequisiteRemediation,
-  },
-  connectTarget: { input: connectTargetInput, handler: connectTarget },
-  disconnectTarget: {
-    input: disconnectTargetInput,
-    handler: disconnectTarget,
-  },
   resolveComponentPlacement: {
     input: resolveComponentPlacementInput,
     handler: resolveComponentPlacement,
@@ -363,10 +307,6 @@ export const commandRegistry = {
     input: testBucketPermissionsInput,
     handler: testBucketPermissions,
   },
-  useSourceBucket: {
-    input: useSourceBucketInput,
-    handler: useSourceBucket,
-  },
   listArtifactRegistries: {
     input: listArtifactRegistriesInput,
     handler: listArtifactRegistries,
@@ -375,10 +315,6 @@ export const commandRegistry = {
     input: testRegistryReachabilityInput,
     handler: testRegistryReachability,
   },
-  useArtifactRegistry: {
-    input: useArtifactRegistryInput,
-    handler: useArtifactRegistry,
-  },
   listSources: {
     input: listSourcesInput,
     handler: listSources,
@@ -386,14 +322,6 @@ export const commandRegistry = {
   listArtifacts: {
     input: listArtifactsInput,
     handler: listArtifacts,
-  },
-  setRegistryCredential: {
-    input: setRegistryCredentialInput,
-    handler: setRegistryCredential,
-  },
-  forgetRegistryCredential: {
-    input: forgetRegistryCredentialInput,
-    handler: forgetRegistryCredential,
   },
 } as const satisfies Readonly<Record<string, AnyCommandDescriptor>>;
 
@@ -460,8 +388,6 @@ export function isCommandAllowedForPrincipal(
       name === 'listAgentTokens' ||
       name === 'revokeAgentToken')
   )
-    return false;
-  if (name === 'setExternalMcpConnection' && !canManageExternalMcp(principal))
     return false;
   if (principal.role === 'none') {
     return false;

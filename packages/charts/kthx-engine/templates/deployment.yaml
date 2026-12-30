@@ -21,7 +21,11 @@ metadata:
     {{- if $top.Values.database.enabled }}
     app.kubernetes.io/database: {{ include "kthx-engine.databaseName" $top }}
     {{- end }}
+    {{- if $top.Values.installation }}
+    configmap.reloader.stakater.com/reload: {{ printf "%s,%s-installation" $top.Values.serviceAccount.token.caConfigMap (include "kthx-engine.fullname" $top) | quote }}
+    {{- else }}
     configmap.reloader.stakater.com/reload: {{ $top.Values.serviceAccount.token.caConfigMap | quote }}
+    {{- end }}
     {{- with $top.Values.envFromSecret }}
     secret.reloader.stakater.com/reload: {{ . | quote }}
     {{- end }}
@@ -125,8 +129,8 @@ spec:
             {{- if $top.Values.hostname }}
             {{- include "kthx-engine.env" (dict "name" "HOSTNAME" "value" $top.Values.hostname) | nindent 12 }}
             {{- end }}
-            {{- if $top.Values.gatewayAuth.enabled }}
-            {{- include "kthx-engine.env" (dict "name" "TRUSTED_GATEWAY_BOUNDARY" "value" "true") | nindent 12 }}
+            {{- if $top.Values.installation }}
+            {{- include "kthx-engine.env" (dict "name" "INSTALLATION_PATH" "value" "/etc/kthx/installation.yaml") | nindent 12 }}
             {{- end }}
             {{- if $top.Values.database.enabled }}
             - name: DATABASE_URL
@@ -159,6 +163,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if $top.Values.installation }}
+            - name: installation
+              mountPath: /etc/kthx
+              readOnly: true
+            {{- end }}
             {{- if $process.federates }}
             - name: federated-identity
               mountPath: {{ $top.Values.serviceAccount.token.mountPath }}
@@ -179,6 +188,14 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if $top.Values.installation }}
+        - name: installation
+          configMap:
+            name: {{ include "kthx-engine.fullname" $top }}-installation
+            items:
+              - key: installation.yaml
+                path: installation.yaml
+        {{- end }}
         {{- if $process.federates }}
         - name: federated-identity
           projected:

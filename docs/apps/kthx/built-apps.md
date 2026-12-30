@@ -27,13 +27,13 @@ The owner and agents use [kthx](../kthx.md) to deploy GitHub repositories or arc
 
 | Target | Vessel | A Deploy creates |
 | --- | --- | --- |
-| `kubernetes` | Folly or Old School | HelmRelease or Argo CD Application for `app-<app>` |
+| `kubernetes` | Folly or Old School | Flux HelmRelease for `app-<app>` |
 | `cloudrun` | bluenose | Service or job |
 | `static` | bluenose | Firebase Hosting release |
 | `vercel` | Vercel team | Prebuilt deployment |
 | `cloudflare-pages` | Cloudflare account | Public Pages deployment |
 
-The Target page offers OpenTofu pull requests for missing prerequisites. Disconnecting stops new Deploys but leaves workloads running.
+Connectors and target order are declared in the `installation` ConfigMap rendered from `clusters/offsite/apps/kthx-engine/helm-release.yaml`. The reconciler inspects live cluster, GCP, Cloudflare, and Vercel topology automatically.
 
 Datastores must share their App's Vessel and survive App deletion. Firebase reserves deleted site IDs permanently. Redeploy under a different App or Component name.
 

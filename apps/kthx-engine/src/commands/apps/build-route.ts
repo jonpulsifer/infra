@@ -64,11 +64,7 @@ export const setAppBuildRoute: Command<
         : publishableRegistries({
             registries: context.manifest.supplyChain.registry,
             selfAuthorized: adapter.selfAuthorizedRegistries,
-            storedHosts: new Set(
-              (await context.adapters.registryCredentials?.()?.list())?.map(
-                (one) => one.host,
-              ) ?? [],
-            ),
+            storedHosts: new Set(),
           });
 
     for (const target of placements) {

@@ -2,7 +2,6 @@ import type {
   AuthoredManifest,
   TargetAdapter,
 } from '../config/manifest.schema.ts';
-import type { Remediation } from './remediation.ts';
 
 export const VESSEL_KINDS = [
   'cluster',
@@ -87,7 +86,6 @@ export interface VesselPrerequisiteResult {
   readonly met: boolean;
   readonly detail?: string;
   readonly assessed?: boolean;
-  readonly remediation?: Remediation;
 }
 
 export function unreachableVesselPrerequisites(

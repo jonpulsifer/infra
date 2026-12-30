@@ -3,7 +3,6 @@ import {
   type AuthoredManifest,
   toAuthoredManifest,
 } from '../../config/manifest.schema.ts';
-import { isUnconfiguredInstallation } from '../../config/manifest.ts';
 import { type Command, ok } from '../types.ts';
 
 export const getInstallationManifestInput = z.object({}).strict();
@@ -25,7 +24,7 @@ export const getInstallationManifest: Command<
   const manifest = toAuthoredManifest(context.manifest);
   return ok({
     manifest,
-    configured: !isUnconfiguredInstallation(manifest),
+    configured: true,
     version: context.manifest.controlPlane.version,
   });
 };

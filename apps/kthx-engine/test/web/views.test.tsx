@@ -109,18 +109,6 @@ describe('external MCP apps', () => {
     expect(markup).toContain('Paid · x402 per call');
     expect(markup).not.toContain('Online');
   });
-  test('managers can disconnect and reconnect without advertising a disconnected endpoint', () => {
-    const app = { app: 'example', host: 'demo.example.test', access: 'Paid' };
-    const active = renderToStaticMarkup(
-      <ExternalMcpList apps={[app]} reload={() => {}} />,
-    );
-    expect(active).toContain('Disconnect example');
-    const inactive = renderToStaticMarkup(
-      <ExternalMcpList apps={[]} disconnected={[app]} reload={() => {}} />,
-    );
-    expect(inactive).toContain('Reconnect example');
-    expect(inactive).not.toContain('https://demo.example.test/mcp');
-  });
   test('omits the section when no external apps are listed', () => {
     expect(renderToStaticMarkup(<ExternalMcpList apps={[]} />)).toBe('');
   });
@@ -1052,16 +1040,9 @@ describe('the App workspace has views rather than one column', () => {
 });
 
 describe('the Targets surface', () => {
-  const targets = (pending: Parameters<typeof TargetList>[0]['pending'] = []) =>
+  const targets = () =>
     renderToStaticMarkup(
-      <TargetList
-        targets={TARGET_LIST}
-        pending={pending}
-        vessels={VESSEL_LIST}
-        connecting={false}
-        error={null}
-        onConnect={() => undefined}
-      />,
+      <TargetList targets={TARGET_LIST} vessels={VESSEL_LIST} />,
     );
 
   test('shows the whole checklist, met rows included', () => {
@@ -1081,83 +1062,28 @@ describe('the Targets surface', () => {
 
   test('groups real Target workflows into ruled Settings provider rows', () => {
     const markup = renderToStaticMarkup(
-      <TargetList
-        targets={TARGET_LIST}
-        pending={[]}
-        vessels={VESSEL_LIST}
-        connecting={false}
-        error={null}
-        onConnect={() => undefined}
-        embedded
-      />,
+      <TargetList targets={TARGET_LIST} vessels={VESSEL_LIST} embedded />,
     );
     expect(markup).toContain('Google Cloud');
     expect(markup).toContain('Kubernetes');
     expect(markup).toContain('Target suggestion order');
-    expect(markup).toContain('Disconnect');
+    expect(markup).not.toContain('Disconnect');
     expect(markup).not.toContain('<h1');
-  });
-
-  test('offers to finish a Target the manifest seeded and nobody connected', () => {
-    const markup = targets([
-      {
-        kind: 'gcp-project',
-        vessel: 'a-project',
-        surfaces: ['cloudrun', 'static'],
-        proposal: {
-          carriedFrom: 'other/cloudrun',
-          region: 'somewhere',
-        },
-      },
-    ]);
-
-    expect(markup).toContain('Waiting to be connected');
-    expect(markup).toContain('a-project');
-    expect(markup).toContain('Finish setup');
-  });
-
-  test('says nothing about connecting when there is nothing left to connect', () => {
-    expect(targets()).not.toContain('Waiting to be connected');
-  });
-
-  test('a connected cluster can be corrected without submitting the whole manifest', () => {
-    expect(targets()).toContain('Edit connection');
-  });
-
-  test('a Target whose row and manifest entry disagree says so, in paths', () => {
-    const markup = words(targets());
-    expect(markup).toContain(
-      'connection.chartValues.platform.gateway.name, connection.chartValues.platform.gateway.namespace',
-    );
-    expect(markup).toContain('a restart leaves it alone');
-    expect(markup).not.toContain('spindrift-apps');
   });
 
   const card = (id: string) =>
     renderToStaticMarkup(
       <TargetList
         targets={TARGET_LIST.filter((target) => target.id === id)}
-        pending={[]}
         vessels={VESSEL_LIST}
-        connecting={false}
-        error={null}
-        onConnect={() => undefined}
       />,
     );
 
-  test('a surface on a vessel the installation is built on offers neither act', () => {
+  test('a surface on a vessel the installation is built on labels its role and stays read-only', () => {
     const markup = words(card('target-primary'));
     expect(markup).not.toContain('Edit connection');
     expect(markup).not.toContain('Disconnect');
     expect(markup).toContain('where this control plane runs');
-    expect(markup).toContain('cannot be disconnected');
-  });
-
-  test('an ordinary Target keeps both acts', () => {
-    const markup = words(card('target-secondary'));
-    expect(markup).toContain('Edit connection');
-    expect(markup).toContain('Disconnect');
-    expect(markup).not.toContain('cannot be disconnected');
   });
 
   test('the boundaries carry a checklist of their own, and say which they are', () => {
@@ -1176,73 +1102,15 @@ describe('the Targets surface', () => {
     expect(markup).toContain('unhealthy');
   });
 
-  test('an unmet row carries the change that clears it, and where it goes', () => {
-    const markup = words(targets());
-    expect(markup).toContain('Remediation');
-    expect(markup).toContain('google_storage_bucket');
-    expect(markup).toContain('terraform/projects/cloud/storage.tf');
-    expect(markup).toContain('Copy');
-    expect(markup).toContain('Open a pull request');
-    expect(markup).toContain('kthx changes nothing here');
-  });
-
-  test('a row with no generated change says so rather than showing an empty box', () => {
-    const markup = words(targets());
-    expect(markup).toContain('No generated remediation');
-    expect(markup).toContain('cannot be changed afterwards');
-    expect(markup).toContain('GitOps tree rather than Terraform');
-  });
-
-  test('a boundary with no Terraform root is told so, never given a path', () => {
-    const rootless = VESSEL_LIST.map((vessel) => ({
-      ...vessel,
-      prerequisites: vessel.prerequisites.map((item) =>
-        item.remediation?.kind === 'generated'
-          ? {
-              ...item,
-              remediation: {
-                ...item.remediation,
-                destination: {
-                  kind: 'absent' as const,
-                  vessel: vessel.name,
-                  file: 'storage.tf',
-                },
-              },
-            }
-          : item,
-      ),
-    }));
-    const markup = words(
-      renderToStaticMarkup(
-        <TargetList
-          targets={TARGET_LIST}
-          pending={[]}
-          vessels={rootless}
-          connecting={false}
-          error={null}
-          onConnect={() => undefined}
-        />,
-      ),
-    );
-    expect(markup).toContain('has no Terraform root');
-    expect(markup).toContain('what one would contain');
-    expect(markup).not.toContain('Open a pull request');
-    expect(markup).toContain('google_storage_bucket');
-  });
-
   test('a boundary nobody has been past says so rather than reading as passed', () => {
     const markup = words(
       renderToStaticMarkup(
         <TargetList
           targets={TARGET_LIST}
-          pending={[]}
           vessels={VESSEL_LIST.map((vessel) => ({
             ...vessel,
             inspectedAt: null,
           }))}
-          connecting={false}
-          error={null}
-          onConnect={() => undefined}
         />,
       ),
     );

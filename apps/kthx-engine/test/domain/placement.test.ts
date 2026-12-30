@@ -333,7 +333,7 @@ describe('the rest of the derived requirements', () => {
   test('a Target that cannot reach the store is excluded (§10 reach rule)', () => {
     expect(
       exclusionsFor(
-        target({ discovery: { reachableSecretStores: ['onepassword'] } }),
+        target({ discovery: { reachableSecretStores: ['vercel'] } }),
         requirements(),
       ),
     ).toEqual(['STORE_UNREACHABLE']);

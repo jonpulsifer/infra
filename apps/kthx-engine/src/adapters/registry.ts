@@ -32,7 +32,6 @@ import { type Fetcher, retryTransient } from '../integrations/github/http.ts';
 import { sourceDepotFor, stageArchiveBytes } from '../storage/archives.ts';
 import { buildOutbox } from '../storage/build-outbox.ts';
 import { cachedBundle, rememberBundle } from '../storage/bundle-cache.ts';
-import { registryCredentialStore } from '../storage/registry-credentials.ts';
 import { CoreSupplyChain, CosignSigner } from '../supply-chain/sign.ts';
 import { KthxEngineSignatureVerifier } from '../supply-chain/signature.ts';
 import { SlsaVerifier } from '../supply-chain/verify.ts';
@@ -64,7 +63,6 @@ import {
   DEFAULT_ENDPOINT as SECRET_MANAGER_DEFAULT_ENDPOINT,
   SecretManagerStore,
 } from './store/gcp-secret-manager.ts';
-import { OnePasswordStore } from './store/onepassword.ts';
 import { VercelSecretStore } from './store/vercel.ts';
 
 export const SERVICE_ACCOUNT_TOKEN_PATH =
@@ -182,7 +180,9 @@ export function createAdapterRegistry(
     options.fetch,
   );
 
-  const team = vercelTeam(options.env ?? Bun.env);
+  const team =
+    vercelTeam(options.env ?? Bun.env) ??
+    vercelTeamFromManifest(options.manifest);
   const vercelStore =
     team === null
       ? null
@@ -289,13 +289,6 @@ export function createAdapterRegistry(
 
     registryTransport() {
       return options.fetch ?? fetch;
-    },
-
-    registryCredentials() {
-      const now = () => (options.clock ?? { now: () => new Date() }).now();
-      return keyring === null || options.db === undefined
-        ? null
-        : registryCredentialStore(options.db, keyring, now);
     },
 
     source() {
@@ -540,23 +533,18 @@ function kthxFor(options: RegistryOptions): KthxClient | null {
   return null;
 }
 
-export const STORE_TOKEN_VARIABLE = engineEnvVar('KTHX_ENGINE_STORE_TOKEN');
-
-export function storeToken(env: Record<string, string | undefined> = Bun.env) {
-  return (): string => {
-    const token = readEnv(env, STORE_TOKEN_VARIABLE)?.trim();
-    if (!token) {
-      throw new AdapterUnavailableError(
-        `${STORE_TOKEN_VARIABLE} is not set: this installation cannot write to its secret store`,
-      );
-    }
-    return token;
-  };
-}
-
 export const VERCEL_TOKEN_VARIABLE = engineEnvVar('KTHX_ENGINE_VERCEL_TOKEN');
 
 export const VERCEL_TEAM_VARIABLE = engineEnvVar('KTHX_ENGINE_VERCEL_TEAM');
+
+export function vercelTeamFromManifest(
+  manifest: InstallationManifest,
+): string | null {
+  const vessel = manifest.vessels.find((v) => v.kind === 'vercel-team');
+  return vessel?.location && 'team' in vessel.location
+    ? vessel.location.team
+    : null;
+}
 
 export function vercelTeam(
   env: Record<string, string | undefined> = Bun.env,
@@ -597,44 +585,25 @@ export function cloudflareToken(
 }
 
 export function storeTokenFor(
-  manifest: InstallationManifest,
+  _manifest: InstallationManifest,
   cloud: TokenProvider,
-  env: Record<string, string | undefined> = Bun.env,
+  _env: Record<string, string | undefined> = Bun.env,
 ): () => string | Promise<string> {
-  const adapter = manifest.secretStore.adapter satisfies StoreAdapter;
-  switch (adapter) {
-    case 'gcp-secret-manager':
-      return cloud;
-    case 'onepassword':
-      return storeToken(env);
-  }
+  return cloud;
 }
 
 export function createSecretStore(
   manifest: InstallationManifest,
-  token: () => string | Promise<string> = storeToken(),
+  token: () => string | Promise<string>,
   fetch?: Fetcher,
 ): SecretStore {
   const { secretStoreContainer } = sharedServicesOf(manifest);
-  const adapter = manifest.secretStore.adapter satisfies StoreAdapter;
   const baseUrl =
-    manifest.secretStore.endpoint ??
-    (adapter === 'gcp-secret-manager' ? SECRET_MANAGER_DEFAULT_ENDPOINT : null);
-  if (baseUrl === null) {
-    throw new Error(
-      'this installation’s secretStore has no endpoint, and the onepassword ' +
-        'adapter has no default for it — a self-hosted Connect server has no ' +
-        'universal address to assume',
-    );
-  }
-  const endpoint = { baseUrl, token, ...(fetch ? { fetch } : {}) };
-  switch (adapter) {
-    case 'onepassword':
-      return new OnePasswordStore({ ...endpoint, vault: secretStoreContainer });
-    case 'gcp-secret-manager':
-      return new SecretManagerStore({
-        ...endpoint,
-        project: secretStoreContainer,
-      });
-  }
+    manifest.secretStore.endpoint ?? SECRET_MANAGER_DEFAULT_ENDPOINT;
+  return new SecretManagerStore({
+    baseUrl,
+    token,
+    project: secretStoreContainer,
+    ...(fetch ? { fetch } : {}),
+  });
 }

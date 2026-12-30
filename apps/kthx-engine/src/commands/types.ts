@@ -21,7 +21,6 @@ import type { RepositorySourceStager } from '../domain/source-bundle.ts';
 import type { FunctionDeployers } from '../functions/contract.ts';
 import type { FunctionEnvSealer } from '../functions/env.ts';
 import type { RegistryTransport } from '../storage/registry.ts';
-import type { RegistryCredentialStore } from '../storage/registry-credentials.ts';
 import type { SupplyChain } from '../supply-chain/sign.ts';
 
 export type PrincipalRole = 'admin' | 'member' | 'deployer' | 'viewer' | 'none';
@@ -61,7 +60,6 @@ export interface AdapterRegistry {
   repository(): RepositoryHost | null;
   source?(): RepositorySourceStager | null;
   registryTransport?(): RegistryTransport | null;
-  registryCredentials?(): RegistryCredentialStore | null;
   repositoryAuthorization?(): RepositoryAuthorization | null;
   discovery?(): GcpDiscovery | null;
   cloudflare?(): CloudflareAccounts | null;

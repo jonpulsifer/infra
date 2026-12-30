@@ -51,14 +51,6 @@ import {
   KubernetesRequestError,
   type TokenProvider,
 } from './api.ts';
-import {
-  APPLICATION,
-  applicationStatus,
-  applicationValues,
-  argoApplication,
-  argoChartRef,
-  argoRepository,
-} from './argo-application.ts';
 import { diagnose, evidence, type Observed } from './diagnose.ts';
 import {
   chartSourceKind,
@@ -93,7 +85,6 @@ const LOOK_INTERVAL_MS = 10_000;
 const RUNTIME_LOG_LIMIT_BYTES = 256 * 1024;
 
 const STORE_PROVIDERS: Record<string, StoreAdapter> = {
-  onepassword: 'onepassword',
   gcpsm: 'gcp-secret-manager',
 };
 
@@ -679,10 +670,7 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       };
     }
 
-    const [argo, namespaces, sources, stores, gateways] = await Promise.all([
-      api
-        .servesKind(APPLICATION.apiVersion, APPLICATION.kind)
-        .catch(() => false),
+    const [namespaces, sources, stores, gateways] = await Promise.all([
       api.list({ apiVersion: 'v1', plural: 'namespaces' }).catch(() => null),
       api.list(chartSourceKind(this.options.chart)).catch(() => null),
       api
@@ -698,10 +686,7 @@ export class KubernetesDeployAdapter implements DeployAdapter {
 
     return {
       reachable: true,
-      deliveryFlavours: [
-        ...(flux ? (['flux-helmrelease'] as const) : []),
-        ...(argo ? (['argo-application'] as const) : []),
-      ],
+      deliveryFlavours: [...(flux ? (['flux-helmrelease'] as const) : [])],
       namespaces: (namespaces ?? []).map((item) => item.metadata.name),
       chartSources: (sources ?? []).map((item) => ({
         name: item.metadata.name,
@@ -713,6 +698,124 @@ export class KubernetesDeployAdapter implements DeployAdapter {
         namespace: item.metadata.namespace ?? '',
         address: gatewayAddress(item),
       })),
+    };
+  }
+
+  async discoverConnection(anchor: {
+    readonly apiServer: string;
+    readonly namespace: string;
+    readonly appNamespace: string;
+    readonly datastoreNamespace: string;
+    readonly tunnelHostname?: string;
+    readonly logHistorySeconds?: number;
+    readonly externalAuth?: {
+      readonly name: string;
+      readonly namespace: string;
+      readonly port: number;
+    };
+  }): Promise<{
+    readonly connection: import('../../../domain/target.ts').KubernetesConnection;
+    readonly reaches: readonly ('none' | 'private' | 'public')[];
+    readonly authReaches: readonly ('none' | 'private' | 'public')[];
+  } | null> {
+    const probed = await this.probe(anchor.apiServer);
+    if (!probed.reachable) return null;
+
+    const chartName = this.options.chart.split('/').pop() ?? 'kthx-app';
+    const sourceRef = probed.chartSources.find(
+      (s) => s.namespace === anchor.namespace && s.name === chartName,
+    ) ??
+      probed.chartSources.find((s) => s.name === chartName) ??
+      probed.chartSources.find((s) => s.namespace === anchor.namespace) ??
+      probed.chartSources[0] ?? {
+        name: chartName,
+        namespace: anchor.namespace,
+      };
+
+    const gateway =
+      probed.gateways.find(
+        (g) => g.namespace === anchor.namespace && g.name === anchor.namespace,
+      ) ??
+      probed.gateways.find((g) => g.namespace === anchor.namespace) ??
+      (probed.gateways.length === 1 ? probed.gateways[0] : undefined);
+
+    const datastoreStore = probed.secretStores.find(
+      (name) => name === anchor.datastoreNamespace,
+    );
+    const primaryStore =
+      probed.secretStores.find((name) => name === 'gcp-secret-manager') ??
+      probed.secretStores.find((name) => name !== anchor.datastoreNamespace);
+
+    const privateAddress = gateway?.address ?? '';
+    const tunnelHostname = anchor.tunnelHostname ?? '';
+    const allowedNamespaces = [
+      ...new Set(
+        [anchor.externalAuth?.namespace].filter(
+          (ns): ns is string => Boolean(ns) && ns !== anchor.namespace,
+        ),
+      ),
+    ];
+
+    const reaches: ('none' | 'private' | 'public')[] = [
+      'none',
+      ...(privateAddress === '' ? [] : (['private'] as const)),
+      ...(tunnelHostname === '' ? [] : (['public'] as const)),
+    ];
+    const authReaches: ('none' | 'private' | 'public')[] =
+      anchor.externalAuth !== undefined && privateAddress !== ''
+        ? ['private']
+        : [];
+
+    return {
+      reaches,
+      authReaches,
+      connection: {
+        adapter: 'kubernetes',
+        namespace: anchor.namespace,
+        appNamespace: anchor.appNamespace,
+        datastoreNamespace: anchor.datastoreNamespace,
+        delivery: {
+          flavour: 'flux-helmrelease',
+          namespace: sourceRef.namespace,
+          sourceRef,
+        },
+        ...(anchor.logHistorySeconds === undefined
+          ? {}
+          : { logHistorySeconds: anchor.logHistorySeconds }),
+        chartValues: {
+          platform: {
+            ...(gateway === undefined
+              ? {}
+              : {
+                  gateway: {
+                    name: gateway.name,
+                    namespace: gateway.namespace,
+                  },
+                }),
+            ...(anchor.externalAuth === undefined
+              ? {}
+              : { externalAuth: anchor.externalAuth }),
+            ...(primaryStore === undefined
+              ? {}
+              : {
+                  secretStore: {
+                    kind: 'ClusterSecretStore',
+                    name: primaryStore,
+                  },
+                }),
+            ...(datastoreStore === undefined
+              ? {}
+              : {
+                  datastoreSecretStore: {
+                    kind: 'ClusterSecretStore',
+                    name: datastoreStore,
+                  },
+                }),
+            dns: { privateAddress, tunnelHostname },
+            networkPolicy: { allowedNamespaces },
+          },
+        },
+      },
     };
   }
 
@@ -1093,19 +1196,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
     api: KubernetesApi,
     delivery: KubernetesDelivery,
   ): Promise<[boolean, string?]> {
-    if (delivery.flavour === 'argo-application') {
-      if (chartSourceKind(this.options.chart) === OCI_REPOSITORY) {
-        const declared = argoChartRef(this.options.chart).repository;
-        return [
-          argoRepository(delivery.repoUrl) === declared,
-          `this Target fetches the App chart from ${delivery.repoUrl.length > 0 ? delivery.repoUrl : 'no repository at all'}, not the ${declared} that serves the ${this.options.chart} this installation declares`,
-        ];
-      }
-      return [
-        delivery.repoUrl.length > 0,
-        'this Target names no repository to fetch the App chart from',
-      ];
-    }
     const kind = chartSourceKind(this.options.chart);
     const source = await api.get({
       apiVersion: kind.apiVersion,
@@ -1279,25 +1369,6 @@ export class KubernetesDeployAdapter implements DeployAdapter {
       'app.kubernetes.io/part-of': desired.app,
       'app.kubernetes.io/name': desired.component,
     };
-
-    if (connection.delivery.flavour === 'argo-application') {
-      return argoApplication({
-        name,
-        namespace: connection.delivery.namespace,
-        destinationNamespace: appNamespaceFor(connection, desired.app),
-        server: connection.delivery.server,
-        project: connection.delivery.project,
-        repoUrl: connection.delivery.repoUrl,
-        revision: connection.delivery.revision,
-        chart: this.options.chart,
-        labels,
-        values,
-        namespaceMetadata: {
-          ...admission,
-          'app.kubernetes.io/managed-by': 'kthx-engine',
-        },
-      });
-    }
 
     return helmRelease({
       name,
@@ -1533,49 +1604,39 @@ function runtimeLine(raw: string): {
 
 type Flavour = KubernetesDelivery['flavour'];
 
-function deliveryKind(flavour: Flavour): {
+function deliveryKind(_flavour: Flavour): {
   apiVersion: string;
   kind: string;
 } {
-  return flavour === 'argo-application'
-    ? { apiVersion: APPLICATION.apiVersion, kind: APPLICATION.kind }
-    : { apiVersion: HELM_RELEASE.apiVersion, kind: HELM_RELEASE.kind };
+  return { apiVersion: HELM_RELEASE.apiVersion, kind: HELM_RELEASE.kind };
 }
 
 function apiVersionOf(flavour: Flavour): string {
   return deliveryKind(flavour).apiVersion;
 }
 
-function pluralOf(flavour: Flavour): string {
-  return flavour === 'argo-application'
-    ? APPLICATION.plural
-    : HELM_RELEASE.plural;
+function pluralOf(_flavour: Flavour): string {
+  return HELM_RELEASE.plural;
 }
 
-function statusOf(flavour: Flavour, object: KubernetesObject): DeliveryStatus {
-  return flavour === 'argo-application'
-    ? applicationStatus(object)
-    : helmReleaseStatus(object);
+function statusOf(_flavour: Flavour, object: KubernetesObject): DeliveryStatus {
+  return helmReleaseStatus(object);
 }
 
 function valuesOf(
-  flavour: Flavour,
+  _flavour: Flavour,
   object: KubernetesObject,
 ): Record<string, unknown> {
-  return flavour === 'argo-application'
-    ? applicationValues(object)
-    : helmReleaseValues(object);
+  return helmReleaseValues(object);
 }
 
 function withValues(
-  flavour: Flavour,
+  _flavour: Flavour,
   object: KubernetesObject,
   values: Record<string, unknown>,
 ): KubernetesObject {
   const { name, namespace, labels, resourceVersion } = object.metadata;
   const spec = (object.spec ?? {}) as Record<string, unknown>;
-  const source = (spec.source ?? {}) as Record<string, unknown>;
-  const helm = (source.helm ?? {}) as Record<string, unknown>;
   return {
     apiVersion: object.apiVersion,
     kind: object.kind,
@@ -1585,30 +1646,16 @@ function withValues(
       ...(labels === undefined ? {} : { labels }),
       ...(typeof resourceVersion === 'string' ? { resourceVersion } : {}),
     },
-    spec:
-      flavour === 'argo-application'
-        ? {
-            ...spec,
-            source: { ...source, helm: { ...helm, valuesObject: values } },
-          }
-        : { ...spec, values },
+    spec: { ...spec, values },
   };
 }
 
 function workloadNamespace(
-  flavour: Flavour,
+  _flavour: Flavour,
   object: KubernetesObject,
 ): string | null {
-  const spec = object.spec as
-    | {
-        targetNamespace?: unknown;
-        destination?: { namespace?: unknown };
-      }
-    | undefined;
-  const stated =
-    flavour === 'argo-application'
-      ? spec?.destination?.namespace
-      : spec?.targetNamespace;
+  const spec = object.spec as { targetNamespace?: unknown } | undefined;
+  const stated = spec?.targetNamespace;
   return typeof stated === 'string' && stated.length > 0 ? stated : null;
 }
 
@@ -1710,7 +1757,7 @@ interface ParsedRef {
 function parseRef(ref: DeployRef): ParsedRef | null {
   const [flavour, path] = ref.split(':', 2);
   if (path === undefined) return null;
-  if (flavour !== 'argo-application' && flavour !== 'flux-helmrelease') {
+  if (flavour !== 'flux-helmrelease') {
     return null;
   }
   const [namespace, name] = path.split('/', 2);

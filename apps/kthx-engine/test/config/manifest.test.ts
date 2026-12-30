@@ -8,7 +8,6 @@ import {
   sharedServicesOf,
 } from '../../src/config/manifest.schema.ts';
 import {
-  assertTrustedGatewayBoundary,
   ManifestError,
   parseManifest,
   resolveManifest,
@@ -23,7 +22,6 @@ describe('the fixture installation', () => {
   test('parses clean', async () => {
     const manifest = parseManifest(fixtureText, FIXTURE);
     expect(manifest.installation.name).toBe('example');
-    expect(manifest.auth.gateway).toBeNull();
     expect(zoneFor('private', manifest.dns.zones)).toBe('apps.example.test');
     expect(manifest.secretStore.adapter).toBe('gcp-secret-manager');
     expect(manifest.targets.map((target) => target.adapter)).toEqual([
@@ -34,45 +32,7 @@ describe('the fixture installation', () => {
   });
 });
 
-describe('the authenticated Gateway trust boundary', () => {
-  test('fails closed when header authentication has no deployment attestation', async () => {
-    const manifest = parseManifest(fixtureText, FIXTURE);
-    const configured = {
-      ...manifest,
-      auth: {
-        gateway: {
-          adapterKey: 'front-door',
-          issuer: 'https://issuer.example.test',
-          subjectHeader: 'x-auth-request-subject',
-        },
-      },
-    };
-
-    expect(() =>
-      assertTrustedGatewayBoundary({
-        ...configured,
-        boundary: { trustedGateway: false },
-      }),
-    ).toThrow('KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY');
-    expect(() =>
-      assertTrustedGatewayBoundary({
-        ...configured,
-        boundary: { trustedGateway: true },
-      }),
-    ).not.toThrow();
-
-    expect(
-      (
-        await resolveManifest(manifest, {
-          KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY: 'true',
-        })
-      ).boundary,
-    ).toEqual({ trustedGateway: true });
-    expect((await resolveManifest(manifest, {})).boundary).toEqual({
-      trustedGateway: false,
-    });
-  });
-
+describe('deployment facts resolved at runtime', () => {
   test('the running version is a deployment fact, and unset is null', async () => {
     const manifest = parseManifest(fixtureText, FIXTURE);
     expect(
@@ -129,7 +89,6 @@ describe('boot fails loudly', () => {
       message = (error as Error).message;
     }
     expect(message).toContain('dns');
-    expect(message).toContain('auth');
     expect(message).toContain('vessels');
     expect(message).toContain('charts');
     expect(message).toContain('github');

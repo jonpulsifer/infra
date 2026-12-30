@@ -98,7 +98,6 @@ describe('proxy OIDC authentication and member role gating', () => {
         name: 'kthx',
         origin: 'https://crew.example.test',
       },
-      gateway: null,
     };
     const req = new Request('https://crew.example.test/', {
       headers: {
@@ -194,7 +193,6 @@ describe('proxy OIDC authentication and member role gating', () => {
         name: 'kthx',
         origin: 'https://crew.example.test',
       },
-      gateway: null,
       authenticate: async () => ({ kind: 'authenticated', principal: member }),
     } as never);
     const inviteRes = await inviteRoutes[authPathFor('invites')]!(

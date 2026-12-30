@@ -4,10 +4,11 @@ import type { AdapterRegistry, Clock } from '../commands/types.ts';
 import { systemClock } from '../commands/types.ts';
 import type { InstallationManifest } from '../config/manifest.schema.ts';
 import {
-  currentStoredManifest,
-  loadStoredManifest,
+  currentInstallation,
+  loadInstallation,
 } from '../config/manifest-store.ts';
 import { createClient, createDb } from '../db/client.ts';
+import { enrichInstallationFromConnectors } from './connector-loop.ts';
 import { type ReconcilerProcessEvent, runReconciler } from './process.ts';
 import { restoreDeclaredTargetConnections } from './target-loop.ts';
 
@@ -45,7 +46,18 @@ export async function startReconciler(
         createAdapterRegistry({ manifest, env, db, clock }),
     });
 
-    let current = assemble(await loadStoredManifest(db, env));
+    const loaded = await loadInstallation(db, env);
+    let lastBaseManifest = loaded.manifest;
+    let current = assemble(loaded.manifest);
+    const enriched = await enrichInstallationFromConnectors(
+      current.manifest,
+      loaded.policy,
+      current.adapters,
+      db,
+    );
+    if (!Bun.deepEquals(enriched, current.manifest, true)) {
+      current = assemble(enriched);
+    }
 
     await restoreDeclaredTargetConnections(
       { db, adapters: current.adapters, clock },
@@ -64,10 +76,18 @@ export async function startReconciler(
           return current.adapters;
         },
         refresh: async () => {
-          const stored = await currentStoredManifest(db, env);
-          if (stored === null || Bun.deepEquals(stored, current.manifest, true))
-            return;
-          current = assemble(stored);
+          const next = await currentInstallation(db, env);
+          if (next === null) return;
+          if (Bun.deepEquals(next.manifest, lastBaseManifest, true)) return;
+          lastBaseManifest = next.manifest;
+          const refreshed = await enrichInstallationFromConnectors(
+            next.manifest,
+            next.policy,
+            current.adapters,
+            db,
+          );
+          if (Bun.deepEquals(refreshed, current.manifest, true)) return;
+          current = assemble(refreshed);
         },
       },
       {

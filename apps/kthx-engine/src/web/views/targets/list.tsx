@@ -1,13 +1,8 @@
 import {
   Activity,
-  AlertTriangle,
   Check,
   ChevronRight,
-  Copy,
-  GitPullRequest,
   Globe,
-  Loader2,
-  Plus,
   Server,
   X,
   Zap,
@@ -15,20 +10,16 @@ import {
 import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import type {
-  PendingTargetConnection,
   PrerequisiteRowView,
   TargetListItem,
   VesselListItem,
 } from '../../../commands/views.ts';
-import type { TargetAdapter } from '../../../config/manifest.schema.ts';
 import type { ComponentKind } from '../../../domain/desired-state.ts';
-import {
-  type CloudflareAccountDiscovery,
-  surfacesToProbe,
-  type VesselRole,
+import type {
+  CloudflareAccountDiscovery,
+  VesselRole,
 } from '../../../domain/vessel.ts';
 import type { LogoName } from '../../client/logos/index.ts';
-import { command, type InputOf, type OutputOf } from '../../client.ts';
 import { useRead } from '../../poll.ts';
 import { Badge, Dot } from '../../ui/badge.tsx';
 import { Button } from '../../ui/button.tsx';
@@ -43,9 +34,6 @@ import { ADAPTER_LOGO, Logo } from '../../ui/logo.tsx';
 import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { SectionSkeleton } from '../screen.tsx';
-import { ConnectTargetForm } from './connect.tsx';
-
-type ConnectTargetInput = InputOf<'connectTarget'>;
 
 function kindIcon(kind: ComponentKind) {
   switch (kind) {
@@ -58,206 +46,37 @@ function kindIcon(kind: ComponentKind) {
   }
 }
 
-function AbsentSurfaces({ absent }: { absent: readonly string[] }) {
-  if (absent.length === 0) return null;
+function ChecklistRow({ item }: { readonly item: PrerequisiteRowView }) {
   return (
-    <div className="rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-sm">
-      {absent.map((sentence) => (
-        <p key={sentence}>{sentence}</p>
-      ))}
-    </div>
-  );
-}
-
-function ChecklistRow({
-  vessel,
-  adapter,
-  item,
-}: {
-  readonly vessel: string;
-  readonly adapter?: TargetAdapter;
-  readonly item: PrerequisiteRowView;
-}) {
-  return (
-    <div className="flex flex-col gap-1 rounded-md px-2 py-1.5 text-xs">
-      <div className="flex items-start gap-2">
-        {item.met ? (
-          <Check
-            aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-status-live"
-          />
-        ) : (
-          <X
-            aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-destructive"
-          />
-        )}
-        <span className="font-mono">{item.name}</span>
-        {item.detail ? (
-          <span className="text-muted-foreground">— {item.detail}</span>
-        ) : null}
-      </div>
-      {item.remediation === undefined ? null : item.remediation.kind ===
-        'none' ? (
-        <p className="pl-5 text-[11px] text-muted-foreground">
-          No generated remediation — {item.remediation.reason}
-        </p>
+    <div className="flex items-start gap-2 rounded-md px-2 py-1.5 text-xs">
+      {item.met ? (
+        <Check
+          aria-hidden="true"
+          className="mt-0.5 size-3.5 shrink-0 text-status-live"
+        />
       ) : (
-        <RemediationDisclosure
-          vessel={vessel}
-          {...(adapter === undefined ? {} : { adapter })}
-          prerequisite={item.name}
-          remediation={item.remediation}
+        <X
+          aria-hidden="true"
+          className="mt-0.5 size-3.5 shrink-0 text-destructive"
         />
       )}
+      <span className="font-mono">{item.name}</span>
+      {item.detail ? (
+        <span className="text-muted-foreground">— {item.detail}</span>
+      ) : null}
     </div>
-  );
-}
-
-type OpenState =
-  | { readonly type: 'idle' }
-  | { readonly type: 'opening' }
-  | { readonly type: 'opened'; readonly number: number; readonly path: string }
-  | { readonly type: 'error'; readonly message: string };
-
-function RemediationDisclosure({
-  vessel,
-  adapter,
-  prerequisite,
-  remediation,
-}: {
-  readonly vessel: string;
-  readonly adapter?: TargetAdapter;
-  readonly prerequisite: PrerequisiteRowView['name'];
-  readonly remediation: Extract<
-    NonNullable<PrerequisiteRowView['remediation']>,
-    { kind: 'generated' }
-  >;
-}) {
-  const [open, setOpen] = useState(true);
-  const [copied, setCopied] = useState(false);
-  const [state, setState] = useState<OpenState>({ type: 'idle' });
-  const destination = remediation.destination;
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(remediation.terraform);
-    setCopied(true);
-  };
-
-  const openPullRequest = async () => {
-    setState({ type: 'opening' });
-    try {
-      const result = await command('openPrerequisiteRemediation', {
-        vessel,
-        ...(adapter === undefined ? {} : { adapter }),
-        prerequisite,
-      });
-      setState(
-        result.ok
-          ? {
-              type: 'opened',
-              number: result.value.pullRequest,
-              path: result.value.path,
-            }
-          : { type: 'error', message: result.failure.message },
-      );
-    } catch (cause) {
-      setState({
-        type: 'error',
-        message:
-          cause instanceof Error
-            ? cause.message
-            : 'Opening the pull request failed',
-      });
-    }
-  };
-
-  return (
-    <Collapsible open={open} onOpenChange={setOpen} className="pl-5">
-      <CollapsibleTrigger className="group flex w-full items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground">
-        <ChevronRight
-          aria-hidden="true"
-          className="size-3 transition-transform group-data-[state=open]:rotate-90"
-        />
-        Remediation
-        <span className="ml-auto min-w-0 text-right font-mono wrap-anywhere">
-          {destination.kind === 'root' ? destination.path : 'no Terraform root'}
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="mt-1.5 flex flex-col gap-2">
-        <p className="text-[11px] text-muted-foreground">
-          {remediation.summary}
-        </p>
-        {destination.kind === 'absent' ? (
-          <p className="text-[11px] text-muted-foreground">
-            {vessel} has no Terraform root. This is what one would contain, in a{' '}
-            <span className="font-mono">{destination.file}</span> inside it.
-          </p>
-        ) : null}
-        <pre className="overflow-x-auto rounded-md border border-border bg-background px-3 py-2 font-mono text-[11px]">
-          {remediation.terraform}
-        </pre>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" onClick={() => void copy()}>
-            <Copy aria-hidden="true" className="size-3.5" />
-            {copied ? 'Copied' : 'Copy'}
-          </Button>
-          {destination.kind === 'root' ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={state.type === 'opening' || state.type === 'opened'}
-              onClick={() => void openPullRequest()}
-            >
-              <GitPullRequest aria-hidden="true" className="size-3.5" />
-              {state.type === 'opening'
-                ? 'Opening…'
-                : state.type === 'opened'
-                  ? `Opened #${state.number}`
-                  : 'Open a pull request'}
-            </Button>
-          ) : null}
-          <span className="text-[11px] text-muted-foreground">
-            kthx changes nothing here. Applying this is what clears the row, and
-            the standing check is what notices.
-          </span>
-        </div>
-        {state.type === 'opened' ? (
-          <p className="text-[11px] text-muted-foreground">
-            Pull request #{state.number} adds this to{' '}
-            <span className="font-mono">{state.path}</span>. Nothing else was
-            written, and this row stays unmet until the boundary says otherwise.
-          </p>
-        ) : null}
-        {state.type === 'error' ? (
-          <p className="text-[11px] text-destructive">{state.message}</p>
-        ) : null}
-      </CollapsibleContent>
-    </Collapsible>
   );
 }
 
 export function TargetList({
   targets,
-  pending,
   vessels,
-  connecting,
-  error,
-  absent = [],
-  onConnect,
-  onChanged,
   onNavigate,
   embedded = false,
   targetId,
 }: {
   targets: readonly TargetListItem[];
-  pending: readonly PendingTargetConnection[];
   vessels: readonly VesselListItem[];
-  connecting: boolean;
-  error: string | null;
-  absent?: readonly string[];
-  onConnect: (input: ConnectTargetInput) => void;
-  onChanged?: () => void;
   onNavigate?: (path: string) => void;
   embedded?: boolean;
   targetId?: string;
@@ -275,7 +94,7 @@ export function TargetList({
       message={
         <>
           <span className="font-mono">{targetId}</span> is no longer in this
-          installation's target list.
+          installation&apos;s target list.
         </>
       }
       secondary={
@@ -291,9 +110,6 @@ export function TargetList({
       }
     />
   ) : null;
-  const [adding, setAdding] = useState(false);
-  const clusterProposal = pending.find((entry) => entry.kind === 'cluster')
-    ?.proposal ?? { carriedFrom: null };
 
   if (embedded) {
     const clusters = visible.filter(
@@ -306,16 +122,6 @@ export function TargetList({
     const cloudflareSurfaces = visible.filter(
       (target) => target.adapter === 'cloudflare-pages',
     );
-    const clusterPending = pending.filter((entry) => entry.kind === 'cluster');
-    const cloudPending = pending.filter(
-      (entry) => entry.kind === 'gcp-project',
-    );
-    const vercelPending = pending.filter(
-      (entry) => entry.kind === 'vercel-team',
-    );
-    const cloudflarePending = pending.filter(
-      (entry) => entry.kind === 'cloudflare-account',
-    );
     const cloudflareAccounts = vessels.filter(
       (vessel) => vessel.kind === 'cloudflare-account',
     );
@@ -323,66 +129,39 @@ export function TargetList({
     return (
       <>
         {selectionError}
-        {error ? (
-          <section className="py-4 text-sm text-destructive">{error}</section>
-        ) : null}
-        {absent.length > 0 ? (
-          <section className="py-4">
-            <AbsentSurfaces absent={absent} />
-          </section>
-        ) : null}
         <VesselChecklists vessels={vessels} />
         <ProviderTargets
           name="Google Cloud"
           logo="google-cloud"
-          description="Declared projects become explicit Cloud Run and static Targets. Consent and project discovery are not configured in this build."
+          description="Cloud Run and static hosting targets discovered from the installation ConfigMap and Workload Identity."
           targets={cloud}
           targetId={targetId}
-          pending={cloudPending}
-          connecting={connecting}
-          onConnect={onConnect}
-          onChanged={onChanged}
-          empty="Declare a cloud project in Installation to make its real connection workflow available here."
+          empty="No Google Cloud targets are declared in installation configuration."
         />
         <ProviderTargets
           name="Vercel"
           logo="vercel"
-          description="Declared teams become explicit Vercel Targets, addressed directly — a team has no discovery API to enumerate itself through."
+          description="Vercel team targets discovered from the installation ConfigMap and token."
           targets={vercel}
           targetId={targetId}
-          pending={vercelPending}
-          connecting={connecting}
-          onConnect={onConnect}
-          onChanged={onChanged}
-          empty="Declare a Vercel team in Installation to make its real connection workflow available here."
+          empty="No Vercel targets are declared in installation configuration."
         />
         <ProviderTargets
           name="Cloudflare"
           logo="cloudflare"
-          description="One account is one connection. kthx reads what is in it — zones, Workers, Pages — and each surface it can deploy to becomes a Target."
+          description="Zones, Workers, and Pages discovered automatically from the Cloudflare account."
           inventory={<CloudflareAccountDetail accounts={cloudflareAccounts} />}
           targets={cloudflareSurfaces}
           targetId={targetId}
-          pending={cloudflarePending}
-          connecting={connecting}
-          onConnect={onConnect}
-          onChanged={onChanged}
-          empty="Declare a Cloudflare account in Installation to make its real connection workflow available here."
+          empty="No Cloudflare targets are declared in installation configuration."
         />
         <ProviderTargets
           name="Kubernetes"
           logo="kubernetes"
-          description="Declared clusters use explicit control-plane connection facts today. An automated GitOps bootstrap handoff is not configured in this build."
+          description="Flux HelmRelease clusters reconciled from installation configuration and live cluster discovery."
           targets={clusters}
           targetId={targetId}
-          pending={clusterPending}
-          connecting={connecting}
-          onConnect={onConnect}
-          onChanged={onChanged}
-          empty="Add a cluster with the connection facts kthx can verify, or declare it in Installation first."
-          adding={adding}
-          onAddingChange={setAdding}
-          clusterProposal={clusterProposal}
+          empty="No Kubernetes clusters are declared in installation configuration."
         />
         <section className="grid gap-5 py-6 xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-8">
           <div>
@@ -411,21 +190,10 @@ export function TargetList({
                   </li>
                 ))}
             </ol>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                Ranking is installation policy; it is not changed by a runtime
-                connection command.
-              </p>
-              {onNavigate ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onNavigate('/settings/installation')}
-                >
-                  Edit installation policy
-                </Button>
-              ) : null}
-            </div>
+            <p className="mt-3 text-xs text-muted-foreground">
+              Connectors and target order are declared in Git IaC and reconciled
+              automatically.
+            </p>
           </div>
         </section>
       </>
@@ -441,36 +209,18 @@ export function TargetList({
             Deployment targets
           </h1>
           <p className="mt-1 max-w-prose text-sm text-muted-foreground">
-            Where kthx can deploy apps. Give a cluster's address and kthx reads
-            what it runs; what you include is what an App's release blends into.
-            The installation manifest declares the same thing, and health is the
-            standing checklist afterwards.
+            Connectors and target order are declared in Git IaC and inspected
+            continuously. Health reflects each target&apos;s live prerequisites
+            checklist.
           </p>
         </div>
       </header>
-
       {selectionError}
-      {error ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      ) : null}
-
-      <AbsentSurfaces absent={absent} />
-
       <VesselChecklists vessels={vessels} />
-
       <TargetCollection
         targets={visible}
         targetId={targetId}
-        pending={pending}
-        connecting={connecting}
-        onConnect={onConnect}
-        onChanged={onChanged}
-        empty="No Targets are configured. Add a cluster above, or declare one under targets: in the installation manifest."
-        adding={adding}
-        onAddingChange={setAdding}
-        clusterProposal={clusterProposal}
+        empty="No Targets are declared in installation configuration."
       />
     </div>
   );
@@ -480,25 +230,18 @@ function ProviderTargets({
   name,
   logo,
   description,
-  detail,
   inventory,
   ...collection
 }: {
   readonly name: string;
   readonly logo: LogoName;
   readonly description: string;
-  readonly detail?: ReactNode;
   readonly inventory?: ReactNode;
 } & Parameters<typeof TargetCollection>[0]) {
   const connected = collection.targets.filter(
     (target) => target.status === 'connected',
   ).length;
-  const needsAction = collection.pending.length > 0;
-  const status = needsAction
-    ? 'action needed'
-    : connected > 0
-      ? `${connected} connected`
-      : 'not configured';
+  const status = connected > 0 ? `${connected} connected` : 'not configured';
 
   return (
     <section className="grid gap-5 py-6 xl:grid-cols-[240px_minmax(0,1fr)] xl:gap-8">
@@ -507,16 +250,12 @@ function ProviderTargets({
           <Logo name={logo} />
           <h3 className="font-semibold">{name}</h3>
         </div>
-        <Badge
-          className="mt-3"
-          tone={needsAction ? 'warning' : connected > 0 ? 'success' : 'idle'}
-        >
+        <Badge className="mt-3" tone={connected > 0 ? 'success' : 'idle'}>
           <Dot /> {status}
         </Badge>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
           {description}
         </p>
-        {detail}
       </div>
       <div className="min-w-0">
         <TargetCollection {...collection} compact />
@@ -534,17 +273,7 @@ function CloudflareAccountDetail({
   const read = accounts.filter(
     (vessel) => vessel.discovery?.kind === 'cloudflare-account',
   );
-  const manifest = useRead([['getInstallationManifest', {}]], null);
   if (read.length === 0) return null;
-
-  const minted =
-    manifest.type === 'success' && manifest.value[0].configured
-      ? new Set(
-          (manifest.value[0].manifest.dns?.zones ?? []).map(
-            (zone) => zone.name,
-          ),
-        )
-      : null;
 
   return (
     <dl className="mt-4 flex flex-col gap-4 border-t border-border pt-4 text-xs">
@@ -561,11 +290,11 @@ function CloudflareAccountDetail({
                 <span className="text-muted-foreground">{vessel.name}</span>
               )}
             </dt>
-            <ZonesFact
-              zones={found.zones}
+            <AccountFact
+              label="Zones"
               unreadable={found.unreadable?.zones ?? found.unreadable?.account}
-              minted={minted}
-              onMinted={manifest.reload}
+              value={found.zones?.map((zone) => zone.name)}
+              empty="no zones in this account"
             />
             <AccountFact
               label="Workers"
@@ -591,116 +320,6 @@ function CloudflareAccountDetail({
         );
       })}
     </dl>
-  );
-}
-
-function ZonesFact({
-  zones,
-  unreadable,
-  minted,
-  onMinted,
-}: {
-  readonly zones: CloudflareAccountDiscovery['zones'];
-  readonly unreadable: string | undefined;
-  readonly minted: ReadonlySet<string> | null;
-  onMinted(): void;
-}) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [refused, setRefused] = useState<string | null>(null);
-
-  if (unreadable !== undefined || zones == null || zones.length === 0) {
-    return (
-      <AccountFact
-        label="Zones"
-        unreadable={unreadable}
-        value={zones?.map((zone) => zone.name)}
-        empty="no zones in this account"
-      />
-    );
-  }
-
-  const mint = async (name: string) => {
-    setBusy(name);
-    setRefused(null);
-    const current = await command('getInstallationManifest', {});
-    if (!current.ok) {
-      setRefused(current.failure.message);
-      setBusy(null);
-      return;
-    }
-    const document = current.value.manifest;
-    const declared = document.dns?.zones ?? [];
-    if (!declared.some((zone) => zone.name === name)) {
-      const saved = await command('configureInstallation', {
-        manifest: {
-          ...document,
-          dns: {
-            ...document.dns,
-            zones: [...declared, { name, reaches: ['public'] }],
-          },
-        },
-      });
-      if (!saved.ok) {
-        setRefused(saved.failure.message);
-        setBusy(null);
-        return;
-      }
-    }
-    setBusy(null);
-    onMinted();
-  };
-
-  return (
-    <dd className="flex gap-2 text-muted-foreground">
-      <span className="w-16 shrink-0 pt-0.5 text-foreground/70">Zones</span>
-      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-        {zones.map((zone) => {
-          const isMinted = minted?.has(zone.name) ?? false;
-          return (
-            <span
-              key={zone.name}
-              className={cn(
-                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5',
-                isMinted
-                  ? 'border-status-live/40 text-foreground'
-                  : 'border-border',
-              )}
-            >
-              <span className="break-all">{zone.name}</span>
-              {zone.status !== 'active' && (
-                <span className="text-status-building">{zone.status}</span>
-              )}
-              {isMinted ? (
-                <Check
-                  className="size-3 shrink-0 text-status-live"
-                  aria-label={`App names are minted in ${zone.name}`}
-                />
-              ) : (
-                minted !== null && (
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => void mint(zone.name)}
-                    title={`Mint App names in ${zone.name}`}
-                    aria-label={`Mint App names in ${zone.name}`}
-                    className="grid size-4 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground disabled:opacity-50"
-                  >
-                    {busy === zone.name ? (
-                      <Loader2 className="size-3 animate-spin" />
-                    ) : (
-                      <Plus className="size-3" />
-                    )}
-                  </button>
-                )
-              )}
-            </span>
-          );
-        })}
-        {refused !== null && (
-          <span className="break-all text-destructive">{refused}</span>
-        )}
-      </span>
-    </dd>
   );
 }
 
@@ -741,91 +360,33 @@ function TargetCollection({
   targets,
   targetId,
   compact = false,
-  pending,
-  connecting,
-  onConnect,
-  onChanged,
   empty,
-  adding = false,
-  onAddingChange,
-  clusterProposal,
 }: {
   readonly targets: readonly TargetListItem[];
   readonly targetId?: string;
   readonly compact?: boolean;
-  readonly pending: readonly PendingTargetConnection[];
-  readonly connecting: boolean;
-  readonly onConnect: (input: ConnectTargetInput) => void;
-  readonly onChanged?: () => void;
   readonly empty: string;
-  readonly adding?: boolean;
-  readonly onAddingChange?: (adding: boolean) => void;
-  readonly clusterProposal?: PendingTargetConnection['proposal'];
 }) {
+  if (targets.length === 0) {
+    return (
+      <div className="border-y border-border py-5 text-sm leading-6 text-muted-foreground">
+        {empty}
+      </div>
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      {onAddingChange ? (
-        <div className="flex justify-end">
-          <Button
-            size="sm"
-            variant={adding ? 'ghost' : 'outline'}
-            onClick={() => onAddingChange(!adding)}
-          >
-            {adding ? (
-              'Cancel'
-            ) : (
-              <>
-                <Plus aria-hidden="true" /> Add a cluster
-              </>
-            )}
-          </Button>
-        </div>
-      ) : null}
-      {adding && clusterProposal ? (
-        <Card>
-          <CardContent>
-            <ConnectTargetForm
-              kind="cluster"
-              vessel=""
-              vesselEditable
-              surfaces={[]}
-              proposal={clusterProposal}
-              connecting={connecting}
-              onConnect={onConnect}
-              onCancel={() => onAddingChange?.(false)}
-            />
-          </CardContent>
-        </Card>
-      ) : null}
-      {pending.length > 0 ? (
-        <PendingConnections
-          pending={pending}
-          connecting={connecting}
-          onConnect={onConnect}
-        />
-      ) : null}
-      {targets.length === 0 && pending.length === 0 ? (
-        <div className="border-y border-border py-5 text-sm leading-6 text-muted-foreground">
-          {empty}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {targets.map((target) => {
-            const selected = target.id === targetId;
-            return (
-              <TargetCard
-                key={`${selected}:${target.id}`}
-                target={target}
-                selected={selected}
-                compact={compact}
-                connecting={connecting}
-                onConnect={onConnect}
-                onChanged={onChanged}
-              />
-            );
-          })}
-        </div>
-      )}
+    <div className="flex flex-col gap-3">
+      {targets.map((target) => {
+        const selected = target.id === targetId;
+        return (
+          <TargetCard
+            key={`${selected}:${target.id}`}
+            target={target}
+            selected={selected}
+            compact={compact}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -863,7 +424,7 @@ function VesselChecklists({
               </span>
             </div>
             {vessel.prerequisites.map((item) => (
-              <ChecklistRow key={item.name} vessel={vessel.name} item={item} />
+              <ChecklistRow key={item.name} item={item} />
             ))}
             <p className="text-[11px] text-muted-foreground">
               {vessel.inspectedAt === null ? (
@@ -874,70 +435,6 @@ function VesselChecklists({
                 </>
               )}
             </p>
-          </div>
-        ))}
-      </Card>
-    </section>
-  );
-}
-
-function PendingConnections({
-  pending,
-  connecting,
-  onConnect,
-}: {
-  pending: readonly PendingTargetConnection[];
-  connecting: boolean;
-  onConnect: (input: ConnectTargetInput) => void;
-}) {
-  const [open, setOpen] = useState<string | null>(null);
-
-  return (
-    <section className="flex flex-col gap-2">
-      <Eyebrow>Waiting to be connected</Eyebrow>
-      <Card className="divide-y divide-border border-status-building/40">
-        {pending.map((entry) => (
-          <div key={entry.vessel}>
-            <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <AlertTriangle
-                aria-hidden="true"
-                className="size-4 shrink-0 text-status-building"
-              />
-              <span className="font-mono text-sm font-medium">
-                {entry.vessel}
-              </span>
-              <Badge tone="idle">
-                {entry.kind === 'cluster' ? 'cluster' : 'cloud project'}
-              </Badge>
-              <span className="text-xs text-muted-foreground">
-                declared in the manifest, never connected
-              </span>
-              <Button
-                size="sm"
-                variant={open === entry.vessel ? 'ghost' : 'default'}
-                className="ml-auto"
-                onClick={() =>
-                  setOpen((current) =>
-                    current === entry.vessel ? null : entry.vessel,
-                  )
-                }
-              >
-                {open === entry.vessel ? 'Cancel' : 'Finish setup'}
-              </Button>
-            </div>
-            {open === entry.vessel ? (
-              <div className="border-t border-border bg-secondary/40 px-4 py-4">
-                <ConnectTargetForm
-                  kind={entry.kind}
-                  vessel={entry.vessel}
-                  surfaces={entry.surfaces}
-                  proposal={entry.proposal}
-                  connecting={connecting}
-                  onConnect={onConnect}
-                  onCancel={() => setOpen(null)}
-                />
-              </div>
-            ) : null}
           </div>
         ))}
       </Card>
@@ -956,33 +453,12 @@ function declaredRole(roles: readonly VesselRole[]): string | null {
   return named.length === 0 ? null : named.join(' and ');
 }
 
-function boundaryAddress(
-  edit: NonNullable<TargetListItem['edit']>,
-): Partial<Parameters<typeof ConnectTargetForm>[0]> {
-  switch (edit.kind) {
-    case 'cluster':
-      return { apiServer: edit.apiServer };
-    case 'gcp-project':
-      return { project: edit.project, carried: edit.carried };
-    case 'vercel-team':
-      return { team: edit.team };
-    case 'cloudflare-account':
-      return { account: edit.account };
-  }
-}
-
 function TargetCard({
   target,
-  connecting,
-  onConnect,
-  onChanged,
   selected,
   compact,
 }: {
   target: TargetListItem;
-  connecting: boolean;
-  onConnect: (input: ConnectTargetInput) => void;
-  onChanged?: () => void;
   selected: boolean;
   compact: boolean;
 }) {
@@ -991,7 +467,6 @@ function TargetCard({
   const [checklistOpen, setChecklistOpen] = useState(
     compact || selected || unhealthy,
   );
-  const [editing, setEditing] = useState(false);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (selected) card.current?.scrollIntoView?.({ block: 'nearest' });
@@ -1023,9 +498,7 @@ function TargetCard({
             {target.health}
           </Badge>
           <Badge tone="idle">{target.adapter}</Badge>
-          {!target.configured ? (
-            <Badge tone="warning">setup needed</Badge>
-          ) : target.status === 'disconnected' ? (
+          {target.status === 'disconnected' ? (
             <Badge tone="warning">disconnected</Badge>
           ) : null}
         </span>
@@ -1048,50 +521,15 @@ function TargetCard({
   );
   const details = (
     <>
-      {target.connectionDivergence.length > 0 ? (
-        <div className="flex items-start gap-2 rounded-md border border-status-building/40 bg-status-building/10 px-3 py-2 text-xs">
-          <AlertTriangle
-            aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-status-building"
-          />
-          <span>
-            This Target's connection differs from what the installation manifest
-            declares for it, at{' '}
-            <span className="font-mono">
-              {target.connectionDivergence.join(', ')}
-            </span>
-            . The row is what deploys render from and a restart leaves it alone;
-            saving the manifest in Settings replaces it.
-          </span>
-        </div>
-      ) : null}
-
       {declared === null ? null : (
         <div className="flex items-start gap-2 rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
           <Server aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span>
-            {target.vessel} is {declared}. It is declared by the installation
-            manifest and reconciled from it on every boot, so its connection is
-            edited there rather than here — and its surfaces cannot be
-            disconnected.
+            {target.vessel} is {declared}. Managed via Git IaC and reconciled
+            automatically.
           </span>
         </div>
       )}
-
-      {editing && target.edit ? (
-        <div className="rounded-md border border-border bg-secondary/40 px-4 py-4">
-          <ConnectTargetForm
-            kind={target.edit.kind}
-            vessel={target.vessel}
-            {...boundaryAddress(target.edit)}
-            surfaces={surfacesToProbe(target.edit.kind)}
-            proposal={target.edit.proposal}
-            connecting={connecting}
-            onConnect={onConnect}
-            onCancel={() => setEditing(false)}
-          />
-        </div>
-      ) : null}
 
       {target.prerequisites.length > 0 ? (
         <Collapsible open={checklistOpen} onOpenChange={setChecklistOpen}>
@@ -1107,12 +545,7 @@ function TargetCard({
           </CollapsibleTrigger>
           <CollapsibleContent className="mt-2 flex flex-col gap-1">
             {target.prerequisites.map((item) => (
-              <ChecklistRow
-                key={item.name}
-                vessel={target.vessel}
-                adapter={target.adapter}
-                item={item}
-              />
+              <ChecklistRow key={item.name} item={item} />
             ))}
             <p className="mt-1 text-[11px] text-muted-foreground">
               {target.inspectedAt === null ? (
@@ -1156,23 +589,6 @@ function TargetCard({
               {kind}
             </span>
           ))}
-          {declared === null && target.edit ? (
-            <Button
-              variant={editing ? 'ghost' : 'outline'}
-              size="sm"
-              onClick={() => {
-                if (!editing) setDetailsOpen(true);
-                setEditing(!editing);
-              }}
-            >
-              {editing ? 'Cancel' : 'Edit connection'}
-            </Button>
-          ) : null}
-          {declared === null &&
-          target.configured &&
-          target.status === 'connected' ? (
-            <DisconnectTargetControl target={target} onChanged={onChanged} />
-          ) : null}
         </div>
       </div>
       {compact ? (
@@ -1206,147 +622,6 @@ function TargetCard({
   );
 }
 
-type DisconnectImpact = OutputOf<'disconnectTarget'>;
-type DisconnectState =
-  | { readonly type: 'idle' }
-  | { readonly type: 'reviewing' }
-  | { readonly type: 'review'; readonly impact: DisconnectImpact }
-  | { readonly type: 'disconnecting'; readonly impact: DisconnectImpact }
-  | { readonly type: 'done'; readonly impact: DisconnectImpact }
-  | { readonly type: 'error'; readonly message: string };
-
-function DisconnectTargetControl({
-  target,
-  onChanged,
-}: {
-  readonly target: TargetListItem;
-  readonly onChanged?: () => void;
-}) {
-  const [state, setState] = useState<DisconnectState>({ type: 'idle' });
-
-  const review = async () => {
-    setState({ type: 'reviewing' });
-    try {
-      const result = await command('disconnectTarget', {
-        vessel: target.vessel,
-        adapter: target.adapter,
-        confirm: false,
-      });
-      setState(
-        result.ok
-          ? { type: 'review', impact: result.value }
-          : { type: 'error', message: result.failure.message },
-      );
-    } catch (cause) {
-      setState({
-        type: 'error',
-        message: cause instanceof Error ? cause.message : 'Review failed',
-      });
-    }
-  };
-
-  const confirm = async (impact: DisconnectImpact) => {
-    setState({ type: 'disconnecting', impact });
-    try {
-      const result = await command('disconnectTarget', {
-        vessel: target.vessel,
-        adapter: target.adapter,
-        confirm: true,
-      });
-      if (!result.ok) {
-        setState({ type: 'error', message: result.failure.message });
-        return;
-      }
-      setState({ type: 'done', impact: result.value });
-      onChanged?.();
-    } catch (cause) {
-      setState({
-        type: 'error',
-        message: cause instanceof Error ? cause.message : 'Disconnect failed',
-      });
-    }
-  };
-
-  if (state.type === 'idle') {
-    return (
-      <Button size="sm" variant="outline" onClick={() => void review()}>
-        Disconnect
-      </Button>
-    );
-  }
-  if (state.type === 'reviewing') {
-    return (
-      <Button size="sm" variant="outline" disabled>
-        Reviewing impact…
-      </Button>
-    );
-  }
-  if (state.type === 'error') {
-    return (
-      <div className="basis-full rounded-sm border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-        {state.message}{' '}
-        <button
-          type="button"
-          className="underline"
-          onClick={() => void review()}
-        >
-          Try again
-        </button>
-      </div>
-    );
-  }
-
-  const count = state.impact.stranded.length;
-  return (
-    <div className="basis-full rounded-sm border border-status-building/50 bg-status-building/10 p-3 text-sm">
-      <p className="font-semibold">
-        {state.type === 'done'
-          ? `${target.vessel}/${target.adapter} is disconnected.`
-          : `Disconnecting will orphan ${count} current Deploy${count === 1 ? '' : 's'}.`}
-      </p>
-      {count > 0 ? (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">
-          {state.impact.stranded.map((deploy) => (
-            <li key={deploy.deployId}>
-              {deploy.app} / {deploy.component} · Deploy #{deploy.deployId}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-2 text-xs text-muted-foreground">
-          No current Deploys will be orphaned.
-        </p>
-      )}
-      <p className="mt-2 text-xs text-muted-foreground">
-        Workloads keep serving. kthx stops reconciling them and marks the Target
-        disconnected.
-      </p>
-      {state.type === 'review' ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setState({ type: 'idle' })}
-          >
-            Keep connected
-          </Button>
-          <Button
-            size="sm"
-            variant="destructive"
-            onClick={() => void confirm(state.impact)}
-          >
-            Disconnect and orphan {count}
-          </Button>
-        </div>
-      ) : state.type === 'disconnecting' ? (
-        <Button className="mt-3" size="sm" variant="destructive" disabled>
-          Disconnecting…
-        </Button>
-      ) : null}
-    </div>
-  );
-}
-
 export function TargetsScreen({
   embedded = false,
   onNavigate,
@@ -1357,35 +632,6 @@ export function TargetsScreen({
   targetId?: string;
 }) {
   const read = useRead([['listTargets', {}]], null);
-  const [connecting, setConnecting] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [absent, setAbsent] = useState<readonly string[]>([]);
-
-  const connect = async (input: InputOf<'connectTarget'>) => {
-    setConnecting(true);
-    setActionError(null);
-    setAbsent([]);
-    try {
-      const result = await command('connectTarget', input);
-      if (!result.ok) {
-        setActionError(result.failure.message);
-        return;
-      }
-      setAbsent(
-        result.value.absent.map(
-          (surface) =>
-            `${surface.vessel}/${surface.adapter} was not registered: ${surface.detail}`,
-        ),
-      );
-      read.reload();
-    } catch (cause) {
-      setActionError(
-        cause instanceof Error ? cause.message : 'Connecting the Target failed',
-      );
-    } finally {
-      setConnecting(false);
-    }
-  };
 
   if (read.type === 'loading') return <SectionSkeleton rows={3} />;
   if (read.type === 'error') {
@@ -1403,13 +649,7 @@ export function TargetsScreen({
   return (
     <TargetList
       targets={listed.targets}
-      pending={listed.pending}
       vessels={listed.vessels}
-      connecting={connecting}
-      error={actionError}
-      absent={absent}
-      onConnect={connect}
-      onChanged={read.reload}
       onNavigate={onNavigate}
       embedded={embedded}
       targetId={targetId}

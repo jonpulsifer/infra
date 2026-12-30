@@ -43,9 +43,7 @@ sandbox: false
 
 envFromSecret: ""
 
-gatewayAuth:
-  enabled: false
-  from: []
+installation: {}
 
 env: []
 

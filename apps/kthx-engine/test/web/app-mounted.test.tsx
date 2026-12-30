@@ -9,7 +9,6 @@ import {
 } from 'bun:test';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { DEFAULT_PLACEHOLDER_MANIFEST } from '../../src/config/manifest.ts';
 import { App } from '../../src/web/app.tsx';
 import { reportSessionExpired } from '../../src/web/session-events.ts';
 import { type DomShim, installDomShim } from '../harness/dom.ts';
@@ -101,8 +100,9 @@ beforeAll(() => {
           json: async () => ({
             ok: true,
             value: {
-              manifest: DEFAULT_PLACEHOLDER_MANIFEST,
-              configured: answer.kind === 'ok' && answer.configured,
+              manifest: {},
+              configured: true,
+              version: 'sha256:test',
             },
           }),
         };
@@ -189,17 +189,6 @@ describe('the installation decides which application is rendered', () => {
     },
   );
 
-  test('an installation nobody has configured is handed the wizard', async () => {
-    answer = { kind: 'ok', configured: false };
-
-    const screen = await mount();
-
-    expect(screen.text()).toContain('Step 1 of 3');
-    expect(screen.text()).not.toContain('Overview');
-
-    screen.unmount();
-  });
-
   test('a configured installation is handed the product', async () => {
     answer = { kind: 'ok', configured: true };
 
@@ -219,25 +208,5 @@ describe('the installation decides which application is rendered', () => {
     expect(screen.text()).toContain('Overview');
 
     screen.unmount();
-  });
-
-  test('a read that never answers is the product once the deadline passes', async () => {
-    answer = { kind: 'never' };
-    jest.useFakeTimers();
-    try {
-      const screen = await mount();
-
-      expect(screen.text()).toBe('');
-
-      await act(async () => {
-        jest.advanceTimersByTime(60_000);
-      });
-
-      expect(screen.text()).toContain('Overview');
-
-      screen.unmount();
-    } finally {
-      jest.useRealTimers();
-    }
   });
 });

@@ -24,8 +24,6 @@ function registry(namespace: string, first = false): Registry {
     host,
     first,
     flavour: registryFlavour(host),
-    credentialUsername: null,
-    credentialUpdatedAt: null,
   };
 }
 
@@ -89,28 +87,6 @@ async function click(node: FakeNode) {
   });
 }
 
-async function change(scope: FakeNode, label: string, value: string) {
-  const name = find(
-    scope,
-    (node) => node.tagName === 'LABEL' && node.textContent === label,
-  ).getAttribute('for');
-  const input = find(
-    scope,
-    (node) => node.tagName === 'INPUT' && node.getAttribute('id') === name,
-  );
-  await act(async () => {
-    reactHandler(input, 'onChange')({ target: { value } });
-  });
-  return input;
-}
-
-async function submit(scope: FakeNode) {
-  const form = find(scope, (node) => node.tagName === 'FORM');
-  await act(async () => {
-    reactHandler(form, 'onSubmit')({ preventDefault() {} });
-  });
-}
-
 const ok = (value: unknown) => Response.json({ ok: true, value });
 const fail = (message: string) =>
   Response.json({ ok: false, failure: { code: 'NOT_DEPLOYABLE', message } });
@@ -152,7 +128,6 @@ describe('Build infrastructure Settings', () => {
     };
     registryList = {
       registries: [registry(GHCR, true), registry(HUB)],
-      canHoldCredentials: true,
     };
     calls = [];
     handle = () => undefined;
@@ -268,12 +243,10 @@ describe('Build infrastructure Settings', () => {
     expect(original.textContent).toContain('Workload Identity Federation');
     expect(original.textContent).not.toContain('not a cloud region');
     expect(nodes(original).some((node) => node.tagName === 'TIME')).toBe(true);
-    expect(row(host, HUB).textContent).toContain(
-      'API reachable · auth rejected',
-    );
-    expect(row(host, HUB).textContent).toContain('Push permissionsNot tested');
+    expect(row(host, HUB).textContent).toContain('API reachable');
+    expect(row(host, HUB).textContent).toContain('Auth required');
     await click(row(host, GHCR).children[0]!);
-    expect(row(host, GHCR).textContent).toContain('API answered anonymously');
+    expect(row(host, GHCR).textContent).toContain('Answered anonymously');
     await act(async () => {
       pending.resolve(
         fail('refused with status 403: provider response detail'),
@@ -298,7 +271,7 @@ describe('Build infrastructure Settings', () => {
     });
   });
 
-  test('does not check or add buckets without a federated identity', async () => {
+  test('does not check buckets without a federated identity', async () => {
     bucketList = { ...bucketList, canVerify: false };
     await render(`buckets/${OLD_BUCKET}`);
     expect(host.textContent).toContain('No federated identity');
@@ -315,183 +288,9 @@ describe('Build infrastructure Settings', () => {
     ).toHaveLength(2);
   });
 
-  test('validates and checks a bucket before adding, then confirms the default change', async () => {
-    const added = 'new-bucket';
-    handle = (name, { bucketName, makeDefault }) => {
-      if (name !== 'useSourceBucket') return undefined;
-      const selected = String(bucketName);
-      const buckets = bucketList.buckets.includes(selected)
-        ? bucketList.buckets
-        : [...bucketList.buckets, selected];
-      bucketList = {
-        ...bucketList,
-        buckets,
-        defaultBucket: makeDefault ? selected : bucketList.defaultBucket,
-      };
-      return ok({
-        ...bucketList,
-        location: `gs://${selected}`,
-        permissions: [],
-      });
-    };
+  test('renders read-only without add-bucket or connect-registry mutations', async () => {
     await render();
-    await click(button(host, 'Add a bucket'));
-    await change(host, 'Bucket name', 'gs://Invalid');
-    await submit(host);
-    expect(host.textContent).toContain(
-      'starting and ending with a letter or digit',
-    );
-    expect(calls.filter(({ name }) => name.startsWith('test'))).toHaveLength(0);
-    await change(host, 'Bucket name', added);
-    await submit(host);
-    expect(button(host, 'Add bucket')).toBeDefined();
-    expect(calls.at(-1)).toEqual({
-      name: 'testBucketPermissions',
-      input: { bucketName: added },
-    });
-    await submit(host);
-    expect(calls.find(({ name }) => name === 'useSourceBucket')?.input).toEqual(
-      { bucketName: added, makeDefault: false },
-    );
-    const selected = row(host, added);
-    expect(selected.textContent).not.toContain('Default');
-    await click(selected.children[0]!);
-    await click(button(selected, 'Make default'));
-    await click(button(selected, 'Cancel'));
-    expect(calls.filter(({ name }) => name === 'useSourceBucket')).toHaveLength(
-      1,
-    );
-    await click(button(selected, 'Make default'));
-    await click(button(selected, 'Confirm default bucket'));
-    expect(
-      calls.filter(({ name }) => name === 'useSourceBucket').at(-1)?.input,
-    ).toEqual({ bucketName: added, makeDefault: true });
-    expect(selected.children[0]?.textContent).toContain('Default');
-  });
-
-  test('a failed check or changed input cannot commit a registry add', async () => {
-    const first = 'checked.example/space';
-    const second = 'unreachable.example/space';
-    handle = (name, input) =>
-      name === 'testRegistryReachability' && input.namespace === second
-        ? ok(probe(second, { answers: false, requiresAuth: false }))
-        : undefined;
-    await render();
-    await click(button(host, 'Connect a registry'));
-    await change(host, 'Registry namespace', first);
-    await submit(host);
-    expect(button(host, 'Connect registry')).toBeDefined();
-    await change(host, 'Registry namespace', second);
-    expect(button(host, 'Check registry')).toBeDefined();
-    await submit(host);
-    expect(host.textContent).toContain('No usable registry API response');
-    expect(button(host, 'Check registry')).toBeDefined();
-    expect(calls.some(({ name }) => name === 'useArtifactRegistry')).toBe(
-      false,
-    );
-  });
-
-  test('guards registry adds and preserves real credential and first-registry commands', async () => {
-    const other = 'oci.example/space';
-    const demoToken = 'sample-for-test';
-    let acceptToken = false;
-    handle = (name, input) => {
-      if (name === 'useArtifactRegistry') {
-        const namespace = String(input.namespace);
-        const configured = registryList.registries.filter(
-          (row) => row.namespace !== namespace,
-        );
-        const ordered = input.makeFirst
-          ? [registry(namespace), ...configured]
-          : [...configured, registry(namespace)];
-        registryList = {
-          ...registryList,
-          registries: ordered.map((row, i) => ({ ...row, first: i === 0 })),
-        };
-        return ok({
-          registries: ordered.map((row) => row.namespace),
-          probe: probe(namespace),
-        });
-      }
-      if (name === 'setRegistryCredential') {
-        if (!acceptToken) return fail(`Untrusted response: ${demoToken}`);
-        registryList = {
-          ...registryList,
-          registries: registryList.registries.map((row) =>
-            row.namespace === other
-              ? {
-                  ...row,
-                  credentialUsername: 'builder',
-                  credentialUpdatedAt: '2026-12-19T00:00:00Z',
-                }
-              : row,
-          ),
-        };
-        return ok({
-          host: 'oci.example',
-          username: 'builder',
-          probe: probe(other, { authenticated: true }),
-        });
-      }
-      if (name === 'forgetRegistryCredential') {
-        registryList = {
-          ...registryList,
-          registries: registryList.registries.map((row) =>
-            row.namespace === other
-              ? { ...row, credentialUsername: null, credentialUpdatedAt: null }
-              : row,
-          ),
-        };
-        return ok({ forgotten: true });
-      }
-      return undefined;
-    };
-    await render();
-    await click(button(host, 'Connect a registry'));
-    await change(host, 'Registry namespace', 'https://oci.example/space');
-    await submit(host);
-    expect(host.textContent).toContain('at least one lowercase path segment');
-    await change(host, 'Registry namespace', other);
-    await submit(host);
-    expect(calls.at(-1)).toEqual({
-      name: 'testRegistryReachability',
-      input: { namespace: other },
-    });
-    expect(host.textContent).toContain('Push permissions are not tested');
-    await submit(host);
-    const selected = row(host, other);
-    await click(selected.children[0]!);
-    await click(button(selected, 'Make first'));
-    expect(
-      calls.filter(({ name }) => name === 'useArtifactRegistry'),
-    ).toHaveLength(1);
-    await click(button(selected, 'Confirm first registry'));
-    expect(
-      calls.filter(({ name }) => name === 'useArtifactRegistry').at(-1)?.input,
-    ).toEqual({ namespace: other, makeFirst: true });
-    expect(selected.children[0]?.textContent).toContain('First');
-    await click(button(selected, 'Add a credential'));
-    await change(selected, 'Username', 'builder');
-    const token = await change(selected, 'Token', demoToken);
-    expect((token as unknown as HTMLInputElement).type).toBe('password');
-    await submit(selected);
-    expect(selected.textContent).toContain('The credential was not saved');
-    expect(selected.textContent).not.toContain(demoToken);
-    acceptToken = true;
-    await change(selected, 'Token', demoToken);
-    await submit(selected);
-    expect(selected.textContent).toContain('Stored credential accepted');
-    expect(selected.textContent).toContain('builder');
-    expect(selected.textContent).not.toContain(demoToken);
-    await click(button(selected, 'Replace credential'));
-    await click(button(selected, 'Forget credential'));
-    expect(
-      calls.filter(({ name }) => name === 'forgetRegistryCredential'),
-    ).toHaveLength(0);
-    await click(button(selected, 'Confirm forgetting credential'));
-    expect(
-      calls.find(({ name }) => name === 'forgetRegistryCredential')?.input,
-    ).toEqual({ registry: other });
-    expect(selected.textContent).toContain('None for this host');
+    expect(host.textContent).not.toContain('Add a bucket');
+    expect(host.textContent).not.toContain('Connect a registry');
   });
 });

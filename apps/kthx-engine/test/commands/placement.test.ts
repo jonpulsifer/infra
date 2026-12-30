@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { resolveComponentPlacement } from '../../src/commands/apps/resolve-placement.ts';
-import { connectTarget } from '../../src/commands/targets/connect.ts';
 import type {
   AdapterRegistry,
   Clock,
@@ -25,6 +24,7 @@ import {
   cloudInput,
   clusterInput,
   fixtureManifest,
+  seedTarget,
 } from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
@@ -73,8 +73,8 @@ function context(registry: AdapterRegistry): CommandContext {
 }
 
 async function connectEverything(registry: AdapterRegistry) {
-  await connectTarget(clusterInput({ vessel: 'cluster' }), context(registry));
-  await connectTarget(
+  await seedTarget(clusterInput({ vessel: 'cluster' }), context(registry));
+  await seedTarget(
     cloudInput({ vessel: 'vessel', region: 'here' }),
     context(registry),
   );

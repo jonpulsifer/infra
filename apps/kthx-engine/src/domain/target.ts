@@ -58,28 +58,16 @@ export interface KubernetesConnection {
   chartValues?: Record<string, unknown>;
 }
 
-export const KUBERNETES_DELIVERY_FLAVOURS = [
-  'flux-helmrelease',
-  'argo-application',
-] as const;
+export const KUBERNETES_DELIVERY_FLAVOURS = ['flux-helmrelease'] as const;
 
 export type KubernetesDeliveryFlavour =
   (typeof KUBERNETES_DELIVERY_FLAVOURS)[number];
 
-export type KubernetesDelivery =
-  | {
-      flavour: 'flux-helmrelease';
-      namespace: string;
-      sourceRef: { name: string; namespace: string };
-    }
-  | {
-      flavour: 'argo-application';
-      namespace: string;
-      project: string;
-      repoUrl: string;
-      revision: string;
-      server: string;
-    };
+export type KubernetesDelivery = {
+  flavour: 'flux-helmrelease';
+  namespace: string;
+  sourceRef: { name: string; namespace: string };
+};
 
 export interface DeployTargetRef extends TargetIdentity {
   readonly connection: AdapterConnection;

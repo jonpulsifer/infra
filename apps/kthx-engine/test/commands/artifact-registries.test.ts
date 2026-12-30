@@ -1,17 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { listArtifactRegistries } from '../../src/commands/storage/list-registries.ts';
 import { testRegistryReachability } from '../../src/commands/storage/test-registry.ts';
-import { useArtifactRegistry } from '../../src/commands/storage/use-registry.ts';
 import type {
   AdapterRegistry,
   CommandContext,
 } from '../../src/commands/types.ts';
-import {
-  readStoredManifest,
-  writeStoredManifest,
-} from '../../src/config/manifest-store.ts';
 import { withIsolatedDatabase } from '../harness/db.ts';
-import { authoredFixture, fixtureManifest } from '../harness/installation.ts';
+import { fixtureManifest } from '../harness/installation.ts';
 
 const database = withIsolatedDatabase();
 
@@ -46,11 +41,9 @@ async function context(
     repository: () => null,
     registryTransport: () => registry.send,
     supplyChain: () => {
-      throw new Error('declaring a registry reached the supply chain');
+      throw new Error('listing registries reached the supply chain');
     },
   };
-
-  await writeStoredManifest(database().db, await authoredFixture());
 
   return {
     asked: registry.asked,
@@ -62,10 +55,6 @@ async function context(
       manifest,
     },
   };
-}
-
-async function storedRegistries() {
-  return (await readStoredManifest(database().db))?.supplyChain.registry;
 }
 
 describe('listing the registries', () => {
@@ -81,8 +70,6 @@ describe('listing the registries', () => {
         host: 'registry.example.test',
         flavour: 'other',
         first: true,
-        credentialUsername: null,
-        credentialUpdatedAt: null,
       },
     ]);
   });
@@ -136,85 +123,5 @@ describe('probing a registry', () => {
 
     expect(result.ok && result.value.answers).toBe(false);
     expect(asked).toEqual([]);
-  });
-});
-
-describe('declaring a registry', () => {
-  test('checks it, then declares it, keeping the order it found', async () => {
-    const { ctx } = await context();
-    const result = await useArtifactRegistry(
-      { namespace: 'ghcr.io/an-owner', makeFirst: false },
-      ctx,
-    );
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.registries).toEqual([DECLARED, 'ghcr.io/an-owner']);
-    expect(await storedRegistries()).toEqual([DECLARED, 'ghcr.io/an-owner']);
-  });
-
-  test('makes it first when asked, in the same act', async () => {
-    const { ctx } = await context();
-    await useArtifactRegistry(
-      { namespace: 'ghcr.io/an-owner', makeFirst: true },
-      ctx,
-    );
-
-    expect(await storedRegistries()).toEqual(['ghcr.io/an-owner', DECLARED]);
-  });
-
-  test('moves the tie-break onto one already declared, without duplicating it', async () => {
-    const { ctx } = await context();
-    await useArtifactRegistry(
-      { namespace: 'ghcr.io/an-owner', makeFirst: true },
-      ctx,
-    );
-    await useArtifactRegistry({ namespace: DECLARED, makeFirst: true }, ctx);
-
-    expect(await storedRegistries()).toEqual([DECLARED, 'ghcr.io/an-owner']);
-  });
-
-  test('declaring the same namespace twice adds nothing', async () => {
-    const { ctx } = await context();
-    await useArtifactRegistry({ namespace: DECLARED, makeFirst: false }, ctx);
-
-    expect(await storedRegistries()).toEqual([DECLARED]);
-  });
-
-  test('writes nothing when the registry does not answer', async () => {
-    const { ctx } = await context(500);
-    const result = await useArtifactRegistry(
-      { namespace: 'ghcr.io/an-owner', makeFirst: true },
-      ctx,
-    );
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.failure.code).toBe('NOT_DEPLOYABLE');
-    expect(result.failure.message).toContain('ghcr.io/an-owner');
-    expect(await storedRegistries()).toEqual([DECLARED]);
-  });
-
-  test('writes nothing for a namespace no registry would accept', async () => {
-    const { ctx } = await context();
-    const result = await useArtifactRegistry(
-      { namespace: 'ghcr.io/An-Owner', makeFirst: false },
-      ctx,
-    );
-
-    expect(result.ok).toBe(false);
-    expect(await storedRegistries()).toEqual([DECLARED]);
-  });
-
-  test('refuses when there is no transport to ask with', async () => {
-    const { ctx } = await context();
-    const result = await useArtifactRegistry(
-      { namespace: 'ghcr.io/an-owner', makeFirst: false },
-      { ...ctx, adapters: { ...ctx.adapters, registryTransport: () => null } },
-    );
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.failure.message).toContain('transport');
   });
 });

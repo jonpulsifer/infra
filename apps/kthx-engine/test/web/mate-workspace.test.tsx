@@ -359,7 +359,7 @@ describe('role gating in SettingsScreen and CallPanel rendering', () => {
     );
     expect(adminMarkup).toContain('>Voice &amp; channels<');
     expect(adminMarkup).toContain('>My assistant<');
-    expect(adminMarkup).toContain('>Installation<');
+    expect(adminMarkup).not.toContain('>Installation<');
     expect(adminMarkup).toContain('Agent tokens');
     expect(adminMarkup).not.toContain('Operator credentials');
   });

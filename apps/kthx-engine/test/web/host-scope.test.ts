@@ -49,7 +49,6 @@ function table(db: Database) {
       name: 'example',
       origin: `https://${CONTROL_PLANE}`,
     },
-    gateway: null,
   };
   return webRoutes(
     { '/': new Response(CLIENT_DOCUMENT) },

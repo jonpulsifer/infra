@@ -141,14 +141,4 @@ describe('a secretStore with no stated endpoint', () => {
     );
     expect(store).toBeInstanceOf(SecretManagerStore);
   });
-
-  test('onepassword has no universal default and says so', async () => {
-    const manifest = await fixtureManifest();
-    expect(() =>
-      createSecretStore(
-        { ...manifest, secretStore: { adapter: 'onepassword' } },
-        TOKEN,
-      ),
-    ).toThrow(/no default/);
-  });
 });

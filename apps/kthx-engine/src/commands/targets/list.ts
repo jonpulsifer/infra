@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { TargetAdapter } from '../../config/manifest.schema.ts';
-import { targetConnectionDivergence } from '../../config/manifest-store.ts';
 import { KINDS_BY_ADAPTER } from '../../domain/capabilities.ts';
 import { auth, componentKind, reach } from '../../domain/creation-draft.ts';
 import type { ComponentKind, Reach } from '../../domain/desired-state.ts';
@@ -11,31 +10,14 @@ import {
   placementTargetOf,
   resolvePlacement,
 } from '../../domain/placement.ts';
-import {
-  connectionProposal,
-  type OnboardingTargetRow,
-  pendingConnections,
-} from '../../domain/target-onboarding.ts';
-import {
-  deriveVesselHealth,
-  surfacesToProbe,
-  type VesselLocation,
-  vesselRolesOf,
-} from '../../domain/vessel.ts';
+import { deriveVesselHealth, vesselRolesOf } from '../../domain/vessel.ts';
 import { type Command, ok } from '../types.ts';
 import type {
-  CloudBoundaryFacts,
-  PendingTargetConnection,
   PrerequisiteRowView,
   TargetListItem,
   TargetOptionView,
   VesselListItem,
 } from '../views.ts';
-import {
-  type BoundaryFacts,
-  remediationSubject,
-  withRemediations,
-} from './remediation.ts';
 
 export const listTargetsInput = z.object({
   kind: componentKind.optional(),
@@ -63,118 +45,23 @@ function canonicalBoundary(
     .join(' · ');
 }
 
-type SurfaceOnVessel = OnboardingTargetRow & {
-  readonly vessel: OnboardingTargetRow['vessel'] & {
-    readonly location: VesselLocation | null;
-    readonly servedHosts: readonly string[] | null;
-    readonly reachableRegistries: readonly string[] | null;
-  };
-};
-
-function carriedFacts(
-  vessel: SurfaceOnVessel['vessel'],
-  onVessel: readonly SurfaceOnVessel[],
-): CloudBoundaryFacts {
-  const run = onVessel.find(
-    (row) => row.connection?.adapter === 'cloudrun',
-  )?.connection;
-  const runtime = run?.adapter === 'cloudrun' ? run : null;
-  return {
-    ...(runtime?.serviceAccount === undefined
-      ? {}
-      : { serviceAccount: runtime.serviceAccount }),
-    ...(runtime?.logHistorySeconds === undefined
-      ? {}
-      : { logHistorySeconds: runtime.logHistorySeconds }),
-    ...(vessel.servedHosts === null
-      ? {}
-      : { servedHosts: [...vessel.servedHosts] }),
-    ...(vessel.reachableRegistries === null
-      ? {}
-      : { reachableRegistries: [...vessel.reachableRegistries] }),
-  };
-}
-
-function editStart(
-  target: SurfaceOnVessel,
-  allTargets: readonly SurfaceOnVessel[],
-): TargetListItem['edit'] {
-  const location = target.vessel.location;
-  if (target.connection === null || location === null) return null;
-  if (!surfacesToProbe(location.kind).includes(target.adapter)) return null;
-
-  const onVessel = allTargets.filter(
-    (row) => row.vessel.id === target.vessel.id,
-  );
-  if (location.kind === 'cluster') {
-    return {
-      kind: 'cluster',
-      apiServer: location.apiServer,
-      proposal: connectionProposal([target], 'cluster'),
-    };
-  }
-  if (location.kind === 'vercel-team') {
-    return {
-      kind: 'vercel-team',
-      team: location.team,
-      proposal: connectionProposal([target], 'vercel-team'),
-    };
-  }
-  if (location.kind === 'cloudflare-account') {
-    return {
-      kind: 'cloudflare-account',
-      account: location.account,
-      proposal: connectionProposal(onVessel, 'cloudflare-account'),
-    };
-  }
-  return {
-    kind: 'gcp-project',
-    project: location.project,
-    carried: carriedFacts(target.vessel, onVessel),
-    proposal: connectionProposal(
-      [
-        ...onVessel,
-        ...allTargets.filter((row) => row.vessel.id !== target.vessel.id),
-      ],
-      'gcp-project',
-    ),
-  };
-}
-
-function boundaryOf(
-  vessel: { readonly id: string; readonly name: string },
-  location: VesselLocation | null,
-  allTargets: readonly SurfaceOnVessel[],
-): BoundaryFacts {
-  return {
-    name: vessel.name,
-    location,
-    surfaces: allTargets.filter((row) => row.vessel.id === vessel.id),
-  };
-}
-
 function checklistView(
   items: readonly {
     readonly name: PrerequisiteRowView['name'];
     readonly met: boolean;
     readonly detail?: string;
-    readonly remediation?: PrerequisiteRowView['remediation'];
   }[],
 ): readonly PrerequisiteRowView[] {
   return items.map((item) => ({
     name: item.name,
     met: item.met,
     ...(item.detail === undefined ? {} : { detail: item.detail }),
-    ...(item.remediation === undefined
-      ? {}
-      : { remediation: item.remediation }),
   }));
 }
 
 export interface ListTargetsResult {
   readonly targets: readonly TargetListItem[];
   readonly options: readonly TargetOptionView[];
-  readonly pending: readonly PendingTargetConnection[];
   readonly vessels: readonly VesselListItem[];
 }
 
@@ -220,30 +107,12 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
         prereqFailures && prereqFailures.length > 0
           ? prereqFailures
           : undefined,
-      prerequisites: checklistView(
-        withRemediations(
-          target.prerequisites ?? [],
-          remediationSubject(
-            context.manifest,
-            boundaryOf(target.vessel, target.vessel.location, allTargets),
-            target.adapter,
-          ),
-        ),
-      ),
+      prerequisites: checklistView(target.prerequisites ?? []),
       kinds,
       canonical,
       status: target.status,
       configured: target.connection !== null,
       inspectedAt: target.inspectedAt?.toISOString() ?? null,
-      connectionDivergence: targetConnectionDivergence(
-        context.manifest.targets.find(
-          (seed) =>
-            seed.vessel === target.vessel.name &&
-            seed.adapter === target.adapter,
-        ),
-        target.connection,
-      ),
-      edit: editStart(target, allTargets),
       vesselRoles: vesselRolesOf(context.manifest, target.vessel.name),
     });
 
@@ -251,7 +120,9 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
     const isHealthy = target.health === 'healthy';
 
     if (requirements === null) {
-    } else if (isConnected && isHealthy) {
+      continue;
+    }
+    if (isConnected && isHealthy) {
       const placementTarget = placementTargetOf(target, {
         artifactTypes:
           context.adapters.deploy(target.adapter)?.artifactTypes ?? null,
@@ -336,7 +207,6 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
   return ok({
     targets: targetsList,
     options: optionsList,
-    pending: pendingConnections(allTargets),
     vessels: vesselRows.map((vessel) => {
       const roles = vesselRolesOf(context.manifest, vessel.name);
       const prerequisites = vessel.prerequisites ?? [];
@@ -345,16 +215,7 @@ export const listTargets: Command<ListTargetsInput, ListTargetsResult> = async (
         kind: vessel.kind,
         roles,
         health: deriveVesselHealth(prerequisites, vessel.kind, roles),
-        prerequisites: checklistView(
-          withRemediations(
-            prerequisites,
-            remediationSubject(
-              context.manifest,
-              boundaryOf(vessel, vessel.location, allTargets),
-              null,
-            ),
-          ),
-        ),
+        prerequisites: checklistView(prerequisites),
         inspectedAt: vessel.inspectedAt?.toISOString() ?? null,
         discovery: vessel.discovery,
       };

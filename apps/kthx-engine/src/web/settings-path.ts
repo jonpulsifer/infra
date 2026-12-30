@@ -116,13 +116,7 @@ export const SETTINGS = [
     id: 'targets',
     label: 'Deployment targets',
     group: 'kthx platform',
-    keywords: 'hosting cluster destinations',
-  },
-  {
-    id: 'installation',
-    label: 'Installation',
-    group: 'kthx platform',
-    keywords: 'manifest policy rank',
+    keywords: 'hosting cluster destinations connectors policy rank',
   },
   {
     id: 'identity',

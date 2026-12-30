@@ -208,98 +208,67 @@ describe('migration Job identity', () => {
   });
 });
 
-describe('ui-driven installation configuration', () => {
-  test('renders deployments with no installation manifest to read at all', async () => {
+describe('read-only installation ConfigMap', () => {
+  test('omits the installation ConfigMap and mount when installation is empty', async () => {
     const objects = await render({
       reconciler: { enabled: true },
       envFromSecret: 'spindrift-env',
-      manifest: { installation: 'declared' },
     });
     expect(
-      objects.some((object) => object.metadata.name === 'spindrift-manifest'),
+      objects.some(
+        (object) => object.metadata.name === 'spindrift-installation',
+      ),
     ).toBe(false);
+    const web = one(objects, 'Deployment', 'spindrift-web');
+    expect(
+      web.spec.template.spec.containers[0].env.some(
+        (item: { name: string }) =>
+          item.name === 'KTHX_ENGINE_INSTALLATION_PATH',
+      ),
+    ).toBe(false);
+  });
+
+  test('mounts the installation ConfigMap read-only and configures reloader', async () => {
+    const objects = await render({
+      reconciler: { enabled: true },
+      envFromSecret: 'spindrift-env',
+      installation: {
+        name: 'offsite',
+        clusters: [{ name: 'offsite', controlPlane: true }],
+        build: { routes: [{ name: 'hosted', adapter: 'github-actions' }] },
+      },
+    });
+    const configMap = one(objects, 'ConfigMap', 'spindrift-installation');
+    expect(configMap.data?.['installation.yaml']).toContain('name: offsite');
 
     const deployments = objects.filter(
       (object) => object.kind === 'Deployment',
     );
     expect(deployments).toHaveLength(2);
     for (const deployment of deployments) {
-      const pod = deployment.spec.template.spec;
-      for (const name of [
-        'KTHX_ENGINE_MANIFEST_PATH',
-        'KTHX_ENGINE_MANIFEST',
-      ]) {
-        expect(
-          pod.containers[0].env.some(
-            (item: { name: string }) => item.name === name,
-          ),
-        ).toBe(false);
-      }
       expect(
-        pod.volumes.some(
-          (volume: { name: string }) => volume.name === 'manifest',
-        ),
-      ).toBe(false);
-      expect(
-        pod.containers[0].volumeMounts.some(
-          (mount: { name: string }) => mount.name === 'manifest',
-        ),
-      ).toBe(false);
-    }
-  });
-});
-
-describe('authenticated Gateway trust', () => {
-  test('is disabled without a network boundary', async () => {
-    const objects = await render();
-    expect(objects.some((object) => object.kind === 'NetworkPolicy')).toBe(
-      false,
-    );
-    const web = one(objects, 'Deployment', 'spindrift-web');
-    expect(
-      web.spec.template.spec.containers[0].env.some(
-        (item: { name: string }) =>
-          item.name === 'KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY',
-      ),
-    ).toBe(false);
-  });
-
-  test('renders default-deny ingress and the process attestation together', async () => {
-    const objects = await render({
-      gatewayAuth: {
-        enabled: true,
-        from: [
-          {
-            namespaceSelector: {
-              matchLabels: {
-                'kubernetes.io/metadata.name': 'gateway',
-              },
-            },
-          },
+        deployment.metadata.annotations?.[
+          'configmap.reloader.stakater.com/reload'
         ],
-      },
-    });
-    const policy = one(objects, 'NetworkPolicy');
-    expect(policy.spec.policyTypes).toEqual(['Ingress']);
-    expect(policy.spec.ingress[0].from).toEqual([
-      {
-        namespaceSelector: {
-          matchLabels: { 'kubernetes.io/metadata.name': 'gateway' },
+      ).toContain('spindrift-installation');
+      const pod = deployment.spec.template.spec;
+      expect(pod.containers[0].env).toContainEqual({
+        name: 'KTHX_ENGINE_INSTALLATION_PATH',
+        value: '/etc/kthx/installation.yaml',
+      });
+      expect(pod.volumes).toContainEqual({
+        name: 'installation',
+        configMap: {
+          name: 'spindrift-installation',
+          items: [{ key: 'installation.yaml', path: 'installation.yaml' }],
         },
-      },
-    ]);
-
-    const web = one(objects, 'Deployment', 'spindrift-web');
-    expect(web.spec.template.spec.containers[0].env).toContainEqual({
-      name: 'KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY',
-      value: 'true',
-    });
-  });
-
-  test('cannot attest the boundary without at least one trusted peer', async () => {
-    await expect(
-      render({ gatewayAuth: { enabled: true, from: [] } }),
-    ).rejects.toThrow('gatewayAuth.from must name at least one');
+      });
+      expect(pod.containers[0].volumeMounts).toContainEqual({
+        name: 'installation',
+        mountPath: '/etc/kthx',
+        readOnly: true,
+      });
+    }
   });
 });
 
@@ -539,7 +508,11 @@ describe('engine variables carry the kthx-engine names', () => {
       await render({
         reconciler: { enabled: true },
         hostname: 'kthx.example.test',
-        gatewayAuth: { enabled: true, from: [{ podSelector: {} }] },
+        installation: {
+          name: 'test',
+          clusters: [{ name: 'test', controlPlane: true }],
+          build: { routes: [{ name: 'hosted', adapter: 'github-actions' }] },
+        },
         serviceAccount: { token: { kthxAudience: 'kthx' } },
         env: [
           { name: 'KTHX_ENGINE_KTHX_ZONE', value: 'kthx.test' },
@@ -567,7 +540,7 @@ describe('engine variables carry the kthx-engine names', () => {
       'KTHX_ENGINE_IDENTITY_TOKEN_PATH',
       'KTHX_ENGINE_KTHX_TOKEN_PATH',
       'KTHX_ENGINE_HOSTNAME',
-      'KTHX_ENGINE_TRUSTED_GATEWAY_BOUNDARY',
+      'KTHX_ENGINE_INSTALLATION_PATH',
     ]) {
       expect(web.some((item) => item.name === name)).toBe(true);
     }

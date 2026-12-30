@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { GCP_CREDENTIALS_VAR } from '@repo/archive/federation-credential';
-import type { ConnectTargetInput } from '../../src/commands/targets/connect.ts';
+import { count } from 'drizzle-orm';
+import type { CommandContext } from '../../src/commands/types.ts';
 import {
   type AuthoredManifest,
   type TargetAdapter,
@@ -19,12 +20,19 @@ import type { Database } from '../../src/db/client.ts';
 import {
   type NewTarget,
   type NewVessel,
+  type Target,
+  targets,
   type Vessel,
   vessels,
 } from '../../src/db/schema.ts';
 import {
+  deriveHealth,
+  unreachablePrerequisites,
+} from '../../src/domain/capabilities.ts';
+import {
   type DeployTargetRef,
   deployTargetOf,
+  type KubernetesDelivery,
   type TargetConnection,
 } from '../../src/domain/target.ts';
 import type { VesselKind, VesselLocation } from '../../src/domain/vessel.ts';
@@ -59,6 +67,20 @@ export async function authoredFixture(): Promise<AuthoredManifest> {
   return toAuthoredManifest(await fixtureManifest());
 }
 
+export interface KubernetesConnectInput {
+  readonly kind: 'cluster';
+  readonly vessel: string;
+  readonly apiServer: string;
+  readonly namespace: string;
+  readonly delivery: KubernetesDelivery;
+  readonly reaches?: readonly ('none' | 'private' | 'public')[];
+  readonly authReaches?: readonly ('none' | 'private' | 'public')[];
+  readonly servedHosts?: readonly string[];
+  readonly reachableRegistries?: readonly string[];
+  readonly logHistorySeconds?: number;
+  readonly chartValues?: Record<string, unknown>;
+}
+
 export function clusterInput(
   overrides: Partial<KubernetesConnectInput> = {},
 ): KubernetesConnectInput {
@@ -91,17 +113,26 @@ export function clusterInput(
   };
 }
 
-export type KubernetesConnectInput = Extract<
-  ConnectTargetInput,
-  { kind: 'cluster' }
->;
-
 export const CLOUD_ENDPOINTS = {
   run: 'https://run.example.test',
   hosting: 'https://hosting.example.test',
   policy: 'https://admission.example.test',
   scheduler: 'https://scheduler.example.test',
 } as const;
+
+export interface CloudConnectInput {
+  readonly kind: 'gcp-project';
+  readonly vessel: string;
+  readonly project: string;
+  readonly region: string;
+  readonly runEndpoint?: string;
+  readonly hostingEndpoint?: string;
+  readonly policyEndpoint?: string;
+  readonly serviceAccount?: string;
+  readonly servedHosts?: readonly string[];
+  readonly reachableRegistries?: readonly string[];
+  readonly logHistorySeconds?: number;
+}
 
 export function cloudInput(
   overrides: Partial<CloudConnectInput> = {},
@@ -118,12 +149,15 @@ export function cloudInput(
   };
 }
 
-export type CloudConnectInput = Extract<
-  ConnectTargetInput,
-  { kind: 'gcp-project' }
->;
-
 export const VERCEL_ENDPOINT = 'https://vercel.example.test';
+
+export interface VercelConnectInput {
+  readonly kind: 'vercel-team';
+  readonly vessel: string;
+  readonly team: string;
+  readonly endpoint?: string;
+  readonly servedHosts?: readonly string[];
+}
 
 export function vercelInput(
   overrides: Partial<VercelConnectInput> = {},
@@ -137,15 +171,13 @@ export function vercelInput(
   };
 }
 
-export type VercelConnectInput = Extract<
-  ConnectTargetInput,
-  { kind: 'vercel-team' }
->;
-
-export type CloudflareConnectInput = Extract<
-  ConnectTargetInput,
-  { kind: 'cloudflare-account' }
->;
+export interface CloudflareConnectInput {
+  readonly kind: 'cloudflare-account';
+  readonly vessel: string;
+  readonly account: string;
+  readonly endpoint?: string;
+  readonly servedHosts?: readonly string[];
+}
 
 export const CLOUDFLARE_ENDPOINT = 'https://cloudflare.example.test';
 
@@ -270,4 +302,203 @@ export function targetValues(overrides: Partial<NewTarget> = {}): NewTarget {
     ...(adapter === 'kubernetes' ? { authReaches: ['private' as const] } : {}),
     ...overrides,
   };
+}
+
+export type SeedTargetInput =
+  | KubernetesConnectInput
+  | CloudConnectInput
+  | VercelConnectInput
+  | CloudflareConnectInput;
+
+export async function seedTarget(
+  input: SeedTargetInput,
+  ctx: CommandContext,
+): Promise<{ ok: true; value: { vessel: Vessel; targets: Target[] } }> {
+  const location: VesselLocation =
+    input.kind === 'cluster'
+      ? { kind: 'cluster', apiServer: input.apiServer }
+      : input.kind === 'gcp-project'
+        ? { kind: 'gcp-project', project: input.project }
+        : input.kind === 'vercel-team'
+          ? { kind: 'vercel-team', team: input.team }
+          : { kind: 'cloudflare-account', account: input.account };
+
+  const servedHosts =
+    input.servedHosts === undefined ? undefined : [...input.servedHosts];
+  const reachableRegistries =
+    'reachableRegistries' in input && input.reachableRegistries !== undefined
+      ? [...input.reachableRegistries]
+      : undefined;
+
+  const [vessel] = await ctx.db
+    .insert(vessels)
+    .values({
+      name: input.vessel,
+      kind: input.kind,
+      location,
+      ...(servedHosts === undefined ? {} : { servedHosts }),
+      ...(reachableRegistries === undefined ? {} : { reachableRegistries }),
+    })
+    .onConflictDoUpdate({
+      target: vessels.name,
+      set: {
+        kind: input.kind,
+        location,
+        ...(servedHosts === undefined ? {} : { servedHosts }),
+        ...(reachableRegistries === undefined ? {} : { reachableRegistries }),
+      },
+    })
+    .returning();
+
+  const existingCount =
+    (await ctx.db.select({ value: count() }).from(targets))[0]?.value ?? 0;
+
+  const specs: Array<{
+    adapter: TargetAdapter;
+    connection: TargetConnection;
+    reaches?: ('none' | 'private' | 'public')[];
+    authReaches?: ('none' | 'private' | 'public')[];
+  }> =
+    input.kind === 'cluster'
+      ? [
+          {
+            adapter: 'kubernetes',
+            connection: {
+              adapter: 'kubernetes',
+              namespace: input.namespace,
+              delivery: input.delivery,
+              ...(input.logHistorySeconds === undefined
+                ? {}
+                : { logHistorySeconds: input.logHistorySeconds }),
+              ...(input.chartValues === undefined
+                ? {}
+                : { chartValues: input.chartValues }),
+            },
+            reaches:
+              input.reaches === undefined
+                ? ['none', 'private']
+                : [...input.reaches],
+            authReaches:
+              input.authReaches === undefined
+                ? ['private']
+                : [...input.authReaches],
+          },
+        ]
+      : input.kind === 'gcp-project'
+        ? [
+            {
+              adapter: 'cloudrun',
+              connection: {
+                adapter: 'cloudrun',
+                region: input.region,
+                ...(input.runEndpoint === undefined
+                  ? {}
+                  : { endpoint: input.runEndpoint }),
+                ...(input.policyEndpoint === undefined
+                  ? {}
+                  : { policyEndpoint: input.policyEndpoint }),
+                ...(input.serviceAccount === undefined
+                  ? {}
+                  : { serviceAccount: input.serviceAccount }),
+                ...(input.logHistorySeconds === undefined
+                  ? {}
+                  : { logHistorySeconds: input.logHistorySeconds }),
+              },
+              reaches: ['none', 'private', 'public'],
+            },
+            {
+              adapter: 'static',
+              connection: {
+                adapter: 'static',
+                ...(input.hostingEndpoint === undefined
+                  ? {}
+                  : { endpoint: input.hostingEndpoint }),
+              },
+              reaches: ['public'],
+            },
+          ]
+        : input.kind === 'vercel-team'
+          ? [
+              {
+                adapter: 'vercel',
+                connection: {
+                  adapter: 'vercel',
+                  ...(input.endpoint === undefined
+                    ? {}
+                    : { endpoint: input.endpoint }),
+                },
+              },
+            ]
+          : [
+              {
+                adapter: 'cloudflare-pages',
+                connection: {
+                  adapter: 'cloudflare-pages',
+                  ...(input.endpoint === undefined
+                    ? {}
+                    : { endpoint: input.endpoint }),
+                },
+              },
+            ];
+
+  const rows: Target[] = [];
+  for (const [offset, spec] of specs.entries()) {
+    const adapter = ctx.adapters.deploy(spec.adapter);
+    let prerequisites = unreachablePrerequisites(
+      'no deploy adapter is registered for this target',
+      spec.adapter,
+    );
+    let discovery: Target['discovery'] = null;
+    if (adapter) {
+      const ref = deployTargetOf(
+        { adapter: spec.adapter, connection: spec.connection },
+        {
+          name: vessel!.name,
+          location,
+          servedHosts: vessel!.servedHosts ?? null,
+          reachableRegistries: vessel!.reachableRegistries ?? null,
+        },
+      );
+      const inspected = await adapter.inspect(ref);
+      prerequisites = inspected.prerequisites;
+      discovery = inspected.discovery;
+    }
+    const health = deriveHealth(prerequisites, spec.adapter);
+    const [row] = await ctx.db
+      .insert(targets)
+      .values({
+        adapter: spec.adapter,
+        rank: Number(existingCount) + offset,
+        vesselId: vessel!.id,
+        status: 'connected',
+        connection: spec.connection,
+        ...(spec.reaches === undefined ? {} : { reaches: spec.reaches }),
+        ...(spec.authReaches === undefined
+          ? {}
+          : { authReaches: spec.authReaches }),
+        prerequisites,
+        discovery,
+        health,
+        inspectedAt: ctx.clock.now(),
+      })
+      .onConflictDoUpdate({
+        target: [targets.vesselId, targets.adapter],
+        set: {
+          status: 'connected',
+          connection: spec.connection,
+          ...(spec.reaches === undefined ? {} : { reaches: spec.reaches }),
+          ...(spec.authReaches === undefined
+            ? {}
+            : { authReaches: spec.authReaches }),
+          prerequisites,
+          discovery,
+          health,
+          inspectedAt: ctx.clock.now(),
+        },
+      })
+      .returning();
+    rows.push(row!);
+  }
+
+  return { ok: true, value: { vessel: vessel!, targets: rows } };
 }

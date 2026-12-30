@@ -22,7 +22,9 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 `clusters/offsite/apps/kthx-engine/` is the installation, and `packages/charts/kthx-engine/values.yaml` describes its values. A Target is where kthx deploys built apps.
 
-1. In `helm-release.yaml`, set `hostname` to `crew.kthx.dev` and `ingress.enabled` to `true`.
+1. In `helm-release.yaml`, set `hostname` to `crew.kthx.dev`, `ingress.enabled` to `true`, and declare the concise `installation` block (clusters, GCP region/artifacts project, Cloudflare/Vercel connectors, DNS zone reach policy, build routes, and target order).
+
+   The chart renders `.Values.installation` into a read-only ConfigMap mounted at `/etc/kthx/installation.yaml` and sets `KTHX_ENGINE_INSTALLATION_PATH`. Stakater Reloader restarts the pods when the ConfigMap changes.
 
    The `kthx-apps` Gateway routes `crew.kthx.dev` directly to `kthx-engine-web`. `kthx-engine` proxies `/api/mate/*`, `/talk`, and `/api/kthx-sites/*` in-process.
 
@@ -101,20 +103,12 @@ The OpenTofu roots form a one-way dependency: apply `terraform/gcp/projects/trus
 
    Result: `READY` is `True`, the Cluster is healthy, the `spindrift-migrate-*` Job is `Complete`, and then both Deployments are `1/1`.
 
-## Configure the console
+## Verify discovered connectors
 
-1. Open the household console from [kthx](../apps/kthx.md#use-it) and sign in to Tailscale as the installation owner.
+The reconciler inspects Kubernetes clusters, GCP, Cloudflare, and Vercel continuously using the credentials mounted in the pod. No onboarding wizard or manual JSON restore step is required.
 
-   Result: The onboarding wizard opens if the installation needs configuration.
-
-2. If you have a file from "Download this installation" in Settings, select "Restore from a file".
-3. Complete the wizard.
-
-   For "Where artifacts are published", use `registry` from the `supply_chain_manifest_block` output in the last trusted-builds apply comment.
-
-4. Select "Configure this installation".
-
-   Result: The page shows "This installation is configured."
+1. Open `https://crew.kthx.dev/settings/targets` to inspect each discovered Target, its health, and its prerequisites checklist.
+2. Open `https://crew.kthx.dev/settings/build` to inspect source buckets, artifact registries, and build routes (including Bosun pool health).
 
 ## Claim the console
 

@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { registryHostOf } from '../../domain/artifact-name.ts';
 import { probeRegistry, type RegistryProbe } from '../../storage/registry.ts';
 import { type Command, failed, ok } from '../types.ts';
 
@@ -27,9 +26,5 @@ export const testRegistryReachability: Command<
     );
   }
 
-  const host = registryHostOf(input.namespace);
-  const store = context.adapters.registryCredentials?.() ?? null;
-  const [held] = (await store?.authFor([host])) ?? [];
-
-  return ok(await probeRegistry(input.namespace, send, held ?? null));
+  return ok(await probeRegistry(input.namespace, send, null));
 };

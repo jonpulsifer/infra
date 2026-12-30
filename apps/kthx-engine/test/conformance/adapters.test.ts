@@ -15,7 +15,6 @@ import { PagesDeployAdapter } from '../../src/adapters/deploy/pages/index.ts';
 import { StaticDeployAdapter } from '../../src/adapters/deploy/static/index.ts';
 import { VercelDeployAdapter } from '../../src/adapters/deploy/vercel/index.ts';
 import { SecretManagerStore } from '../../src/adapters/store/gcp-secret-manager.ts';
-import { OnePasswordStore } from '../../src/adapters/store/onepassword.ts';
 import { VercelSecretStore } from '../../src/adapters/store/vercel.ts';
 import { GitHubApp } from '../../src/integrations/github/app.ts';
 import { FakeBosunOutbox } from '../harness/fakes/bosun-outbox.ts';
@@ -27,7 +26,6 @@ import { FakeDeployAdapter } from '../harness/fakes/deploy-adapter.ts';
 import { FakeGitHub } from '../harness/fakes/github-api.ts';
 import { FakeHosting } from '../harness/fakes/hosting-api.ts';
 import { FakeKubernetes } from '../harness/fakes/kubernetes-api.ts';
-import { FakeOnePasswordConnect } from '../harness/fakes/onepassword-connect.ts';
 import { FakeSecretManager } from '../harness/fakes/secret-manager-api.ts';
 import { FakeSecretStore } from '../harness/fakes/store-adapter.ts';
 import { FakeVercel } from '../harness/fakes/vercel-api.ts';
@@ -115,7 +113,7 @@ deployAdapterSuite(
             apiVersion: 'external-secrets.io/v1',
             kind: 'ClusterSecretStore',
             metadata: { name: 'secrets' },
-            spec: { provider: { onepassword: {} } },
+            spec: { provider: { gcpsm: {} } },
           },
         ],
         nodes: [],
@@ -354,10 +352,6 @@ storeAdapterSuite(
   () => new FakeSecretStore({ pinning: 'NATIVE' }),
 );
 storeAdapterSuite(
-  'fake immutable item per version, standing for onepassword',
-  () => new FakeSecretStore({ pinning: 'IMMUTABLE_ITEM_PER_VERSION' }),
-);
-storeAdapterSuite(
   'fake current only, standing for vercel',
   () => new FakeSecretStore({ pinning: 'CURRENT_ONLY' }),
 );
@@ -369,16 +363,6 @@ storeAdapterSuite('vercel', () => {
     token: api.token,
     team: api.team,
     fetch: api.fetch,
-  });
-});
-
-storeAdapterSuite('onepassword', () => {
-  const connect = new FakeOnePasswordConnect();
-  return new OnePasswordStore({
-    baseUrl: connect.baseUrl,
-    vault: connect.vault,
-    token: () => 'connect-token',
-    fetch: connect.fetch,
   });
 });
 

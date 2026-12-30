@@ -4,6 +4,7 @@ import type {
   FailureReason,
 } from '../adapters/deploy/contract.ts';
 import type { TargetAdapter } from '../config/manifest.schema.ts';
+import type { Prerequisite } from '../domain/capabilities.ts';
 import type {
   ArtifactType,
   Auth,
@@ -11,10 +12,10 @@ import type {
   Reach,
 } from '../domain/desired-state.ts';
 import type { Exclusion } from '../domain/placement.ts';
-import type { AnyPrerequisite, Remediation } from '../domain/remediation.ts';
 import type {
   VesselDiscovery,
   VesselKind,
+  VesselPrerequisite,
   VesselRole,
 } from '../domain/vessel.ts';
 import {
@@ -23,11 +24,12 @@ import {
 } from '../functions/contract.ts';
 import type { FunctionProbe } from '../functions/readiness.ts';
 
+export type AnyPrerequisite = Prerequisite | VesselPrerequisite;
+
 export interface PrerequisiteRowView {
   readonly name: AnyPrerequisite;
   readonly met: boolean;
   readonly detail?: string;
-  readonly remediation?: Remediation;
 }
 
 export type { DeployPhase };
@@ -613,30 +615,6 @@ export interface TargetListItem {
   readonly status: 'connected' | 'disconnected';
   readonly configured: boolean;
   readonly inspectedAt: string | null;
-  readonly connectionDivergence: readonly string[];
-  readonly edit:
-    | {
-        readonly kind: 'cluster';
-        readonly apiServer: string;
-        readonly proposal: TargetConnectionProposal;
-      }
-    | {
-        readonly kind: 'gcp-project';
-        readonly project: string;
-        readonly carried: CloudBoundaryFacts;
-        readonly proposal: TargetConnectionProposal;
-      }
-    | {
-        readonly kind: 'vercel-team';
-        readonly team: string;
-        readonly proposal: TargetConnectionProposal;
-      }
-    | {
-        readonly kind: 'cloudflare-account';
-        readonly account: string;
-        readonly proposal: TargetConnectionProposal;
-      }
-    | null;
   readonly vesselRoles: readonly VesselRole[];
 }
 
@@ -648,26 +626,6 @@ export interface VesselListItem {
   readonly prerequisites: readonly PrerequisiteRowView[];
   readonly inspectedAt: string | null;
   readonly discovery: VesselDiscovery | null;
-}
-
-export interface PendingTargetConnection {
-  readonly kind: VesselKind;
-  readonly vessel: string;
-  readonly surfaces: readonly string[];
-  readonly proposal: TargetConnectionProposal;
-}
-
-export interface TargetConnectionProposal {
-  readonly carriedFrom: string | null;
-  readonly namespace?: string;
-  readonly deliveryFlavour?: 'flux-helmrelease' | 'argo-application';
-  readonly sourceRef?: {
-    readonly name: string;
-    readonly namespace: string;
-  };
-  readonly chartValues?: Record<string, unknown>;
-  readonly region?: string;
-  readonly policyEndpoint?: string;
 }
 
 export type { FunctionTarget };
