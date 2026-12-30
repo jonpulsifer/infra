@@ -19,6 +19,11 @@ import { openStorage, storageExists } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { Type } from 'typebox';
 import {
+  AgentRegistry,
+  initialRoster,
+  scopedCapabilities,
+} from '../src/agents.ts';
+import {
   NO_TEXT,
   PiBrain,
   type PiBrainDeps,
@@ -1994,13 +1999,31 @@ describe('profiles', () => {
     await run('two');
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
   });
-  test('only the original private studio gets both controls and neither can run on an alias or after revocation', async () => {
+  const workspaces = ['empty', 'repository'];
+  test.each(workspaces)('Disco: %s workspace', async (workspace) => {
+    const withRepo = workspace === 'repository';
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
-    const { CHAT_ONLY } = await import('../src/profiles.ts');
     const id = 'disco-studio';
     const tools = ['site_read_files', 'site_write_files'];
-    const profile = { ...CHAT_ONLY, id, privateSiteTools: tools };
+    const registry = new AgentRegistry([], null);
+    const roster = initialRoster();
+    roster.entries[id] = {
+      capabilities: scopedCapabilities(),
+      definition: {
+        prompt: '',
+        setup: '',
+        skills: [],
+        tools,
+        repositories: withRepo
+          ? [{ name: 'example/studio', access: 'read-write' }]
+          : [],
+      },
+    };
+    registry.loadRoster(roster);
+    const profile = registry.profiles.get(id)!;
+    expect(profile.grants.github).toBe(false);
+    expect(profile.githubPolicy?.mode).toBe(withRepo ? 'selected' : 'none');
     profiles.set(id, { ...profiles.get('short')!, profile });
     const access = {
       person: {
@@ -2011,7 +2034,7 @@ describe('profiles', () => {
       admin: {
         canManageAgents: () => true,
         isSuperAdmin: () => true,
-        isScopedAgent: (agent: string) => agent === id,
+        isScopedAgent: (agent: string) => agent === id && !withRepo,
         scopedOptions: () => ({ tools }),
       },
     } as unknown as CrewAccess;
