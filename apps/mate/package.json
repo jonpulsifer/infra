@@ -13,7 +13,7 @@
     "bench": "bun run src/bench.ts"
   },
   "dependencies": {
-    "@discordjs/core": "2.7.0",
+    "@discordjs/core": "2.8.0",
     "@discordjs/rest": "2.6.3",
     "@discordjs/ws": "2.0.4",
     "@earendil-works/chord": "1.10.0",
