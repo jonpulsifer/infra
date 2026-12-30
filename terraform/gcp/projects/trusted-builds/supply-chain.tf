@@ -19,8 +19,6 @@ module "supply_chain" {
   attestor_viewers    = local.attestor_viewers
 }
 
-# Preserve kept build principals while removing bluenose's grants from state
-# without revoking live IAM (bluenose imports them in its own root).
 moved {
   from = module.supply_chain.google_project_iam_member.attester_occurrences["principalSet://iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/homelab/attribute.workflow/jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@refs/heads/main"]
   to   = module.supply_chain.google_project_iam_member.attester_occurrence["principalSet://iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/homelab/attribute.workflow/jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@refs/heads/main"]
