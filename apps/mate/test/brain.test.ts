@@ -221,12 +221,15 @@ function brainProfile(
   ];
 }
 
-function profilesFor(setup: ModelSetup): ReadonlyMap<string, BrainProfile> {
+function profilesFor(
+  setup: ModelSetup,
+  shortTurnMs = 60_000,
+): ReadonlyMap<string, BrainProfile> {
   return new Map([
     brainProfile(setup, OPERATOR, 60_000),
     brainProfile(setup, INVESTIGATOR, 1_200_000),
     brainProfile(setup, DREAMER, 1_800_000),
-    brainProfile(setup, SHORT, 300),
+    brainProfile(setup, SHORT, shortTurnMs),
   ]);
 }
 
@@ -773,7 +776,10 @@ describe('the turn timeout', () => {
       tool('bash', { command: 'sleep 30' }),
       fauxAssistantMessage('never'),
     );
-    const built = build(model, { timeouts: { timeoutGrace: 2_000 } });
+    const built = build(model, {
+      profiles: profilesFor(model.setup, 300),
+      timeouts: { timeoutGrace: 2_000 },
+    });
     const { session } = await opened(built, thread(), SHORT.id);
     const result = await built.brain.prompt(
       session,
@@ -796,6 +802,7 @@ describe('the turn timeout', () => {
       ...Array.from({ length: 4 }, () => fauxAssistantMessage('answered')),
     );
     const built = build(model, {
+      profiles: profilesFor(model.setup, 300),
       sessions,
       executor: {
         root,
@@ -1964,7 +1971,7 @@ describe('profiles', () => {
         ),
         fauxAssistantMessage('done'),
       );
-      await built.brain.prompt(session, 'read', new Recorder(), {
+      const result = await built.brain.prompt(session, 'read', new Recorder(), {
         ...ASKER,
         ...(id === 'alias' ? {} : { crewOwner: true }),
         ...(id === 'mismatch'
@@ -1980,8 +1987,15 @@ describe('profiles', () => {
             }
           : {}),
       });
+      expect(result.stopReason).toBe('end_turn');
     };
-    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    const initial = await built.brain.prompt(
+      session,
+      'check',
+      new Recorder(),
+      ASKER,
+    );
+    expect(initial.stopReason).toBe('end_turn');
     expect(asked[0]?.tools).toContain('site_read_files');
     expect(asked[0]?.tools).not.toContain('site_create');
     expect(asked[0]?.tools).toContain('site_write_files');
@@ -2006,7 +2020,6 @@ describe('profiles', () => {
     const id = 'short';
     const entry = {
       ...profiles.get(id)!,
-      turnTimeoutMs: 60000,
       profile: {
         ...SHORT,
         terminalHosts: [{ host, access: 'diagnostics' as const }],
@@ -2090,7 +2103,6 @@ describe('profiles', () => {
       const id = kiosk ? 'disco-studio' : 'short';
       profiles.set(id, {
         ...profiles.get('short')!,
-        turnTimeoutMs: 60000,
         profile: {
           ...SHORT,
           id,
