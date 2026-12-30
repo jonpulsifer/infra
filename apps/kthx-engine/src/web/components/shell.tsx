@@ -3,7 +3,6 @@ import {
   Boxes,
   ChartNoAxesCombined,
   ChevronRight,
-  Code,
   Database,
   Hammer,
   Layers,
@@ -16,7 +15,6 @@ import {
   Settings,
   Sparkles,
   Star,
-  Terminal,
   WifiOff,
   X,
   Zap,
@@ -179,30 +177,6 @@ export const WORKSPACE: readonly (RailDestination & {
     icon: Zap,
     path: '/functions',
     roots: ['/functions'],
-  },
-];
-
-export const DEVELOPER: readonly RailDestination[] = [
-  {
-    key: 'cli',
-    label: 'CLI',
-    icon: Terminal,
-    path: '/developer/cli',
-    roots: ['/developer/cli'],
-  },
-  {
-    key: 'sdk',
-    label: 'SDK',
-    icon: Code,
-    path: '/developer/sdk',
-    roots: ['/developer/sdk'],
-  },
-  {
-    key: 'mcp',
-    label: 'MCP',
-    icon: Bot,
-    path: '/developer/mcp',
-    roots: ['/developer/mcp'],
   },
 ];
 
@@ -653,14 +627,11 @@ function AppSidebarContents({
     { key: 'mate:sessions', roots: ['/mate/sessions'] },
     ...sessionEntries,
     ...WORKSPACE,
-    ...DEVELOPER,
     FOOTER_SETTINGS,
   ]);
   const appsMeta = appsSummary(apps);
   const platform = WORKSPACE.filter((item) => item.platform);
-  const platformActive = [...platform, ...DEVELOPER].some(
-    (item) => item.key === winner,
-  );
+  const platformActive = platform.some((item) => item.key === winner);
   const expanded = platformOpen && !collapsed;
   const platformTrigger = (
     <SidebarMenuButton
@@ -817,7 +788,6 @@ function AppSidebarContents({
                   <CollapsibleContent className="overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] motion-safe:data-open:animate-accordion-down motion-safe:data-closed:animate-accordion-up">
                     <SidebarMenu className="ml-4 w-auto border-l border-brand/25 pl-2">
                       {platform.map(platformLink)}
-                      {DEVELOPER.map(platformLink)}
                     </SidebarMenu>
                   </CollapsibleContent>
                 </Collapsible>

@@ -12,12 +12,6 @@ const SUPPLY_CHAIN: Record<string, string> = {
   artifacts: 'Artifacts',
 };
 
-const DEVELOPER: Record<string, string> = {
-  cli: 'CLI',
-  sdk: 'SDK',
-  mcp: 'MCP',
-};
-
 function sentence(segment: string): string {
   return segment.charAt(0).toUpperCase() + segment.slice(1);
 }
@@ -66,11 +60,6 @@ function trail(
     const crumbs: Crumb[] = [{ label: 'Deploys', path: '/deploys' }];
     if (rest[0]) crumbs.push({ label: `#${rest[0]}`, path });
     return crumbs;
-  }
-
-  const developer = DEVELOPER[rest[0] ?? ''];
-  if (head === 'developer' && developer !== undefined && rest.length === 1) {
-    return [{ label: developer, path }];
   }
 
   if (head === 'mate') {

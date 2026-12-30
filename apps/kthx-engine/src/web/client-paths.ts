@@ -11,9 +11,6 @@ export const clientPaths = [
   '/storage',
   '/sources',
   '/artifacts',
-  '/developer/cli',
-  '/developer/sdk',
-  '/developer/mcp',
   ...[
     'mate',
     'settings',
