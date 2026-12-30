@@ -31,6 +31,7 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
       'githubPolicy',
       'siteAccess',
       'enginePolicy',
+      'terminalHosts',
     ].sort(),
   );
   const automation = tools.find((t) => t.name === 'kthx_crewSaveAutomation')!;
@@ -41,6 +42,20 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
     [...fields, 'slug', 'githubPolicy', 'siteAccess', 'enginePolicy'].sort(),
   );
 });
+
+test('scoped edits cannot grant or clear terminal access', () => {
+  const patch = { displayName: 'Notes' };
+  expect(ScopedAgentSettingsSchema.safeParse(patch).success).toBe(true);
+  for (const terminalHosts of [
+    [],
+    [{ host: 'forge.example.ts.net', access: 'shell' }],
+  ]) {
+    expect(
+      ScopedAgentSettingsSchema.safeParse({ ...patch, terminalHosts }).success,
+    ).toBe(false);
+  }
+});
+
 const schedule = {
   title: 'Notes',
   prompt: 'Read',
