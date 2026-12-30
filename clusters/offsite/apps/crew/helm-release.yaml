@@ -203,7 +203,7 @@ spec:
               adapter: cloud-build
               project: trusted-builds
               region: northamerica-northeast1
-              image: moby/buildkit:v0.32.2@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+              image: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
             - name: pool
               adapter: bosun
               class: skiff-build-xl
