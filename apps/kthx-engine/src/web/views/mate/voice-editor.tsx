@@ -148,7 +148,7 @@ export function VoiceEditor({
   }
 
   return layout(
-    <div className="space-y-4 min-w-0 xl:col-span-2">
+    <div className="space-y-4 min-w-0">
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}

@@ -4,6 +4,7 @@ import {
   areaFor,
   changedFields,
   Inspector,
+  PublishedPermissions,
   searchSettings,
 } from '../../src/web/views/mate/agent-inspector.tsx';
 import type { AgentDefinition } from '../../src/web/views/mate/lib/types.ts';
@@ -34,7 +35,12 @@ test('search uses option help, section and setting name across the catalogue', (
     'routing',
   ]);
   expect(searchSettings(settings, 'nothing')).toEqual([]);
-  expect(areaFor('communication.progress')).toEqual('Communication');
+  expect(areaFor('communication.progress')).toEqual('General');
+  expect(areaFor('defaultModel')).toEqual('General');
+  expect(areaFor('repositories')).toEqual('Access');
+  expect(areaFor('enginePolicy')).toEqual('Access');
+  expect(areaFor('teammates')).toEqual('Delegation');
+  expect(areaFor('links')).toEqual('Review');
   expect(areaFor('maxTurns')).toEqual('Delegation');
 });
 test('inspector distinguishes explicit false from defaults without echoing instruction text', () => {
@@ -43,7 +49,7 @@ test('inspector distinguishes explicit false from defaults without echoing instr
       <Inspector
         settings={settings}
         draft={definition}
-        area="Communication"
+        area="General"
         field="communication.decisionMarker"
         choose={() => {}}
       />,
@@ -57,7 +63,7 @@ test('inspector distinguishes explicit false from defaults without echoing instr
       <Inspector
         settings={settings}
         draft={draft}
-        area="Identity"
+        area="General"
         field="prompt"
         choose={() => {}}
       />,
@@ -74,12 +80,7 @@ test('draft changes include cleared fields and distinguish empty grants from inh
 test('published ceiling is not session access', () => {
   const render = (eligible: boolean) =>
     renderToStaticMarkup(
-      <Inspector
-        settings={settings}
-        area="Identity"
-        field="prompt"
-        choose={() => {}}
-        draft={draft}
+      <PublishedPermissions
         permissions={{ ceiling: ['GitHub'], eligible, effective: [] }}
       />,
     );

@@ -65,14 +65,14 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 ## Agents
 
-Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. The Agents inspector shows whether you can chat with it. Editing an agent does not assign it to you.
+Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. Access shows whether you can chat with it. Editing an agent does not assign it to you.
 
 The installation owner manages Personal chat repositories under Settings → Voice & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
 
-In Agents → Agent Builder, managers choose a persona, model, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
+In Agents → Agent Builder, choose the model, instructions and communication preferences under General. Access groups repositories, permissions, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
 
-- A new agent goes live immediately. For existing agents, Save draft and restoring a version leave live behavior unchanged until Publish. Library links copy settings, not permissions.
-- Playground and Replay send test content to the selected provider and can incur charges. Redact sensitive text first. Neither runs tools.
+- Under Delegation → Other agents, choose who can receive named assignments. This does not change built-in roles or grant access.
+- Use Review to preview instructions, review existing links or restore a version. A new agent goes live immediately. For existing agents, drafts and restores take effect only after Publish.
 - Choose GitHub permissions per repository. Discovery grants nothing. Save work before changing repositories, skills or setup scripts. These changes can replace the checkout.
 - Select all tools includes hidden search results, but excludes future tools. All including future tracks changes. Individual owner grants for kthx and ElevenLabs require private owner web chats.
 - Before deletion, reassign sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
