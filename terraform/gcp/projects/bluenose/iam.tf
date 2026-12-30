@@ -1,7 +1,9 @@
 locals {
   kthx_engine_principal = "principal://${local.fml_pool}/subject/offsite:system:serviceaccount:kthx-engine:kthx-engine"
+  crew_principal        = "principal://${local.fml_pool}/subject/offsite:system:serviceaccount:crew:crew"
   engine_principals = {
     kthx-engine = local.kthx_engine_principal
+    crew        = local.crew_principal
   }
 }
 
@@ -122,4 +124,10 @@ resource "google_service_account_iam_member" "kthx_deployer_workload_identity" {
   service_account_id = google_service_account.kthx_deployer.name
   role               = "roles/iam.workloadIdentityUser"
   member             = "principal://${local.fml_pool}/subject/offsite:system:serviceaccount:mate:mate-sandbox-kthx"
+}
+
+resource "google_service_account_iam_member" "kthx_deployer_crew_workload_identity" {
+  service_account_id = google_service_account.kthx_deployer.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://${local.fml_pool}/subject/offsite:system:serviceaccount:crew:crew-sandbox-kthx"
 }

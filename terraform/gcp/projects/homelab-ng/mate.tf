@@ -10,6 +10,12 @@ resource "google_service_account_iam_member" "mate_db_backup_offsite_workload_id
   member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.fml.name}/subject/offsite:system:serviceaccount:mate:mate-db-backup"
 }
 
+resource "google_service_account_iam_member" "mate_db_backup_crew_workload_identity" {
+  service_account_id = google_service_account.mate_db_backup.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.fml.name}/subject/offsite:system:serviceaccount:crew:crew-db-backup"
+}
+
 resource "google_storage_bucket" "mate" {
   name                        = join("-", [local.project, "mate"])
   location                    = local.region

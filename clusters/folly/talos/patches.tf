@@ -127,7 +127,10 @@ locals {
                 "system:serviceaccount:atlantis:atlantis",
                 "system:serviceaccount:mate:mate-sandbox-admin",
                 "system:serviceaccount:mate:mate-sandbox-reader",
-                "system:serviceaccount:kthx-engine:kthx-engine"
+                "system:serviceaccount:kthx-engine:kthx-engine",
+                "system:serviceaccount:crew:crew",
+                "system:serviceaccount:crew:crew-sandbox-admin",
+                "system:serviceaccount:crew:crew-sandbox-reader"
               ]
             CEL
             message    = "only the Atlantis, Rowbutt sandbox (admin and reader) and kthx engine service accounts may authenticate across clusters"
