@@ -10,7 +10,7 @@ import { checkMp3 } from './radio.ts';
 import type { KthxSitesClient } from './site-tools.ts';
 
 export const FLOW_STATUS = 'elevenlabs_creative_get_flow_run_status';
-const maxBytes = 32 * 1024 * 1024;
+export const AUDIO_LIMIT = 32 * 1024 * 1024;
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const request = z.strictObject({
   flow_id: id,
@@ -192,14 +192,16 @@ async function download(url: URL, signal: AbortSignal, fetcher: typeof fetch) {
   check(reader);
   try {
     const length = response.headers.get('content-length');
-    check(response.status === 200 && (!length || Number(length) <= maxBytes));
+    check(
+      response.status === 200 && (!length || Number(length) <= AUDIO_LIMIT),
+    );
     const chunks: Uint8Array[] = [];
     let size = 0;
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      check(size <= maxBytes);
+      check(size <= AUDIO_LIMIT);
       chunks.push(value);
     }
     check(size && (!length || size === Number(length)));
@@ -207,6 +209,42 @@ async function download(url: URL, signal: AbortSignal, fetcher: typeof fetch) {
   } finally {
     await reader.cancel();
   }
+}
+
+export function audioReceipt(
+  before: { name: string; visibility: string; generation: string },
+  saved: Awaited<ReturnType<NonNullable<KthxSitesClient['importAudio']>>>,
+  filename: string,
+  bytes: Buffer,
+  seconds: number,
+) {
+  const site = before.name;
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  check(
+    saved.name === site &&
+      saved.path === filename &&
+      saved.generation &&
+      saved.generation !== before.generation &&
+      saved.visibility === before.visibility &&
+      saved.bytes === bytes.length &&
+      saved.sha256 === sha256,
+  );
+  return {
+    output: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify({
+          site,
+          path: filename,
+          bytes: bytes.length,
+          seconds,
+          sha256,
+          generation: saved.generation,
+          verified: true,
+        }),
+      },
+    ],
+  };
 }
 
 export function siteImportAudio(
@@ -269,7 +307,6 @@ export function siteImportAudio(
         const bytes = await download(url, signal, fetcher);
         failure = 'Invalid audio format, extension or duration.';
         const seconds = audioSeconds(bytes, filename);
-        const sha256 = createHash('sha256').update(bytes).digest('hex');
         failure = 'Import authorization expired.';
         await authorize();
         failure =
@@ -282,31 +319,7 @@ export function siteImportAudio(
           before.generation,
           signal,
         );
-        check(
-          saved.name === site &&
-            saved.path === filename &&
-            saved.generation &&
-            saved.generation !== before.generation &&
-            saved.visibility === before.visibility &&
-            saved.bytes === bytes.length &&
-            saved.sha256 === sha256,
-        );
-        return {
-          output: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                site,
-                path: filename,
-                bytes: bytes.length,
-                seconds,
-                sha256,
-                generation: saved.generation,
-                verified: true,
-              }),
-            },
-          ],
-        };
+        return audioReceipt(before, saved, filename, bytes, seconds);
       } catch {
         return { isError: true, output: [{ type: 'text', text: failure }] };
       }

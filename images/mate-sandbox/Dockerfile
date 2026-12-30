@@ -161,7 +161,7 @@ RUN --mount=type=bind,source=package.json,target=/home/agent/package.json \
     bash scripts/with-test-postgres_test.sh
 
 RUN set -eux; \
-    for tool in age age-keygen bat bun conftest d2 delta eza flux fzf gh hubble \
+    for tool in age age-keygen bat bun conftest d2 delta deno eza flux fzf gh hubble \
                 jq kthx mate-hands mise node op promtool python3 shellcheck shfmt \
                 sops terraform-docs tofu yq; do \
       "$tool" --version >/dev/null; \

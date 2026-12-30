@@ -1980,6 +1980,8 @@ describe('profiles', () => {
     expect(asked[0]?.tools).toContain('site_read_files');
     expect(asked[0]?.tools).not.toContain('site_create');
     expect(asked[0]?.tools).toContain('site_write_files');
+    expect(asked[0]?.tools).not.toContain('site_export_wav');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
     await run('alias');
     await run('mismatch');
     expect(seenSites).toEqual([]);
@@ -1991,6 +1993,95 @@ describe('profiles', () => {
     });
     await run('two');
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
+  });
+  test('only the original private studio gets both controls and neither can run on an alias or after revocation', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const { CHAT_ONLY } = await import('../src/profiles.ts');
+    const id = 'disco-studio';
+    const tools = ['site_read_files', 'site_write_files'];
+    const profile = { ...CHAT_ONLY, id, privateSiteTools: tools };
+    profiles.set(id, { ...profiles.get('short')!, profile });
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        isScopedAgent: (agent: string) => agent === id,
+        scopedOptions: () => ({ tools }),
+      },
+    } as unknown as CrewAccess;
+    const members = new MemoryMemberStore();
+    let reads = 0;
+    const built = build(model, {
+      profiles,
+      members,
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      kthxSites: {
+        readFiles: async () => {
+          reads++;
+          return {
+            name: 'radio-folly',
+            generation: '1',
+            canWrite: true,
+            visibility: 'household',
+            files: [{}],
+          };
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, id, 'u1');
+    const { session } = await opened(built, ref, id);
+    const asked = seen(model);
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('site_export_wav');
+    expect(asked[0]?.tools).toContain('radio_reload_ui');
+    expect(asked[0]?.tools).not.toContain('rex_run');
+    expect(asked[0]?.tools).not.toContain('bash');
+    let reloads = 0;
+    for (const step of ['alias', 'owner', 'shared', 'revoked']) {
+      if (step === 'shared')
+        await members.upsert({
+          threadKey: threadKey(ref),
+          personId: 'u2',
+          role: 'viewer',
+          addedBy: 'u1',
+        });
+      if (step === 'revoked') await members.remove(threadKey(ref), 'u2');
+      if (step === 'revoked')
+        profiles.set(id, {
+          ...profiles.get(id)!,
+          profile: { ...profile, privateSiteTools: [] },
+        });
+      model.script(
+        tool('radio_reload_ui', {}, step),
+        tool(
+          'site_export_wav',
+          { source: 'preview', worker: 'mix.js', filename: 'vol2/name.wav' },
+          `export-${step}`,
+        ),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'check', new Recorder(), {
+        ...ASKER,
+        ...(step === 'alias' ? {} : { crewOwner: true }),
+        rex: Object.assign(
+          async () => {
+            reloads++;
+            return 'submitted';
+          },
+          { kiosk: true as const },
+        ),
+      });
+      expect(reads).toBe(step === 'alias' ? 0 : 2);
+      expect(reloads).toBe(step === 'alias' ? 0 : 1);
+    }
   });
   test('audio import composes the scoped write and status grants and rechecks both before lookup', async () => {
     const model = faux();
@@ -2054,6 +2145,8 @@ describe('profiles', () => {
     const asked = seen(model);
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
     expect(asked[0]?.tools).toContain('site_import_audio');
+    expect(asked[0]?.tools).not.toContain('site_export_wav');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
     for (const step of ['alias', 'ok', 'connector', 'write']) {
       connected = true;
       revoke = step;

@@ -4,6 +4,29 @@
 The household site plays in a browser instead. The two players are independent.
 The radio does not need a kthx session, an ElevenLabs key or a working `phatbeatd`.
 
+## Disco Studio in private Crew chat
+
+Use the installation owner login in a private web chat with `disco-studio`.
+Both controls require the scoped site read and write tools and Editor access
+for `disco-studio-agent@kthx.dev` on the household `radio-folly` site.
+Linked logins, shared threads, delegated tasks and schedules cannot use them.
+
+- To export an instrumental, grant Disco Viewer access on its private source
+  site. Ask for one export at a time, for example: “Export `records.js` track
+  0 from `my-preview` to `vol2/new-cut.wav`.” `site_export_wav` runs the
+  existing self-contained worker in the sandbox. It must post
+  `{wav: ArrayBuffer}` within 90 seconds. Omit the track for a worker that
+  starts on its own. The limits are 64 KiB of source and 32 MiB of WAV audio.
+  Check the verified path, duration and SHA-256. A collision never replaces a
+  file. If verification fails, inspect the destination before retrying.
+  The export uses no ElevenLabs credits and does not edit playlists.
+- To refresh the physical display, send `/reload-radio` alone. With homepi4
+  enabled in Rex, `radio_reload_ui` can submit one fixed command. It checks
+  that the studio page returns HTTP 200 and the kiosk is running, then
+  restarts only `cage-tty1.service` on homepi4. The display briefly blanks.
+  Check Terminal for completion. This does not restart playback on radiopi0
+  or refresh the household browser.
+
 ## Updating the household browser
 
 Import completed recordings one at a time with `site_import_audio`. It uses the
