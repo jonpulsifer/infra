@@ -78,26 +78,15 @@ Use this runbook to install the kthx engine on the Old School cluster, or to reb
 
 ## Apply the OpenTofu roots
 
-The roots `terraform/gcp/projects/bluenose/` and `terraform/gcp/projects/trusted-builds/` need resources from each other. Apply them in three phases.
+The OpenTofu roots form a one-way dependency: apply `terraform/gcp/projects/trusted-builds/` first, then `terraform/gcp/projects/bluenose/`. Vessel roots declare their own cross-project IAM grants into `trusted-builds` via `module "vessel"`.
 
-1. Comment `atlantis plan -d terraform/gcp/projects/trusted-builds` on the pull request.
+1. Comment `atlantis plan -d terraform/gcp/projects/trusted-builds` on the pull request, then `atlantis apply -d terraform/gcp/projects/trusted-builds`.
 
-   Result: Atlantis comments the plan.
+   Result: Atlantis creates or updates the Artifact Registry repository, KMS signer key, and Binary Authorization attestor.
 
-> [!CAUTION]
-> On a new installation, the first trusted-builds apply fails with HTTP 400, because bluenose has no `kthx-engine-controller` service account yet.
+2. Comment `atlantis plan -d terraform/gcp/projects/bluenose` on the pull request, then `atlantis apply -d terraform/gcp/projects/bluenose`.
 
-2. Comment `atlantis apply -d terraform/gcp/projects/trusted-builds`.
-
-   Result: The controller grants fail. The apply creates the attestor and imports the KMS keys.
-
-3. Do steps 1 and 2 for `terraform/gcp/projects/bluenose`.
-
-   Result: The apply creates `kthx-engine-controller`.
-
-4. Do steps 1 and 2 for `terraform/gcp/projects/trusted-builds` again.
-
-   Result: Atlantis merges the pull request.
+   Result: Atlantis creates `kthx-engine-controller`, the vessel runtime resources, and the cross-project grants against `trusted-builds`, then merges the pull request.
 
 ## Make sure the installation runs
 

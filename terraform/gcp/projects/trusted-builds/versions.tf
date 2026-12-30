@@ -36,5 +36,5 @@ terraform {
       version = "~> 8.12.0"
     }
   }
-  required_version = ">= 1.3.3"
+  required_version = ">= 1.7.0"
 }

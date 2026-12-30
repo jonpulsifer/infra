@@ -2,7 +2,7 @@
 
 OpenTofu root for `trusted-builds`, the GCP project that builds, signs and stores kthx artifacts for every vessel. See [kthx security](https://docs.kthx.dev/apps/kthx/security/) on the wiki.
 
-`supply-chain.tf` calls `terraform/modules/kthx-engine-supply-chain` for the KMS signing key, the Binary Authorization attestor and their grants. `locals.tf` declares who may sign, verify, read and write. The root also holds the Artifact Registry repository, the Developer Connect link to GitHub and the build seal key. A new Developer Connect connection needs the one-time step in [Authorize Developer Connect](https://docs.kthx.dev/runbooks/authorize-developer-connect/).
+`supply-chain.tf` calls `terraform/modules/kthx-engine-supply-chain` for the KMS signing key, the Binary Authorization attestor and their build-pipeline grants. `locals.tf` declares who may sign, verify and write. Vessel-side grants (including `kthx-engine-controller@bluenose`, Binary Authorization, and serverless robot agents) live in the vessel root (`terraform/gcp/projects/bluenose/vessel.tf`), keeping a one-way dependency from `trusted-builds` to vessels. The root also holds the Artifact Registry repository, the Developer Connect link to GitHub and the build seal key. A new Developer Connect connection needs the one-time step in [Authorize Developer Connect](https://docs.kthx.dev/runbooks/authorize-developer-connect/).
 
 `supply-chain.tf` imports the live KMS key ring and key. Keep their names. GCP never deletes a ring or a key, so a new name is a new signing key whose public key the admission policy does not pin.
 
@@ -27,16 +27,16 @@ After an apply, copy the `supply_chain_manifest_block` output into the kthx inst
 
 | Name | Version |
 | ---- | ------- |
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.3.3 |
-| <a name="requirement_google"></a> [google](#requirement\_google) | ~> 7.44.0 |
-| <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 7.44.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7.0 |
+| <a name="requirement_google"></a> [google](#requirement\_google) | ~> 8.12.0 |
+| <a name="requirement_google-beta"></a> [google-beta](#requirement\_google-beta) | ~> 8.12.0 |
 
 ## Providers
 
 | Name | Version |
 | ---- | ------- |
-| <a name="provider_google"></a> [google](#provider\_google) | 7.44.0 |
-| <a name="provider_google-beta"></a> [google-beta](#provider\_google-beta) | 7.44.0 |
+| <a name="provider_google"></a> [google](#provider\_google) | 8.12.0 |
+| <a name="provider_google-beta"></a> [google-beta](#provider\_google-beta) | 8.12.0 |
 
 ## Modules
 
@@ -59,10 +59,14 @@ After an apply, copy the `supply_chain_manifest_block` output into the kthx inst
 | [google_org_policy_policy.allowed_storage_retention_policy_seconds](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/org_policy_policy) | resource |
 | [google_project_iam_member.developer_connect_secret_admin](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_service.service](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
+| [google_secret_manager_secret.kthx_engine_build_seal_key](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret) | resource |
+| [google_secret_manager_secret.kthx_engine_build_seal_key_named](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret) | resource |
+| [google_secret_manager_secret_iam_member.kthx_engine_build_seal_key_accessor](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret_iam_member) | resource |
+| [google_secret_manager_secret_iam_member.kthx_engine_build_seal_key_accessor_renamed_workflow](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret_iam_member) | resource |
+| [google_secret_manager_secret_iam_member.kthx_engine_build_seal_key_named_accessor](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/secret_manager_secret_iam_member) | resource |
 | [google_storage_bucket.trusted_artifacts](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket) | resource |
 | [google_storage_bucket_iam_policy.trusted_artifacts](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/storage_bucket_iam_policy) | resource |
 | [google_iam_policy.trusted_artifacts](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/iam_policy) | data source |
-| [google_project.bluenose](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/project) | data source |
 | [google_project.current](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/project) | data source |
 
 ## Inputs

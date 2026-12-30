@@ -8,14 +8,9 @@ variable "location" {
   description = "Location of the KMS key ring and of the Artifact Registry repository the grants attach to"
 }
 
-variable "controller_member" {
-  type        = string
-  description = "The IAM member the kthx engine controller acts as"
-}
-
 variable "attester_principals" {
   type        = list(string)
-  description = "Everything that signs with the attestor's key — one principal per build route that can reach a Target enforcing Binary Authorization. Declare the list as a local in the calling root so an operator reading the root sees who may sign."
+  description = "Build principals that sign with the attestor's key and write artifacts to the repository. Vessel controllers manage their own cross-project grants in their vessel roots."
 }
 
 variable "attestor_viewers" {
@@ -24,21 +19,9 @@ variable "attestor_viewers" {
   default     = []
 }
 
-variable "verifier_agents" {
-  type        = list(string)
-  description = "Binary Authorization service agents of the vessels that verify admission against the attestor. Empty on first bootstrap — a vessel's agent exists only after its Binary Authorization API is enabled; add each agent once its vessel does. The attestor project's own agent gets its note read automatically; this list is only the vessels'."
-  default     = []
-}
-
 variable "repository" {
   type        = string
-  description = "Artifact Registry repository id the reader/writer grants attach to. The module never creates it — the repository may be shared with consumers other than the kthx engine, so it stays declared where it lives."
-}
-
-variable "registry_readers" {
-  type        = list(string)
-  description = "Members granted artifactregistry.reader on the repository — per-vessel pull principals (the vessel's Binary Authorization and serverless robot service agents, the controller)."
-  default     = []
+  description = "Artifact Registry repository id the writer grants attach to. The module never creates it — the repository may be shared with consumers other than the kthx engine, so it stays declared where it lives."
 }
 
 variable "registry_writers" {

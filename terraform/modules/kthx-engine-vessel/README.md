@@ -38,15 +38,30 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
+| [google_artifact_registry_repository_iam_member.supply_chain_binauthz_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
+| [google_artifact_registry_repository_iam_member.supply_chain_controller_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
+| [google_artifact_registry_repository_iam_member.supply_chain_controller_writer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
+| [google_artifact_registry_repository_iam_member.supply_chain_serverless_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
+| [google_binary_authorization_attestor_iam_member.supply_chain_controller_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor_iam_member) | resource |
+| [google_binary_authorization_attestor_iam_member.supply_chain_verifier](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor_iam_member) | resource |
 | [google_binary_authorization_policy.vessel](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_policy) | resource |
+| [google_container_analysis_note_iam_member.supply_chain_controller_attacher](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
+| [google_container_analysis_note_iam_member.supply_chain_verifier_occurrences_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
+| [google_kms_crypto_key_iam_member.supply_chain_controller_signer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
+| [google_kms_crypto_key_iam_member.supply_chain_controller_signer_metadata](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_org_policy_policy.require_binary_authorization](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/org_policy_policy) | resource |
 | [google_project_iam_custom_role.bucket_lister](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_custom_role) | resource |
 | [google_project_iam_member.controller](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.controller_bucket_lister](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_iam_member.runtime_secret_reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.supply_chain_controller_build_logs](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.supply_chain_controller_builds](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.supply_chain_controller_occurrences](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.supply_chain_controller_probe_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_project_service.service](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_service) | resource |
 | [google_service_account.runtime](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account) | resource |
 | [google_service_account_iam_member.controller_acts_as_runtime](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/service_account_iam_member) | resource |
+| [google_project.vessel](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/project) | data source |
 
 ## Inputs
 
@@ -58,6 +73,7 @@ No modules.
 | <a name="input_project"></a> [project](#input\_project) | The project this vessel is, in the boundary's own terms | `string` | n/a | yes |
 | <a name="input_runtime_account_id"></a> [runtime\_account\_id](#input\_runtime\_account\_id) | Account id of the runtime service account revisions and jobs run as | `string` | `"kthx-engine-runtime"` | no |
 | <a name="input_services"></a> [services](#input\_services) | APIs enabled on the vessel. Pass this list from the root's services.tf so the kthx engine's generated remediation stanzas can see the quoted service strings where they look for them. | `list(string)` | n/a | yes |
+| <a name="input_supply_chain"></a> [supply\_chain](#input\_supply\_chain) | Optional trusted-builds supply chain reference. When set, this vessel grants its own Binary Authorization and serverless robot agents (and, when is\_home\_controller is true, controller\_member) access to the supply chain, keeping a one-way DAG from supply-chain to vessels. | <pre>object({<br/>    project            = string<br/>    location           = string<br/>    repository         = string<br/>    signer_key_id      = string<br/>    attestor_name      = string<br/>    note_name          = string<br/>    is_home_controller = optional(bool, false)<br/>  })</pre> | `null` | no |
 
 ## Outputs
 
