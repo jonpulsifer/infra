@@ -19,7 +19,7 @@
     "@earendil-works/chord": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@earendil-works/pi-durable": "1.10.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/exporter-metrics-otlp-http": "^0.303.0",
     "@opentelemetry/resources": "^3.0.0",
@@ -33,14 +33,14 @@
     "@repo/pi-store-postgres": "workspace:*",
     "@repo/rex-client": "workspace:*",
     "discord-api-types": "0.38.64",
-    "rex-ws": "npm:ws@8.23.3",
-    "typebox": "1.4.9",
+    "rex-ws": "npm:ws@8.23.4",
+    "typebox": "1.4.12",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/bun": "1.4.3",
     "@types/rex-ws": "npm:@types/ws@8.18.2",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
