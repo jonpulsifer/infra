@@ -2784,9 +2784,6 @@ Continue only the interrupted request from the saved conversation. Check the act
     const read = siteTools.find(
       (t) => t.name === 'site_read_files' && selected.includes(t),
     );
-    const privateStudio = () =>
-      row.person &&
-      this.deps.crewAccess?.(row.person)?.admin.isScopedAgent?.(RADIO_PROFILE);
     if (
       sites &&
       read &&
@@ -2794,8 +2791,7 @@ Continue only the interrupted request from the saved conversation. Check the act
       profile.id === RADIO_PROFILE &&
       this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
       !row.automationOrigin &&
-      !row.spaceId &&
-      privateStudio()
+      !row.spaceId
     ) {
       registrations.push(
         ...discoTools(
@@ -2809,7 +2805,6 @@ Continue only the interrupted request from the saved conversation. Check the act
               if (
                 !live ||
                 live.spaceId ||
-                !privateStudio() ||
                 this.identityEmailForRow(profile, live) !== RADIO_PRINCIPAL
               )
                 throw Error('Private studio required');
