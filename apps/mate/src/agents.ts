@@ -1052,14 +1052,7 @@ export class AgentRegistry {
           if (available.has(name) || previous?.includes(name))
             options.add(name);
       }
-      if (
-        selected.has('site_read_files') &&
-        (value.siteAccess?.allowedSites?.length !== 1 ||
-          !/^[a-z0-9][a-z0-9-]{0,62}$/.test(
-            value.siteAccess.allowedSites[0] ?? '',
-          ))
-      )
-        return 'Select one source site for scoped reads.';
+      if (value.siteAccess) return 'Manage this agent’s roles in Site Access.';
     }
     if (!owner && previous?.some((name) => privateTool(privatePrefixes, name)))
       return 'Only the owner can edit an agent with private MCP grants.';
@@ -1258,7 +1251,9 @@ export class AgentRegistry {
           deployment &&
           !definition.githubPolicy &&
           !definition.repositories.length,
-        ...(definition.siteAccess ? { siteAccess: definition.siteAccess } : {}),
+        ...(!scoped && definition.siteAccess
+          ? { siteAccess: definition.siteAccess }
+          : {}),
         enginePolicy: definition.enginePolicy ?? {
           role: installationAuthority ? 'admin' : 'viewer',
         },
@@ -1300,6 +1295,7 @@ export class AgentRegistry {
         .map((profile) => {
           const { id, mode } = profile;
           const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
+          const definition = this.roster?.entries[id]?.definition ?? EMPTY;
           return {
             id,
             identityEmail: agentEmail(id, this.identityDomain),
@@ -1311,7 +1307,9 @@ export class AgentRegistry {
                 : undefined,
             requiredFor: this.requiredFor(id),
             inheritedEngineRole: 'viewer',
-            definition: this.roster?.entries[id]?.definition ?? EMPTY,
+            definition: profile.privateSiteTools
+              ? { ...definition, siteAccess: undefined }
+              : definition,
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
             ...(isScopedCeiling(capabilities)

@@ -204,11 +204,6 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
         'Replace exact tools. Private integrations run only in private owner chats, never on schedules.',
       ),
     readonlySubagents: z.boolean().optional(),
-    sourceSite: z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
-      .nullable()
-      .optional(),
     turnMinutes: z.number().int().positive().nullable().optional(),
   });
 export type ScopedAgentSettings = z.infer<typeof ScopedAgentSettingsSchema>;
@@ -502,9 +497,9 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         );
       return (
         lists(operator, name) &&
+        (!scopedSites.includes(name) || !operator.siteAccess?.allowedSites) &&
         (!['site_write_files', 'site_create'].includes(name) ||
-          (!operator.siteAccess?.allowedSites &&
-            operator.siteAccess?.maxRole !== 'viewer'))
+          operator.siteAccess?.maxRole !== 'viewer')
       );
     });
     return {
@@ -536,13 +531,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       !d.enginePolicy &&
       !d.links &&
       (!d.sandboxPool || !!registry?.sandboxPools.includes(d.sandboxPool)) &&
-      (d.tools?.includes('site_read_files')
-        ? d.siteAccess?.allowedSites?.length === 1 &&
-          /^[a-z0-9][a-z0-9-]{0,62}$/.test(
-            d.siteAccess.allowedSites[0] ?? '',
-          ) &&
-          (!d.siteAccess.maxRole || d.siteAccess.maxRole === 'viewer')
-        : !d.siteAccess) &&
       !!d.tools?.every(
         (name) =>
           (name === RADIO_TOOL && id === RADIO_PROFILE) ||
@@ -1107,7 +1095,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               ),
               tools: definition.tools!.filter((n) => n !== 'subagent_*'),
               readonlySubagents: definition.tools!.includes('subagent_*'),
-              sourceSite: definition.siteAccess?.allowedSites?.[0] ?? null,
               turnMinutes: budget.turnMinutes,
             });
           },
@@ -1130,13 +1117,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const parsed = ScopedAgentSettingsSchema.safeParse(input);
               if (!parsed.success)
                 throw new AdminError(400, 'Invalid scoped agent settings.');
-              const {
-                tools,
-                sourceSite,
-                readonlySubagents,
-                turnMinutes,
-                ...fields
-              } = parsed.data;
+              const { tools, readonlySubagents, turnMinutes, ...fields } =
+                parsed.data;
               const old = existing?.definition;
               const pool =
                 fields.sandboxPool === undefined
@@ -1147,10 +1129,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 old?.tools?.filter((n) => n !== 'subagent_*') ?? ['read'];
               const delegate =
                 readonlySubagents ?? old?.tools?.includes('subagent_*') ?? true;
-              const source =
-                sourceSite === undefined
-                  ? old?.siteAccess?.allowedSites?.[0]
-                  : sourceSite;
               const operator = agentProfiles.get(person.profile)!;
               if (
                 Object.values(fields.specialists ?? {}).some(
@@ -1160,12 +1138,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 (pool && !options.sandboxPools.includes(pool)) ||
                 (operator.sandbox.pool && pool !== operator.sandbox.pool) ||
                 (delegate && !options.readonlySubagents) ||
-                selected.includes('site_read_files') !== !!source ||
-                (source &&
-                  operator.siteAccess?.allowedSites &&
-                  !operator.siteAccess.allowedSites.includes(source)) ||
-                (selected.includes('site_write_files') &&
-                  !selected.includes('site_create')) ||
                 (fields.teammates ?? old?.teammates)?.some(
                   (peer) => !isScopedAgent(peer),
                 )
@@ -1190,9 +1162,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 ...fields,
                 sandboxPool: pool,
                 tools: [...selected, ...(delegate ? ['subagent_*'] : [])],
-                siteAccess: source
-                  ? { allowedSites: [source], maxRole: 'viewer' }
-                  : undefined,
+                siteAccess: undefined,
               };
               const checked = AgentDefinitionSchema.safeParse(definition);
               if (!checked.success)

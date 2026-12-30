@@ -654,11 +654,10 @@ function AgentEditor({
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
   const offered = agent?.tools ?? catalogue.customTools;
   const siteTools = offered.includes('site_*');
-  const previewOnly =
-    !siteTools && previewTools.every((name) => offered.includes(name));
-  const previewTool = (name: string) =>
-    previewOnly && previewTools.includes(name);
-  const tools = offered.filter((name) => !previewTool(name));
+  const scopedSites =
+    !siteTools && fileTools.every((name) => offered.includes(name));
+  const fileTool = (name: string) => scopedSites && fileTools.includes(name);
+  const tools = offered.filter((name) => !fileTool(name));
   const selected = draft.tools ?? tools;
   const siteHint = siteTools
     ? `${draft.siteAccess?.maxRole ?? 'admin'} ceiling`
@@ -673,7 +672,7 @@ function AgentEditor({
   const hasMcp = prefixes.size > 0;
   const localTools = tools.filter((name) => !isMcp(name));
   const localSelected = selected.filter(
-    (name) => !isMcp(name) && !previewTool(name),
+    (name) => !isMcp(name) && !fileTool(name),
   );
   const identityPreview =
     agent?.identityEmail ??
@@ -756,6 +755,7 @@ function AgentEditor({
       }
       const definition = {
         ...draft,
+        ...(scopedSites ? { siteAccess: undefined } : {}),
         persona,
         specialists: draft.specialists ? specialists : undefined,
       };
@@ -1308,20 +1308,49 @@ function AgentEditor({
                       icon={ShieldCheck}
                       title="Permissions"
                       hint={
-                        previewOnly
-                          ? 'No live site writes'
+                        scopedSites
+                          ? 'Roles managed in Site Access'
                           : `Engine: ${engineRole} · Sites: ${siteHint}`
                       }
                     >
-                      {previewOnly ? (
-                        <SitePreviews
-                          tools={selected}
-                          sites={data?.sites ?? []}
-                          source={draft.siteAccess?.allowedSites?.[0]}
-                          busy={busy}
-                          change={change}
-                          error={loadError || data?.error}
-                        />
+                      {scopedSites ? (
+                        <fieldset
+                          disabled={busy || selected.includes('radio_folly')}
+                          className="space-y-2 text-sm"
+                        >
+                          <legend className="font-medium">Site tools</legend>
+                          {fileTools.map((name) => (
+                            <label
+                              key={name}
+                              className="flex items-center gap-2"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selected.includes(name)}
+                                onChange={({ target }) =>
+                                  change({
+                                    tools: target.checked
+                                      ? [...selected, name]
+                                      : selected.filter((t) => t !== name),
+                                  })
+                                }
+                              />
+                              {fileToolLabels[name]}
+                            </label>
+                          ))}
+                          <p className="text-xs text-muted-foreground">
+                            {selected.includes('radio_folly') ? (
+                              'The dedicated radio tool cannot be combined with site tools.'
+                            ) : (
+                              <>
+                                In the site’s Access tab, grant{' '}
+                                <strong>{identityPreview}</strong> Viewer to
+                                read or Editor to write. Only available in your
+                                private chat.
+                              </>
+                            )}
+                          </p>
+                        </fieldset>
                       ) : (
                         <fieldset className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
                           <legend className="mb-2 text-sm font-medium">
@@ -1438,16 +1467,16 @@ function AgentEditor({
                         defaults={localTools}
                         onChange={(next) => {
                           const other = selected.filter(
-                            (name) => isMcp(name) || previewTool(name),
+                            (name) => isMcp(name) || fileTool(name),
                           );
                           change({
                             tools:
-                              next === null && !hasMcp && !previewOnly
+                              next === null && !hasMcp && !scopedSites
                                 ? null
                                 : [...(next ?? localTools), ...other],
                           });
                         }}
-                        resetOnly={hasMcp || previewOnly}
+                        resetOnly={hasMcp || scopedSites}
                       />
                       <Picker
                         name="Skills"
@@ -1651,96 +1680,12 @@ function Workspace({
   );
 }
 
-const previewTools = ['site_read_files', 'site_create', 'site_write_files'];
-
-function SitePreviews({
-  tools,
-  sites,
-  source,
-  busy,
-  change,
-  error,
-}: {
-  tools: string[];
-  sites: string[];
-  source: string | undefined;
-  busy: boolean;
-  change: (patch: Partial<AgentDefinition>) => void;
-  error: string | undefined;
-}) {
-  const current = tools.includes('site_read_files') ? (source ?? '') : '';
-  const mode = !tools.includes('site_create')
-    ? 'off'
-    : tools.includes('site_write_files')
-      ? 'edit'
-      : 'create';
-  const radio = tools.includes('radio_folly');
-  return (
-    <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2">
-      <legend className="mb-2 text-sm font-medium">Site access</legend>
-      <div className="grid gap-1.5 text-xs font-medium">
-        Read-only source
-        <OptionSelector
-          label="Read-only source"
-          fullWidth
-          searchable
-          disabled={busy || radio}
-          value={current}
-          options={[
-            { value: '', label: 'No source' },
-            ...[...new Set([...sites, current])]
-              .filter(Boolean)
-              .sort()
-              .map((value) => ({ value, label: value })),
-          ]}
-          onValueChange={(site) =>
-            change({
-              tools: [
-                ...tools.filter((name) => name !== 'site_read_files'),
-                ...(site ? ['site_read_files'] : []),
-              ],
-              siteAccess: site
-                ? { allowedSites: [site], maxRole: 'viewer' }
-                : undefined,
-            })
-          }
-        />
-      </div>
-      <div className="grid gap-1.5 text-xs font-medium">
-        Private previews
-        <OptionSelector
-          fullWidth
-          label="Private previews"
-          value={mode}
-          disabled={busy || radio}
-          options={[
-            { value: 'off', label: 'Off' },
-            { value: 'create', label: 'Create only' },
-            { value: 'edit', label: 'Create and edit' },
-          ]}
-          onValueChange={(value) =>
-            change({
-              tools: [
-                ...tools.filter(
-                  (name) =>
-                    name !== 'site_create' && name !== 'site_write_files',
-                ),
-                ...(value === 'off' ? [] : ['site_create']),
-                ...(value === 'edit' ? ['site_write_files'] : []),
-              ],
-            })
-          }
-        />
-      </div>
-      <p className="text-xs text-muted-foreground sm:col-span-2">
-        {radio
-          ? 'The dedicated radio tool cannot be combined with site previews.'
-          : 'Only in the owner’s private chat. Edits apply to the latest preview in that session, never the live site.'}{' '}
-        {error}
-      </p>
-    </fieldset>
-  );
-}
+const fileToolLabels: Record<string, string> = {
+  site_read_files: 'Read site files',
+  site_write_files: 'Write site files',
+  site_create: 'Create private previews',
+};
+const fileTools = Object.keys(fileToolLabels);
 
 function Picker({
   name,

@@ -283,7 +283,7 @@ export async function loadPromptSource(options: ProfileOptions) {
             promptBlock(
               'Site artifacts',
               profile.privateSiteTools?.length
-                ? 'Read only the configured source. Create an automatically named private preview and edit only the latest preview in this session. Never publish or modify the source.'
+                ? 'Use your own agent identity. Site Access determines which sites you can read or edit. Read before editing. Get explicit owner approval for the specific live changes before writing. Private previews use their own site names.'
                 : canBuildSite
                   ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
                   : 'Use the granted site tools and respect their site-specific authorization.',

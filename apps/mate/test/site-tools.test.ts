@@ -15,7 +15,7 @@ import {
   createHttpKthxSitesClient,
   type KthxSitesClient,
   MemoryArtifactStore,
-  privatePreviewTools,
+  scopedSiteTools,
   siteToolsForThread,
 } from '../src/site-tools.ts';
 import { MemoryThreadStore } from '../src/store.ts';
@@ -298,7 +298,7 @@ describe('MemoryArtifactStore and HTTP client', () => {
           headers: req.headers,
           body: await req.text(),
         });
-        if (req.url.includes('/preview-files'))
+        if (req.url.includes('/files?'))
           return Response.json({
             name: 'radio',
             visibility: 'private',
@@ -361,11 +361,10 @@ describe('MemoryArtifactStore and HTTP client', () => {
     expect(agentCall.headers.get('x-kthx-created-by')).toBe('jo@example.com');
     expect(JSON.parse(agentCall.body).visibility).toBe('private');
     expect(agentCall.headers.has('x-kthx-private-preview')).toBe(false);
-    const [read] = privatePreviewTools(
+    const [read, , write] = scopedSiteTools(
       client,
       'agent@example.com',
       'jo@example.com',
-      'radio',
     );
     await runTool(read!, {
       site: 'radio',
@@ -373,11 +372,30 @@ describe('MemoryArtifactStore and HTTP client', () => {
       createdBy: 'other@example.com',
     });
     const scoped = seen[5]!;
-    expect(scoped.headers.get('x-kthx-private-preview')).toBe('radio');
+    expect(scoped.headers.has('x-kthx-private-preview')).toBe(false);
     expect(scoped.headers.get('x-kthx-created-by')).toBe('jo@example.com');
     expect(scoped.url).toBe(
-      'http://kthx.internal/api/internal/sites/radio/preview-files?paths=clip.mp3',
+      'http://kthx.internal/api/internal/sites/radio/files?paths=clip.mp3&textOnly=1',
     );
+    const files = [{ path: 'index.html', content: 'new' }];
+    await runTool(write!, {
+      site: 'radio',
+      files,
+      deleteMissing: true,
+      ownerLogin: 'other@example.com',
+    });
+    const update = seen[6]!;
+    expect(update.url).toBe(
+      'http://kthx.internal/api/internal/sites/radio/files',
+    );
+    expect(update.method).toBe('PUT');
+    expect(JSON.parse(update.body)).toEqual({ files, deleteMissing: false });
+    for (const { headers } of [scoped, update]) {
+      expect(headers.get('x-kthx-owner-login')).toBe('agent@example.com');
+      expect(headers.get('x-kthx-principal-kind')).toBe('agent');
+      expect(headers.get('x-kthx-role')).toBe('member');
+      expect(headers.has('x-kthx-private-preview')).toBe(false);
+    }
     await Bun.file(tokenPath).delete();
   });
 });
@@ -813,18 +831,19 @@ test('scoped previews never use generic writes or caller-selected create targets
       previewProof: 'fixture-proof',
     };
   };
+  const denied: string[] = [];
+  client.writeFiles = async (caller, site) => {
+    denied.push(site);
+    expect(caller.ownerLogin).toBe('disco');
+    throw Error('Forbidden');
+  };
   const writes: string[] = [];
   client.writePreview = async (_, site, generation, _files, proof) => {
     expect(proof).toBe('fixture-proof');
     writes.push(`${site}:${generation}`);
     return { generation: '2' };
   };
-  const [read, create, write] = privatePreviewTools(
-    client,
-    'disco',
-    'owner',
-    'radio',
-  );
+  const [read, create, write] = scopedSiteTools(client, 'disco', 'owner');
   await expect(runTool(read!, { site: 'other' })).rejects.toThrow();
   await expect(
     runTool(write!, { site: 'generated-site', files: [] }),
@@ -839,6 +858,10 @@ test('scoped previews never use generic writes or caller-selected create targets
   await runTool(write!, { site: 'generated-site', files: [] });
   await runTool(write!, { site: 'generated-site', files: [] });
   expect(writes).toEqual(['generated-site:1', 'generated-site:2']);
+  expect(denied).toEqual(['generated-site', 'radio']);
+  await expect(
+    runTool(write!, { site: '../other', files: [] }),
+  ).rejects.toThrow('Invalid site');
 });
 
 test('scoped reads bound tool context and copy audio by path at the observed generation', async () => {
@@ -888,7 +911,7 @@ test('scoped reads bound tool context and copy audio by path at the observed gen
       previewProof: 'fixture-proof',
     };
   };
-  const [read, create] = privatePreviewTools(client, 'agent', 'owner', 'radio');
+  const [read, create] = scopedSiteTools(client, 'agent', 'owner');
   const params = {
     files: [],
     copyAudioPaths: [audio],

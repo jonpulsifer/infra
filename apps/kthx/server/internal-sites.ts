@@ -456,8 +456,6 @@ export async function internalSitesApi(
       nameProblem(name) === null &&
       segments[5] === 'preview-files'
     ) {
-      if (request.method === 'GET' && name === source)
-        return readFiles(request, ctx, name, login, human);
       if (request.method === 'PUT' && name !== source)
         return writeFiles(request, ctx, name, login, true, human);
     }
@@ -703,16 +701,12 @@ async function createSite(
       selected.add(path);
     }
     const marker = await readMarker(ctx.sites.bucket, previewSource);
-    const human = normalizeSubject(
-      request.headers.get('x-kthx-created-by') ?? '',
-    );
     if (
       !marker ||
-      (marker.owner !== human &&
-        !roleSatisfies(
-          await internalSiteRole(request, ctx, marker, login),
-          'viewer',
-        ))
+      !roleSatisfies(
+        await internalSiteRole(request, ctx, marker, login),
+        'viewer',
+      )
     )
       return refuse('FORBIDDEN', ctx.id);
     if (marker.generation !== read.json.sourceGeneration)
@@ -827,18 +821,15 @@ async function readFiles(
   ctx: Ctx,
   name: string,
   login: string,
-  previewHuman?: string,
 ): Promise<Response> {
-  const marker = previewHuman
-    ? await readMarker(ctx.sites.bucket, name)
-    : await ctx.sites.marker(name);
+  const marker = await ctx.sites.marker(name);
   if (marker === null) return refuse('NOT_FOUND', ctx.id);
   const role = await internalSiteRole(request, ctx, marker, login);
-  if (marker.owner !== previewHuman && !roleSatisfies(role, 'viewer')) {
-    return refuse('FORBIDDEN', ctx.id);
-  }
+  if (!roleSatisfies(role, 'viewer')) return refuse('FORBIDDEN', ctx.id);
 
-  const pathsParam = new URL(request.url).searchParams.get('paths');
+  const params = new URL(request.url).searchParams;
+  const textOnly = params.get('textOnly') === '1';
+  const pathsParam = params.get('paths');
   const wanted = pathsParam
     ? new Set(
         pathsParam
@@ -851,7 +842,7 @@ async function readFiles(
   const all = await listActiveFiles(
     ctx,
     marker,
-    previewHuman ? { paths: wanted } : undefined,
+    textOnly ? { paths: wanted } : undefined,
   );
   let textBudget = 64 * 1024;
   const items: Array<{
@@ -873,7 +864,7 @@ async function readFiles(
       type === 'application/xml' ||
       type === 'image/svg+xml' ||
       type === 'application/manifest+json';
-    if (previewHuman && (!isText || bytes.byteLength > textBudget)) {
+    if (textOnly && (!isText || bytes.byteLength > textBudget)) {
       items.push({
         path,
         omitted: true,
@@ -895,7 +886,7 @@ async function readFiles(
     });
   }
   if (
-    previewHuman &&
+    textOnly &&
     (await readMarker(ctx.sites.bucket, name))?.generation !== marker.generation
   )
     return refuse('PRECONDITION_FAILED', ctx.id);
@@ -904,7 +895,7 @@ async function readFiles(
       name,
       visibility: marker.visibility,
       generation: marker.generation,
-      canWrite: !previewHuman && roleSatisfies(role, 'editor'),
+      canWrite: roleSatisfies(role, 'editor'),
       files: items,
     },
     ctx.id,

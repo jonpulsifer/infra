@@ -894,8 +894,14 @@ test('restricted integrations are exact, owner-only and never general grants', (
   const definition = {
     ...empty,
     tools: [...voice, 'site_create', 'site_read_files', 'site_write_files'],
-    siteAccess: { allowedSites: ['radio'] },
   };
+  expect(
+    registry.validate(
+      'disco',
+      { ...definition, siteAccess: { allowedSites: ['radio'] } },
+      true,
+    ),
+  ).toMatch(/Site Access/);
   expect(registry.validate('disco', definition)).toMatch(/owner/);
   expect(registry.validate('disco', definition, true)).toBeNull();
   for (const tool of denied)
@@ -911,6 +917,25 @@ test('restricted integrations are exact, owner-only and never general grants', (
   expect(profile.tools.mcp).toEqual([]);
   expect(profile.grants.kthxSites).toBe(false);
   expect(profile.privateSiteTools).toHaveLength(3);
+  registry.loadRoster({
+    ...roster,
+    entries: {
+      ...roster.entries,
+      disco: {
+        ...disco,
+        definition: {
+          ...definition,
+          siteAccess: { allowedSites: ['radio'], maxRole: 'viewer' },
+        },
+      },
+    },
+  });
+  expect(registry.profiles.get('disco')?.siteAccess).toBeUndefined();
+  const saved = registry
+    .catalogue()
+    .agents.find((agent) => agent.id === 'disco')!.definition;
+  expect(saved.siteAccess).toBeUndefined();
+  expect(registry.validate('disco', saved, true)).toBeNull();
   expect(registry.validate('disco', empty)).toMatch(/owner/);
 });
 

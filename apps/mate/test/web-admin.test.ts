@@ -1319,7 +1319,6 @@ describe('web admin API', () => {
     const patch = {
       tools: [...voice, 'site_read_files', 'site_create', 'site_write_files'],
       sandboxPool: 'primary',
-      sourceSite: 'radio',
       defaultModel: FALLBACK,
       teammates: ['helper'],
       turnMinutes: 1,
@@ -1361,8 +1360,8 @@ describe('web admin API', () => {
       defaultModel: FALLBACK,
       teammates: ['helper'],
       specialists,
-      siteAccess: { maxRole: 'viewer', allowedSites: ['radio'] },
     });
+    expect(agents.profiles.get('disco')?.siteAccess).toBeUndefined();
     inventory.pop();
     expect(await verify()).toMatchObject({
       unavailableTools: ['elevenlabs_account_get_usage'],
@@ -1388,14 +1387,18 @@ describe('web admin API', () => {
       { turnsPerThread: 1 },
       { sandboxPool: 'admin' },
       { siteAccess: {} },
-      { tools: ['site_read_files'] },
-      { tools: ['site_write_files'] },
+      { tools: ['site_read_files'], sourceSite: 'radio' },
+      { tools: ['site_write_files'], siteAccess: { maxRole: 'editor' } },
       { teammates: ['operator'] },
     ])
       await expect(create('bad', input)).rejects.toThrow();
+    await create('disco', { tools: ['site_read_files', 'site_write_files'] });
+    expect(agents.profiles.get('disco')?.privateSiteTools).toEqual([
+      'site_read_files',
+      'site_write_files',
+    ]);
     await create('disco', {
       tools: [],
-      sourceSite: null,
       readonlySubagents: false,
     });
     expect(admin.scopedSettings?.('disco')).toMatchObject({
