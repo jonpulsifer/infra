@@ -108,6 +108,27 @@ describe('crew chart modes', () => {
     one(objects, 'ConfigMap', 'crew-sandbox-image');
     one(objects, 'CiliumNetworkPolicy', 'crew');
     one(objects, 'CiliumNetworkPolicy', 'crew-voice');
+
+    const crewAssistant = one(objects, 'Deployment', 'crew');
+    expect(crewAssistant.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
+    const assistantSvc = one(objects, 'Service', 'crew-assistant');
+    expect(assistantSvc.spec.selector).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
+    const assistantNetpol = one(objects, 'CiliumNetworkPolicy', 'crew');
+    expect(assistantNetpol.spec.endpointSelector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'assistant',
+    });
+    const web = one(objects, 'Deployment', 'crew-web');
+    expect(web.spec.selector.matchLabels).toEqual({
+      'app.kubernetes.io/name': 'crew',
+      'app.kubernetes.io/component': 'web',
+    });
   });
 
   test('renders live offsite mate HelmRelease values with immutable selectors and policies', async () => {

@@ -10,6 +10,9 @@ metadata:
   {{- end }}
   labels:
     {{- include "crew.assistantLabels" . | nindent 4 }}
+    {{- if .Values.engine.enabled }}
+    app.kubernetes.io/component: assistant
+    {{- end }}
 spec:
   replicas: {{ .Values.assistant.replicas }}
   strategy:
@@ -17,10 +20,16 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ include "crew.fullname" . }}
+      {{- if .Values.engine.enabled }}
+      app.kubernetes.io/component: assistant
+      {{- end }}
   template:
     metadata:
       labels:
         {{- include "crew.assistantLabels" . | nindent 8 }}
+        {{- if .Values.engine.enabled }}
+        app.kubernetes.io/component: assistant
+        {{- end }}
       {{- with .Values.assistant.podReloadSecrets }}
       annotations:
         secret.reloader.stakater.com/reload: {{ . }}
