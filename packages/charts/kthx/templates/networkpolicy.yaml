@@ -22,19 +22,6 @@ spec:
               app.kubernetes.io/name: kthx-sites
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: kthx-engine
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: kthx-engine
-              app.kubernetes.io/component: web
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: mate
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: mate
-        - namespaceSelector:
-            matchLabels:
               kubernetes.io/metadata.name: crew
           podSelector:
             matchLabels:

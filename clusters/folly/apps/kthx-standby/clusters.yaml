@@ -34,8 +34,8 @@ spec:
       plugin:
         name: barman-cloud.cloudnative-pg.io
         parameters:
-          barmanObjectName: kthx-engine-offsite
-          serverName: kthx-engine-db
+          barmanObjectName: crew-offsite
+          serverName: crew-db-3
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
@@ -114,5 +114,5 @@ spec:
       plugin:
         name: barman-cloud.cloudnative-pg.io
         parameters:
-          barmanObjectName: mate-offsite
-          serverName: mate-db
+          barmanObjectName: crew-offsite
+          serverName: crew-assistant-db

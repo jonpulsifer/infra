@@ -322,7 +322,7 @@ describe('ingress isolation and offline JWKS', () => {
     expect(names).not.toContain('KTHX_TAILNET_PROXIES');
 
     const from = one(objects, 'NetworkPolicy').spec.ingress[0].from;
-    expect(from).toHaveLength(5);
+    expect(from).toHaveLength(3);
     expect(
       from.some(
         (entry: any) =>
@@ -331,27 +331,6 @@ describe('ingress isolation and offline JWKS', () => {
           ] === 'kthx-sites' &&
           entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
             'kthx-sites',
-      ),
-    ).toBe(true);
-    expect(
-      from.some(
-        (entry: any) =>
-          entry.namespaceSelector?.matchLabels[
-            'kubernetes.io/metadata.name'
-          ] === 'kthx-engine' &&
-          entry.podSelector?.matchLabels['app.kubernetes.io/name'] ===
-            'kthx-engine' &&
-          entry.podSelector?.matchLabels['app.kubernetes.io/component'] ===
-            'web',
-      ),
-    ).toBe(true);
-    expect(
-      from.some(
-        (entry: any) =>
-          entry.namespaceSelector?.matchLabels[
-            'kubernetes.io/metadata.name'
-          ] === 'mate' &&
-          entry.podSelector?.matchLabels['app.kubernetes.io/name'] === 'mate',
       ),
     ).toBe(true);
     expect(

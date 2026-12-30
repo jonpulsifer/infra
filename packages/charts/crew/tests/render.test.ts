@@ -156,7 +156,11 @@ describe('crew chart modes', () => {
       'ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie',
     );
     one(objects, 'ObjectStore', 'garage');
-    one(objects, 'ObjectStore', 'garage-origin');
+    expect(
+      objects.some(
+        (o) => o.kind === 'ObjectStore' && o.metadata.name === 'garage-origin',
+      ),
+    ).toBe(false);
     one(objects, 'ScheduledBackup', 'crew-db');
     one(objects, 'ConfigMap', 'crew-installation');
     one(objects, 'ConfigMap', 'crew-federated-identity');

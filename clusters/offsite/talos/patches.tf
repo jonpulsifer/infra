@@ -118,9 +118,6 @@ locals {
             expression = <<-CEL
               claims.sub in [
                 "system:serviceaccount:atlantis:atlantis",
-                "system:serviceaccount:mate:mate-sandbox-admin",
-                "system:serviceaccount:mate:mate-sandbox-reader",
-                "system:serviceaccount:kthx-engine:kthx-engine",
                 "system:serviceaccount:crew:crew",
                 "system:serviceaccount:crew:crew-sandbox-admin",
                 "system:serviceaccount:crew:crew-sandbox-reader"

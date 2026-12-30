@@ -17,11 +17,11 @@ spec:
   matchConditions:
     - name: sandbox-admin
       expression: >-
-        request.userInfo.username in ["system:serviceaccount:mate:mate-sandbox-admin", "system:serviceaccount:crew:crew-sandbox-admin"]
+        request.userInfo.username == "system:serviceaccount:crew:crew-sandbox-admin"
   validations:
-    - expression: '!(request.namespace in ["mate", "crew"])'
+    - expression: 'request.namespace != "crew"'
       reason: Forbidden
-      message: sandbox-admin cannot exec, attach or port-forward into mate or crew.
+      message: sandbox-admin cannot exec, attach or port-forward into crew.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

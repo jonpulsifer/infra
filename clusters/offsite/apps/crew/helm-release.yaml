@@ -98,8 +98,6 @@ spec:
         externalSecret: false
         item: garage-${CLUSTER_NAME}
         serverName: crew-db-3
-        recoverFrom: kthx-engine-db
-        recoverFromPath: s3://cnpg/kthx-engine/
       reconciler:
         enabled: true
         resources:
