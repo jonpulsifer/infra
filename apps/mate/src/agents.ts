@@ -417,6 +417,15 @@ export function isScopedCeiling(value: Capabilities | typeof CUSTOM) {
     isDeepStrictEqual({ ...value, budget: base.budget }, base)
   );
 }
+export function editorDefinition(
+  definition: AgentDefinition,
+  scoped: boolean,
+): AgentDefinition {
+  if (!scoped || !definition.siteAccess) return definition;
+  const { siteAccess: _, ...editable } = definition;
+  return editable;
+}
+
 export const scopedSites = [
   'site_read_files',
   'site_create',
@@ -1296,6 +1305,7 @@ export class AgentRegistry {
           const { id, mode } = profile;
           const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
           const definition = this.roster?.entries[id]?.definition ?? EMPTY;
+          const scoped = isScopedCeiling(capabilities);
           return {
             id,
             identityEmail: agentEmail(id, this.identityDomain),
@@ -1307,12 +1317,10 @@ export class AgentRegistry {
                 : undefined,
             requiredFor: this.requiredFor(id),
             inheritedEngineRole: 'viewer',
-            definition: profile.privateSiteTools
-              ? { ...definition, siteAccess: undefined }
-              : definition,
+            definition: editorDefinition(definition, scoped),
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
-            ...(isScopedCeiling(capabilities)
+            ...(scoped
               ? {
                   tools: [...toolsFor(capabilities), ...scopedSites],
                   mcpPatterns: [...scopedVoice],

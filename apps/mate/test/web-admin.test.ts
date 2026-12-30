@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { linkedBlockPatch } from '@repo/agent-blocks';
-import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
+import {
+  AgentDefinitionSchema,
+  AgentRegistry,
+  scopedCapabilities,
+} from '../src/agents.ts';
 import {
   type AutomationInput,
   Automations,
@@ -1805,6 +1809,51 @@ describe('web admin API', () => {
     expect(result.status).toBe(503);
     expect(await result.text()).not.toContain('provider diagnostics');
     expect((await call(playgroundPath, send)).status).toBe(503);
+  });
+  test('scoped site settings agree across the editor, version history and publish', async () => {
+    const { call, agents, settings, settingsStore } = await mount({
+      owner: true,
+      fixtureAgents: true,
+    });
+    const roster = settings.get().agentRoster!;
+    const definition = {
+      ...roster.entries.source!.definition,
+      tools: ['site_read_files', 'site_write_files'],
+      siteAccess: { allowedSites: ['notes'], maxRole: 'viewer' as const },
+    };
+    await settingsStore.write('agentRoster', {
+      ...roster,
+      entries: {
+        ...roster.entries,
+        studio: { capabilities: scopedCapabilities(), definition },
+      },
+    });
+    agents.loadRoster((await settings.load(true)).agentRoster!);
+    const path = '/api/admin/agents/studio/versions';
+    const catalogue = await (await call('/api/admin/agents')).json();
+    const editor = catalogue.agents.find(
+      (a: { id: string }) => a.id === 'studio',
+    ).definition;
+    const versions = await (await call(path)).json();
+    expect(editor).not.toHaveProperty('siteAccess');
+    expect(versions.live).toEqual(editor);
+    const publish = () =>
+      call(path, {
+        method: 'POST',
+        body: {
+          action: 'publish',
+          expected: versions.revision,
+          definition: { ...editor, prompt: 'New instructions' },
+        },
+      });
+    expect((await publish()).status).toBe(200);
+    expect((await publish()).status).toBe(409);
+    const after = await (await call(path)).json();
+    expect(after.live).toEqual({ ...editor, prompt: 'New instructions' });
+    expect(after.history[1].definition).toEqual(editor);
+    expect(
+      (await settingsStore.readAgentVersions('studio')).history[1]?.definition,
+    ).toEqual(definition);
   });
   test('draft history is private to managers and publishing requires a fresh revision', async () => {
     const { call, settings } = await mount({ fixtureAgents: true });

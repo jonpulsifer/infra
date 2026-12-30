@@ -8,6 +8,7 @@ import {
   type AgentRegistry,
   agentEntry,
   checkBlockPins,
+  editorDefinition,
   isScopedCeiling,
   linksRevision,
   scopedCapabilities,
@@ -953,15 +954,23 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             const roster = rosterForWrite();
             if (id === roster.defaultAgent)
               throw new AdminError(404, 'Agent unavailable.');
-            const live = Object.hasOwn(roster.entries, id)
-              ? roster.entries[id]?.definition
+            const entry = Object.hasOwn(roster.entries, id)
+              ? roster.entries[id]
               : undefined;
-            if (!live) throw new AdminError(404, 'Agent unavailable.');
+            if (!entry) throw new AdminError(404, 'Agent unavailable.');
             const versions = await deps.settings.readAgentVersions(id);
             if (!canManageAgents(person))
               throw new AdminError(403, 'Qualified administrator required.');
             if (roster !== rosterForWrite()) throw conflict();
-            return { ...versions, live };
+            const scoped = isScopedCeiling(entry.capabilities);
+            return {
+              revision: versions.revision,
+              live: editorDefinition(entry.definition, scoped),
+              history: versions.history.map((item) => ({
+                ...item,
+                definition: editorDefinition(item.definition, scoped),
+              })),
+            };
           },
           previewAgent(
             id: string,
