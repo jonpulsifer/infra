@@ -18,7 +18,7 @@ resource "google_kms_crypto_key" "signer" {
   }
 }
 
-resource "google_kms_crypto_key_iam_member" "signer" {
+resource "google_kms_crypto_key_iam_member" "signer_member" {
   for_each = toset(var.attester_principals)
 
   crypto_key_id = local.signer_key_id
@@ -26,16 +26,10 @@ resource "google_kms_crypto_key_iam_member" "signer" {
   member        = each.key
 }
 
-resource "google_kms_crypto_key_iam_member" "signer_metadata" {
+resource "google_kms_crypto_key_iam_member" "signer_metadata_member" {
   for_each = toset(var.attester_principals)
 
   crypto_key_id = local.signer_key_id
   role          = "roles/cloudkms.viewer"
   member        = each.key
-}
-
-resource "google_project_iam_member" "controller_probe_viewer" {
-  project = var.project
-  role    = "roles/cloudkms.viewer"
-  member  = var.controller_member
 }

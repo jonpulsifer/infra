@@ -52,22 +52,17 @@ No modules.
 
 | Name | Type |
 | ---- | ---- |
-| [google_artifact_registry_repository_iam_member.reader](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
-| [google_artifact_registry_repository_iam_member.writer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
+| [google_artifact_registry_repository_iam_member.writer_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/artifact_registry_repository_iam_member) | resource |
 | [google_binary_authorization_attestor.provenance](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor) | resource |
-| [google_binary_authorization_attestor_iam_member.verifier](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor_iam_member) | resource |
-| [google_binary_authorization_attestor_iam_member.viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor_iam_member) | resource |
+| [google_binary_authorization_attestor_iam_member.viewer_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/binary_authorization_attestor_iam_member) | resource |
 | [google_container_analysis_note.provenance](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note) | resource |
-| [google_container_analysis_note_iam_member.attacher](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
-| [google_container_analysis_note_iam_member.occurrences_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
+| [google_container_analysis_note_iam_member.attacher_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
+| [google_container_analysis_note_iam_member.occurrences_viewer_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/container_analysis_note_iam_member) | resource |
 | [google_kms_crypto_key.signer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key) | resource |
-| [google_kms_crypto_key_iam_member.signer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
-| [google_kms_crypto_key_iam_member.signer_metadata](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
+| [google_kms_crypto_key_iam_member.signer_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
+| [google_kms_crypto_key_iam_member.signer_metadata_member](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_crypto_key_iam_member) | resource |
 | [google_kms_key_ring.keys](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/kms_key_ring) | resource |
-| [google_project_iam_member.attester_occurrences](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
-| [google_project_iam_member.controller_build_logs](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
-| [google_project_iam_member.controller_builds](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
-| [google_project_iam_member.controller_probe_viewer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
+| [google_project_iam_member.attester_occurrence](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/project_iam_member) | resource |
 | [google_kms_crypto_key_latest_version.signer](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/kms_crypto_key_latest_version) | data source |
 | [google_project.this](https://registry.terraform.io/providers/hashicorp/google/latest/docs/data-sources/project) | data source |
 
@@ -75,19 +70,16 @@ No modules.
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
-| <a name="input_attester_principals"></a> [attester\_principals](#input\_attester\_principals) | Everything that signs with the attestor's key — one principal per build route that can reach a Target enforcing Binary Authorization. Declare the list as a local in the calling root so an operator reading the root sees who may sign. | `list(string)` | n/a | yes |
+| <a name="input_attester_principals"></a> [attester\_principals](#input\_attester\_principals) | Build principals that sign with the attestor's key and write artifacts to the repository. Vessel controllers manage their own cross-project grants in their vessel roots. | `list(string)` | n/a | yes |
 | <a name="input_attestor"></a> [attestor](#input\_attestor) | Existing Binary Authorization attestor, as projects/*/attestors/*. Set it and the module creates no attestor, note, or IAM on either — the caller arranges those grants where the attestor lives (see README). | `string` | `null` | no |
 | <a name="input_attestor_viewers"></a> [attestor\_viewers](#input\_attestor\_viewers) | Members granted attestorsViewer beyond the attesters themselves (e.g. the Terraform service account) | `list(string)` | `[]` | no |
-| <a name="input_controller_member"></a> [controller\_member](#input\_controller\_member) | The IAM member the kthx engine controller acts as | `string` | n/a | yes |
 | <a name="input_key_ring_name"></a> [key\_ring\_name](#input\_key\_ring\_name) | Name of the KMS key ring the module creates. GCP never deletes rings or keys — a rebuild in a project holding an orphaned ring either imports it or picks a fresh name here. | `string` | `"keys"` | no |
 | <a name="input_location"></a> [location](#input\_location) | Location of the KMS key ring and of the Artifact Registry repository the grants attach to | `string` | n/a | yes |
 | <a name="input_project"></a> [project](#input\_project) | The artifacts project the supply chain lives in | `string` | n/a | yes |
-| <a name="input_registry_readers"></a> [registry\_readers](#input\_registry\_readers) | Members granted artifactregistry.reader on the repository — per-vessel pull principals (the vessel's Binary Authorization and serverless robot service agents, the controller). | `list(string)` | `[]` | no |
 | <a name="input_registry_writers"></a> [registry\_writers](#input\_registry\_writers) | Members granted artifactregistry.writer on the repository. Defaults to the attesters: every route that signs also pushes, and a cosign signature is itself an object in the repository. | `list(string)` | `null` | no |
-| <a name="input_repository"></a> [repository](#input\_repository) | Artifact Registry repository id the reader/writer grants attach to. The module never creates it — the repository may be shared with consumers other than the kthx engine, so it stays declared where it lives. | `string` | n/a | yes |
+| <a name="input_repository"></a> [repository](#input\_repository) | Artifact Registry repository id the writer grants attach to. The module never creates it — the repository may be shared with consumers other than the kthx engine, so it stays declared where it lives. | `string` | n/a | yes |
 | <a name="input_signer_key"></a> [signer\_key](#input\_signer\_key) | Existing KMS crypto key to sign with, as its full resource id (projects/*/locations/*/keyRings/*/cryptoKeys/*). Set it and the module creates no ring or key, only the grants on the one provided. | `string` | `null` | no |
 | <a name="input_signer_key_name"></a> [signer\_key\_name](#input\_signer\_key\_name) | Name of the signer crypto key inside the ring. Same unremovability caveat as the ring. | `string` | `"signer"` | no |
-| <a name="input_verifier_agents"></a> [verifier\_agents](#input\_verifier\_agents) | Binary Authorization service agents of the vessels that verify admission against the attestor. Empty on first bootstrap — a vessel's agent exists only after its Binary Authorization API is enabled; add each agent once its vessel does. The attestor project's own agent gets its note read automatically; this list is only the vessels'. | `list(string)` | `[]` | no |
 
 ## Outputs
 

@@ -46,7 +46,7 @@ resource "google_binary_authorization_attestor" "provenance" {
   }
 }
 
-resource "google_binary_authorization_attestor_iam_member" "viewer" {
+resource "google_binary_authorization_attestor_iam_member" "viewer_member" {
   for_each = toset(local.create_attestor ? concat(var.attester_principals, var.attestor_viewers) : [])
 
   project  = google_binary_authorization_attestor.provenance[0].project
@@ -55,16 +55,7 @@ resource "google_binary_authorization_attestor_iam_member" "viewer" {
   member   = each.key
 }
 
-resource "google_binary_authorization_attestor_iam_member" "verifier" {
-  for_each = toset(local.create_attestor ? var.verifier_agents : [])
-
-  project  = google_binary_authorization_attestor.provenance[0].project
-  attestor = google_binary_authorization_attestor.provenance[0].name
-  role     = "roles/binaryauthorization.attestorsVerifier"
-  member   = each.key
-}
-
-resource "google_container_analysis_note_iam_member" "attacher" {
+resource "google_container_analysis_note_iam_member" "attacher_member" {
   for_each = toset(local.create_attestor ? var.attester_principals : [])
 
   project = google_container_analysis_note.provenance[0].project
@@ -73,11 +64,10 @@ resource "google_container_analysis_note_iam_member" "attacher" {
   member  = each.key
 }
 
-resource "google_container_analysis_note_iam_member" "occurrences_viewer" {
-  for_each = toset(local.create_attestor ? concat(
-    var.verifier_agents,
-    ["serviceAccount:service-${data.google_project.this[0].number}@gcp-sa-binaryauthorization.iam.gserviceaccount.com"],
-  ) : [])
+resource "google_container_analysis_note_iam_member" "occurrences_viewer_member" {
+  for_each = toset(local.create_attestor ? [
+    "serviceAccount:service-${data.google_project.this[0].number}@gcp-sa-binaryauthorization.iam.gserviceaccount.com",
+  ] : [])
 
   project = google_container_analysis_note.provenance[0].project
   note    = google_container_analysis_note.provenance[0].name

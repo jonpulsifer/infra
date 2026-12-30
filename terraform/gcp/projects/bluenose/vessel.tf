@@ -12,6 +12,16 @@ module "vessel" {
 
   attestor = "projects/trusted-builds/attestors/provenance"
 
+  supply_chain = {
+    project            = "trusted-builds"
+    location           = local.region
+    repository         = "i"
+    signer_key_id      = "projects/trusted-builds/locations/${local.region}/keyRings/keys/cryptoKeys/signer"
+    attestor_name      = "provenance"
+    note_name          = "provenance"
+    is_home_controller = true
+  }
+
   depends_on = [google_service_account.kthx_engine_controller_named]
 }
 

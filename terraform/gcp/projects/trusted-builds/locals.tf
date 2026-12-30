@@ -1,12 +1,4 @@
-data "google_project" "bluenose" {
-  project_id = "bluenose"
-}
-
 locals {
-  spindrift_vessel_project                    = "bluenose"
-  kthx_engine_controller_member               = "serviceAccount:kthx-engine-controller@${local.spindrift_vessel_project}.iam.gserviceaccount.com"
-  bluenose_binary_authorization_service_agent = "serviceAccount:service-${data.google_project.bluenose.number}@gcp-sa-binaryauthorization.iam.gserviceaccount.com"
-
   cloud_build_worker_member = "serviceAccount:${data.google_project.current.number}@cloudbuild.gserviceaccount.com"
 
   kthx_engine_build_workflow_principal = "principalSet://iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/homelab/attribute.workflow/jonpulsifer/infra/.github/workflows/kthx-engine-build.yml@refs/heads/main"
@@ -14,7 +6,6 @@ locals {
   attester_principals = [
     local.kthx_engine_build_workflow_principal,
     "principalSet://iam.googleapis.com/projects/629296473058/locations/global/workloadIdentityPools/homelab/attribute.repository_owner/jonpulsifer",
-    local.kthx_engine_controller_member,
     local.cloud_build_worker_member,
   ]
 
