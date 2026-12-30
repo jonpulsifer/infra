@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:9c9d9b5b82f8772836524b6ab4dd09133c058ba8274593fdb0f9fb6d7b7d7a57
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:c53b03e3fa1b64cd4cac4b92f313dae1eb9e54ba8e2e3038878b176f018a494e
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
@@ -236,7 +236,7 @@ spec:
       ports:
         http: 8080
         web: 8081
-      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:62561b565c75ffa304f9d5deba643b4c3a23ca93e91d3b1ca335530839809494
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:330377c26ed72f6ab7c1fe398f00b25eba67c9384fa898460c3f2f3a2c3f7261
       env:
         - name: MATE_REX_HOST
           value: ${REX_FQDN}
