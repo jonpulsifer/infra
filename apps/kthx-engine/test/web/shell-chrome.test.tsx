@@ -14,7 +14,6 @@ import {
 import {
   AppShell,
   activeKey,
-  DEVELOPER,
   FOOTER_SETTINGS,
   WORKSPACE,
 } from '../../src/web/components/shell.tsx';
@@ -193,7 +192,7 @@ test.each([
 );
 
 describe('the active-entry rule: the most specific matching root wins', () => {
-  const ALL = [...WORKSPACE, ...DEVELOPER, FOOTER_SETTINGS];
+  const ALL = [...WORKSPACE, FOOTER_SETTINGS];
 
   test('Platform no longer lists Targets; the gear owns all settings bookmarks', () => {
     expect(WORKSPACE.some((item) => item.key === 'targets')).toBe(false);
@@ -212,12 +211,6 @@ describe('the active-entry rule: the most specific matching root wins', () => {
         'aria-label="Settings" href="/settings/account"',
       );
     }
-  });
-
-  test('the Developer pages light their own entries', () => {
-    expect(activeKey('/developer/cli', ALL)).toBe('cli');
-    expect(activeKey('/developer/sdk', ALL)).toBe('sdk');
-    expect(activeKey('/developer/mcp', ALL)).toBe('mcp');
   });
 
   test('Agents owns its roster and automation routes', () => {
@@ -254,7 +247,7 @@ describe('the active-entry rule: the most specific matching root wins', () => {
   });
 
   test('every entry lights itself: navigating to its own path lands on its own key', () => {
-    for (const entry of [...WORKSPACE, ...DEVELOPER]) {
+    for (const entry of WORKSPACE) {
       expect(activeKey(entry.path, ALL)).toBe(entry.key);
     }
   });
@@ -275,8 +268,6 @@ describe('exactly one row lights, in the desktop rail, for a sample of paths', (
     '/deploys/1187',
     '/apps/some-app',
     '/sites/acme',
-    '/developer/cli',
-    '/developer/mcp',
   ]) {
     test(path, () => {
       const aside = withinAside(shell(path));
@@ -1247,7 +1238,7 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       expect(platform.getAttribute('aria-expanded')).toBe('false');
       await togglePlatform();
       expect(platform.getAttribute('aria-expanded')).toBe('true');
-      for (const path of ['/apps', '/deploys', '/developer/cli'])
+      for (const path of ['/apps', '/deploys', '/functions'])
         expect(
           findNodes(aside()!, (n) => n.getAttribute('href') === path),
         ).toHaveLength(1);

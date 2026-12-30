@@ -30,9 +30,6 @@ import { WorkspaceScreen } from './views/apps/workspace.tsx';
 import { Gate } from './views/auth/gate.tsx';
 import { MemberBanner } from './views/auth/impersonation.tsx';
 import { OperatorPasskeys } from './views/auth/operator-passkeys.tsx';
-import { CliScreen } from './views/developer/cli.tsx';
-import { McpScreen } from './views/developer/mcp.tsx';
-import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
 import { AgentsScreen } from './views/mate/agents-screen.tsx';
@@ -241,12 +238,6 @@ const DEFAULT_PRINCIPAL: Principal = {
   role: 'admin',
 };
 
-const DEVELOPER_TITLES: Readonly<Record<string, string>> = {
-  '/developer/cli': 'CLI',
-  '/developer/sdk': 'SDK',
-  '/developer/mcp': 'MCP',
-};
-
 function siteNameOf(path: string): string | null {
   return path.match(/^\/sites\/(.+)$/)?.[1] ?? null;
 }
@@ -291,8 +282,6 @@ export function titleOf(rawPath: string): string {
   }
   const site = siteNameOf(path);
   if (site !== null) return pageTitle(site);
-  const developer = DEVELOPER_TITLES[path];
-  if (developer !== undefined) return pageTitle(developer);
   if (path === '/' || path === '/overview' || path === '') return pageTitle();
   if (path === '/apps') return pageTitle('Apps');
   const appName = path.replace(/^\/apps\//, '').replace(/^\//, '');
@@ -481,14 +470,6 @@ export function Screen({
       />
     );
   }
-  if (path === '/developer/cli') return <CliScreen />;
-  if (path === '/developer/sdk') return <SdkScreen />;
-  if (path === '/developer/mcp')
-    return (
-      <McpScreen
-        onNavigate={isSettingsOwner(principal) ? onNavigate : undefined}
-      />
-    );
   if (path === '/' || path === '/overview' || path === '')
     return isAdminPrincipal(principal) && !memberView ? (
       <Capacity />
