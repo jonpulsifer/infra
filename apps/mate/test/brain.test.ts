@@ -1992,6 +1992,94 @@ describe('profiles', () => {
     await run('two');
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
   });
+  test('audio import composes the scoped write and status grants and rechecks both before lookup', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const status = 'elevenlabs_creative_get_flow_run_status';
+    const write = 'site_write_files';
+    const profile = {
+      ...SHORT,
+      grants: { ...SHORT.grants, kthxSites: false },
+      privateSiteTools: [write],
+      privateMcp: [status],
+    };
+    profiles.set('short', { ...profiles.get('short')!, profile });
+    const calls: string[] = [];
+    const lookup = kthxTool(status, async () => {
+      calls.push('lookup');
+      return '{}';
+    });
+    let connected = true;
+    const mcp = Object.assign(new FakeBridge(), {
+      ownerTools: () => (connected ? [lookup] : []),
+    });
+    let revoke = '';
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        scopedOptions: () => ({ tools: [status, write] }),
+      },
+    } as unknown as CrewAccess;
+    const built = build(model, {
+      profiles,
+      mcp,
+      members: new MemoryMemberStore(),
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      kthxSites: {
+        readFiles: async () => {
+          calls.push('read');
+          if (revoke === 'connector') connected = false;
+          if (revoke === 'write')
+            profiles.set('short', {
+              ...profiles.get('short')!,
+              profile: { ...profile, privateSiteTools: [] },
+            });
+          return { name: 'test', generation: '1', canWrite: true, files: [] };
+        },
+        importAudio: async () => {
+          calls.push('write');
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'short', 'u1');
+    const { session } = await opened(built, ref, 'short');
+    const asked = seen(model);
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('site_import_audio');
+    for (const step of ['alias', 'ok', 'connector', 'write']) {
+      connected = true;
+      revoke = step;
+      model.script(
+        tool(
+          'site_import_audio',
+          {
+            site: 'test',
+            filename: 'clip.mp3',
+            flow_id: 'flow',
+            session_id: 'session',
+            generation_id: 'take',
+          },
+          step,
+        ),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'import', new Recorder(), {
+        ...ASKER,
+        ...(step === 'alias' ? {} : { crewOwner: true }),
+      });
+      expect(calls.splice(0)).toEqual(
+        step === 'alias' ? [] : step === 'ok' ? ['read', 'lookup'] : ['read'],
+      );
+    }
+  });
   test('scoped Flow tools require a private direct owner turn and a live approval', async () => {
     const model = faux();
     const name = 'elevenlabs_creative_generate_in_flow';

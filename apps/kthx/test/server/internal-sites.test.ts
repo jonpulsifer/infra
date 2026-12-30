@@ -993,3 +993,160 @@ test('a corrupt private copy leaves the original marker and objects intact', asy
   );
   expect(gcs.get(bucket, `${name}/index.html`)).toEqual(original);
 });
+
+function audioRequest(
+  name: string,
+  path: string,
+  bytes = Buffer.of(0xff),
+  login = ALICE,
+): Request {
+  const url = `/api/internal/sites/${name}/files?path=${encodeURIComponent(path)}`;
+  const req = internalAsk(url, login, { method: 'POST' });
+  req.headers.set('content-type', 'application/octet-stream');
+  req.headers.set('x-kthx-principal-kind', 'agent');
+  req.headers.set('x-kthx-created-by', ALICE);
+  return new Request(req, { body: bytes });
+}
+
+test('only editors can import audio; a large household file is served intact', async () => {
+  const name = 'audio-house';
+  const path = 'vol2/song.mp3';
+  const bytes = Buffer.alloc(3 * 1024 * 1024, 0xa5);
+  const { fetch, sites } = kthx();
+  const created = await fetch(
+    internalAsk('/api/internal/sites', ALICE, {
+      method: 'POST',
+      body: {
+        name,
+        visibility: 'household',
+        files: [{ path: 'index.html', content: 'keep' }],
+      },
+    }),
+  );
+  const before = (await created.json()) as { generation: string };
+  const grant = async (role: string) => {
+    const res = await fetch(
+      internalAsk(`/api/internal/sites/${name}/grants`, ALICE, {
+        method: 'PUT',
+        body: { subject: BOB, role },
+      }),
+    );
+    expect(res.ok).toBe(true);
+  };
+  await grant('viewer');
+  expect((await fetch(audioRequest(name, path, undefined, BOB))).status).toBe(
+    403,
+  );
+  await grant('editor');
+  const preview = audioRequest(name, path, undefined, BOB);
+  preview.headers.set('x-kthx-private-preview', 'source');
+  expect((await fetch(preview)).status).toBe(403);
+
+  const stale = audioRequest(name, path, bytes, BOB);
+  stale.headers.set('if-match', '"stale"');
+  expect((await fetch(stale)).status).toBe(412);
+  const upload = audioRequest(name, path, bytes, BOB);
+  upload.headers.set('if-match', `"${before.generation}"`);
+  const res = await fetch(upload);
+  expect(res.status).toBe(201);
+  const marker = await sites.marker(name);
+  expect(marker?.generation).not.toBe(before.generation);
+  expect(await res.json()).toEqual({
+    name,
+    path,
+    visibility: 'household',
+    generation: marker?.generation,
+    bytes: bytes.length,
+    sha256: new Bun.CryptoHasher('sha256').update(bytes).digest('hex'),
+  });
+  expect((await fetch(audioRequest(name, path))).status).toBe(409);
+  expect(await sites.marker(name)).toEqual(marker);
+  const read = (file: string) =>
+    fetch(internalAsk(`/_internal/private-site/${name}/${file}`, ALICE));
+  for (const query of ['', '?textOnly=1']) {
+    const listing = await fetch(
+      internalAsk(`/api/internal/sites/${name}/files${query}`, BOB),
+    );
+    expect(await listing.json()).toMatchObject({
+      files: [
+        { path: 'index.html', content: 'keep' },
+        { path, size: bytes.length, omitted: true },
+      ],
+    });
+  }
+  const served = await read(path);
+  expect(served.headers.get('content-type')).toBe('audio/mpeg');
+  expect(Buffer.from(await served.arrayBuffer()).equals(bytes)).toBe(true);
+  expect(await (await read('index.html')).text()).toBe('keep');
+});
+
+test('public imports use conditional GCS creation and never replace a file', async () => {
+  const { fetch, site, gcs, bucket } = kthx();
+  const { name } = await site('audio', ALICE);
+  const path = 'music/song.ogg';
+  const key = `${name}/${path}`;
+  expect((await fetch(audioRequest(name, path))).status).toBe(201);
+  expect(gcs.calls).toContainEqual(
+    expect.objectContaining({
+      bucket,
+      name: key,
+      kind: 'write',
+      ifGenerationMatch: '0',
+    }),
+  );
+  expect(gcs.calls).toContainEqual(
+    expect.objectContaining({ bucket, name: key, kind: 'read' }),
+  );
+  expect((await fetch(audioRequest(name, path, Buffer.of(2)))).status).toBe(
+    409,
+  );
+  expect(gcs.get(bucket, key)?.bytes).toEqual(Uint8Array.of(0xff));
+});
+
+test('imports reject unsafe paths, non-audio extensions and invalid bodies', async () => {
+  const { fetch, site } = kthx();
+  const { name } = await site('format', ALICE);
+  for (const path of [
+    '',
+    '../song.mp3',
+    '/song.mp3',
+    'a\\song.mp3',
+    'a//song.ogg',
+    '.hidden/song.wav',
+    'api/song.mp3',
+    'song.mp3.js',
+  ]) {
+    expect((await fetch(audioRequest(name, path))).status).toBe(400);
+  }
+  const wrong = audioRequest(name, 'song.mp3');
+  wrong.headers.set('content-type', 'audio/mpeg');
+  expect((await fetch(wrong)).status).toBe(400);
+  expect(
+    (await fetch(audioRequest(name, 'song.wav', Buffer.alloc(0)))).status,
+  ).toBe(400);
+  const large = audioRequest(
+    name,
+    'song.wav',
+    Buffer.alloc(32 * 1024 * 1024 + 1),
+  );
+  expect((await fetch(large)).status).toBe(413);
+});
+
+test('corrupt private import readback fails without advancing the marker', async () => {
+  const { config, sql, pg, sites, depotDir } = kthx();
+  const name = 'audio-check';
+  const marker = await sites.claim(name, ALICE, 'private');
+  const replica = handler(
+    config,
+    sql,
+    {
+      ...diskDepot(depotDir),
+      open: async () => new Response('x').body,
+    },
+    sites,
+    pg,
+  );
+  expect((await replica(audioRequest(name, 'song.wav')))?.status).toBe(500);
+  expect(await sites.marker(name)).toEqual(marker);
+  expect((await kthx().fetch(audioRequest(name, 'song.wav'))).status).toBe(409);
+});

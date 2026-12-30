@@ -4,6 +4,38 @@
 The household site plays in a browser instead. The two players are independent.
 The radio does not need a kthx session, an ElevenLabs key or a working `phatbeatd`.
 
+## Updating the household browser
+
+Import completed recordings one at a time with `site_import_audio`. It uses the
+existing site write and ElevenLabs run status permissions. Supply `site`, a new
+relative `filename`, `flow_id`, `session_id` and `generation_id`. Check the
+verified path, duration and SHA-256 before changing any playlist. For local
+browser renders, export the recording and use the site’s Upload file control
+with a new name. Decline any replacement prompt.
+
+A browser already playing the site keeps its loaded page. To offer a refresh,
+wire a button to the **browser** player's state, never the rack controls. Pass a
+synchronous `stoppedAndIdle` that returns true only after an explicit stop or
+before first play, with no music, speech, ads, pending starts or transitions.
+Call the returned function on each player state change. A muted or buffering
+player, a paused track and the gap between tracks all count as busy.
+
+```js
+function bindRefresh(button, stoppedAndIdle) {
+  const sync = () => { button.disabled = stoppedAndIdle() !== true; };
+  button.type = 'button';
+  button.onclick = () => {
+    sync();
+    if (!button.disabled) location.reload();
+  };
+  sync();
+  return sync;
+}
+```
+
+The first installation requires a manual browser reload while stopped. No
+recording import triggers a reload or restarts either player.
+
 ## Private control API
 
 Run `./radioctl` here with SSH access to `rowbutt@homepi4.lolwtf.ca`. It runs

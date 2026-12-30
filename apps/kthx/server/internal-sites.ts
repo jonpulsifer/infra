@@ -1,8 +1,13 @@
 import { createHmac } from 'node:crypto';
-import { listGcsObjects, writeGcsObject } from '@repo/archive/gcs';
+import {
+  listGcsObjects,
+  openGcsObject,
+  writeGcsObject,
+} from '@repo/archive/gcs';
 import {
   clearSiteObjects,
   FILE_CACHE_CONTROL,
+  isPreconditionFailure,
   isPrivateStorage,
   MARKER,
   type Marker,
@@ -13,8 +18,9 @@ import {
   type SiteVisibility,
   writeMarker,
 } from './bucket.ts';
+import { createGcsFile } from './depot.ts';
 import { bodyOf, dbApi, isPlainObject } from './documents.ts';
-import { filesApi } from './files.ts';
+import { filesApi, legalPath } from './files.ts';
 import {
   deleteSiteGrant,
   effectiveSiteRole,
@@ -28,6 +34,7 @@ import {
   upsertSiteGrant,
 } from './grants.ts';
 import {
+  bodyWithin,
   internalSiteRequest,
   logCause,
   ok,
@@ -213,15 +220,17 @@ async function listActiveFiles(
   ctx: Ctx,
   marker: Marker,
   selection?: { paths: Set<string> | null; requireAll?: boolean },
+  omit?: (path: string, size: number) => boolean,
 ): Promise<Map<string, Uint8Array>> {
   let remaining = MAX_DEPLOY_BYTES;
   const files = new Map<string, Uint8Array>();
   if (isPrivateStorage(marker.visibility)) {
     const prefix = `${PRIVATE_PREFIX}/${marker.name}/`;
     const names = (await ctx.depot.list?.(prefix)) ?? [];
-    for (const objectName of names) {
+    for (const { name: objectName, size } of names) {
       const path = objectName.slice(prefix.length);
       if (selection?.paths && !selection.paths.has(path)) continue;
+      if (omit?.(path, size)) continue;
       const stream = await ctx.depot.open(
         objectName,
         selection ? remaining : MAX_READ_BYTES,
@@ -244,6 +253,7 @@ async function listActiveFiles(
     const path = object.name.slice(prefix.length);
     if (path === MARKER || (selection?.paths && !selection.paths.has(path)))
       continue;
+    if (omit?.(path, object.size)) continue;
     const bytes = await readSiteObject(
       ctx.sites.bucket,
       marker.name,
@@ -288,7 +298,7 @@ async function writePrivateFiles(
   const prefix = `${PRIVATE_PREFIX}/${name}/`;
   const existing = new Set(
     ((await ctx.depot.list?.(prefix)) ?? []).map((one) =>
-      one.slice(prefix.length),
+      one.name.slice(prefix.length),
     ),
   );
   const uploaded: string[] = [];
@@ -556,6 +566,8 @@ export async function internalSitesApi(
   if (segments.length === 6 && sub === 'files') {
     if (request.method === 'GET') return readFiles(request, ctx, name, login);
     if (request.method === 'PUT') return writeFiles(request, ctx, name, login);
+    if (request.method === 'POST')
+      return importAudio(request, ctx, name, login);
     return refuse('METHOD_NOT_ALLOWED', ctx.id);
   }
   if (
@@ -839,11 +851,6 @@ async function readFiles(
       )
     : null;
 
-  const all = await listActiveFiles(
-    ctx,
-    marker,
-    textOnly ? { paths: wanted } : undefined,
-  );
   let textBudget = 64 * 1024;
   const items: Array<{
     path: string;
@@ -853,10 +860,28 @@ async function readFiles(
     size: number;
     contentType: string;
   }> = [];
+  const all = await listActiveFiles(
+    ctx,
+    marker,
+    textOnly ? { paths: wanted } : undefined,
+    (path, size) => {
+      if (wanted && !wanted.has(path)) return true;
+      const type = contentType(path);
+      if ((!textOnly && size <= MAX_READ_BYTES) || !type.startsWith('audio/'))
+        return false;
+      items.push({
+        path,
+        size,
+        contentType: type,
+        omitted: true,
+        encoding: 'base64',
+      });
+      return true;
+    },
+  );
   for (const [path, bytes] of [...all.entries()].sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
-    if (wanted !== null && !wanted.has(path)) continue;
     const type = contentType(path);
     const isText =
       type.startsWith('text/') ||
@@ -896,10 +921,104 @@ async function readFiles(
       visibility: marker.visibility,
       generation: marker.generation,
       canWrite: roleSatisfies(role, 'editor'),
-      files: items,
+      files: items.sort((a, b) => a.path.localeCompare(b.path)),
     },
     ctx.id,
   );
+}
+
+async function importAudio(
+  request: Request,
+  ctx: Ctx,
+  name: string,
+  login: string,
+): Promise<Response> {
+  const marker = await ctx.sites.marker(name);
+  if (!marker) return refuse('NOT_FOUND', ctx.id);
+  const role = await internalSiteRole(request, ctx, marker, login);
+  if (!roleSatisfies(role, 'editor')) return refuse('FORBIDDEN', ctx.id);
+
+  const expected = request.headers.get('if-match');
+  if (expected !== null && expected !== `"${marker.generation}"`)
+    return refuse('PRECONDITION_FAILED', ctx.id);
+  const paths = new URL(request.url).searchParams.getAll('path');
+  const path = paths[0];
+  if (
+    paths.length !== 1 ||
+    !path ||
+    !legalPath(path) ||
+    cleanRelativePath(path) !== path ||
+    !/\.(mp3|wav|ogg)$/i.test(path)
+  )
+    return refuse('INVALID_PATH', ctx.id);
+  if (
+    request.headers.get('content-type')?.toLowerCase() !==
+    'application/octet-stream'
+  )
+    return refuse('MALFORMED_REQUEST', ctx.id);
+  if (Number(request.headers.get('content-length')) > MAX_DEPLOY_BYTES)
+    return refuse('TOO_LARGE', ctx.id);
+  ctx.server?.timeout(request, 130);
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await bodyWithin(request, 120_000, MAX_DEPLOY_BYTES);
+  } catch {
+    return refuse('TIMEOUT', ctx.id);
+  }
+  if (!bytes) return refuse('TOO_LARGE', ctx.id);
+  if (!bytes.length) return refuse('MALFORMED_REQUEST', ctx.id);
+  if (
+    (await readMarker(ctx.sites.bucket, name))?.generation !== marker.generation
+  )
+    return refuse('PRECONDITION_FAILED', ctx.id);
+  if (
+    !roleSatisfies(
+      await internalSiteRole(request, ctx, marker, login),
+      'editor',
+    )
+  )
+    return refuse('FORBIDDEN', ctx.id);
+
+  const { visibility } = marker;
+  const restricted = isPrivateStorage(visibility);
+  const objectName = restricted
+    ? privateObjectName(name, path)
+    : `${name}/${path}`;
+  const created = restricted
+    ? await ctx.depot.create(objectName, bytes)
+    : await createGcsFile(ctx.sites.bucket, objectName, bytes);
+  if (!created) return refuse('EXISTS', ctx.id);
+  const stream = restricted
+    ? await ctx.depot.open(objectName, bytes.length)
+    : await openGcsObject({
+        ...ctx.sites.bucket,
+        objectName,
+        maxBytes: bytes.length,
+      });
+  if (!stream) return refuse('STORAGE_FAILURE', ctx.id);
+  const stored = Buffer.from(await new Response(stream).arrayBuffer());
+  if (!stored.equals(bytes)) return refuse('STORAGE_FAILURE', ctx.id);
+  const sha256 = new Bun.CryptoHasher('sha256').update(stored).digest('hex');
+  try {
+    const { generation } = await writeMarker(
+      ctx.sites.bucket,
+      name,
+      marker.owner,
+      marker,
+      new Date(),
+      visibility,
+    );
+    ctx.sites.forget(name);
+    return ok(
+      { name, path, visibility, generation, bytes: stored.length, sha256 },
+      ctx.id,
+      201,
+    );
+  } catch (cause) {
+    if (isPreconditionFailure(cause))
+      return refuse('PRECONDITION_FAILED', ctx.id);
+    throw cause;
+  }
 }
 
 async function writeFiles(

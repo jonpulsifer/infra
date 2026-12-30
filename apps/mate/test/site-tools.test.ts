@@ -396,6 +396,26 @@ describe('MemoryArtifactStore and HTTP client', () => {
       expect(headers.get('x-kthx-role')).toBe('member');
       expect(headers.has('x-kthx-private-preview')).toBe(false);
     }
+    await client.importAudio!(
+      {
+        ownerLogin: 'agent@example.com',
+        role: 'member',
+        principalKind: 'agent',
+      },
+      'radio',
+      'vol2/song.ogg',
+      Buffer.from('OggS'),
+      '1',
+    );
+    const binary = seen[7]!;
+    expect(binary.url).toBe(
+      'http://kthx.internal/api/internal/sites/radio/files?path=vol2%2Fsong.ogg',
+    );
+    expect(binary.method).toBe('POST');
+    expect(binary.headers.get('if-match')).toBe('"1"');
+    expect(binary.headers.get('content-type')).toBe('application/octet-stream');
+    expect(binary.headers.get('x-kthx-principal-kind')).toBe('agent');
+    expect(binary.body).toBe('OggS');
     await Bun.file(tokenPath).delete();
   });
 });

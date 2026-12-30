@@ -394,6 +394,7 @@ export interface KthxSitesClient {
     name: string;
     visibility: ArtifactVisibility;
     generation: string;
+    canWrite?: boolean;
     files: {
       path: string;
       content?: string;
@@ -402,6 +403,21 @@ export interface KthxSitesClient {
       size: number;
       contentType: string;
     }[];
+  }>;
+  importAudio?(
+    caller: CallerIdentity,
+    site: string,
+    path: string,
+    bytes: Buffer<ArrayBuffer>,
+    generation: string,
+    signal?: AbortSignal,
+  ): Promise<{
+    name: string;
+    path: string;
+    visibility: ArtifactVisibility;
+    generation: string;
+    bytes: number;
+    sha256: string;
   }>;
   writePreview?(
     caller: CallerIdentity,
@@ -527,7 +543,13 @@ export function createHttpKthxSitesClient(
   async function requestJson<T>(
     caller: CallerIdentity,
     path: string,
-    init: { method?: string; body?: unknown } = {},
+    init: {
+      method?: string;
+      body?: unknown;
+      bytes?: Buffer<ArrayBuffer>;
+      generation?: string;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<T> {
     const token = await readToken();
     const response = await fetchImpl(`${base}${path}`, {
@@ -543,11 +565,20 @@ export function createHttpKthxSitesClient(
           ? { 'x-kthx-private-preview': caller.privatePreview.source ?? '-' }
           : {}),
         ...(caller.createdBy ? { 'x-kthx-created-by': caller.createdBy } : {}),
+        ...(init.bytes
+          ? {
+              'content-type': 'application/octet-stream',
+              'if-match': `"${init.generation}"`,
+            }
+          : {}),
         ...(init.body !== undefined
           ? { 'content-type': 'application/json' }
           : {}),
       },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      ...(init.bytes
+        ? { body: init.bytes, signal: init.signal, redirect: 'error' as const }
+        : {}),
     });
     const text = await response.text();
     let parsed: unknown = null;
@@ -585,6 +616,12 @@ export function createHttpKthxSitesClient(
         `/api/internal/sites/${encodeURIComponent(site)}/files${query.size ? `?${query}` : ''}`,
       );
     },
+    importAudio: (caller, site, path, bytes, generation, signal) =>
+      requestJson(
+        caller,
+        `/api/internal/sites/${encodeURIComponent(site)}/files?${new URLSearchParams({ path })}`,
+        { method: 'POST', bytes, generation, signal },
+      ),
     writePreview: (caller, site, generation, files, previewProof) =>
       requestJson(
         caller,

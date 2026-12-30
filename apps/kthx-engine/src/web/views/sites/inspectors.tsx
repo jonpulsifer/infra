@@ -302,7 +302,7 @@ function SiteFiles({
             }
             code={
               currentFile.encoding === 'base64'
-                ? `[binary base64 asset, ${formatBytes(currentFile.size)}]`
+                ? `[binary ${currentFile.omitted ? 'asset, contents omitted' : 'base64 asset'}, ${formatBytes(currentFile.size)}]`
                 : currentFile.content
             }
             className="flex min-h-full min-w-0 flex-1 flex-col rounded-none border-0 shadow-none"
@@ -322,6 +322,7 @@ function SiteFiles({
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={currentFile.omitted}
                   onClick={() => downloadFile(currentFile)}
                   className="h-6 px-2 text-xs text-foreground"
                 >
