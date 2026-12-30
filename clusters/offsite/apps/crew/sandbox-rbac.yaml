@@ -1,0 +1,20 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crew-sandbox-admin
+  namespace: crew
+  labels:
+    app.kubernetes.io/name: crew-sandbox
+    app.kubernetes.io/part-of: crew
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: crew-sandbox-reader
+  namespace: crew
+  labels:
+    app.kubernetes.io/name: crew-sandbox-reader
+    app.kubernetes.io/part-of: crew
+automountServiceAccountToken: false

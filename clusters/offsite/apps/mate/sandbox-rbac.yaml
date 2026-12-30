@@ -24,6 +24,9 @@ subjects:
   - kind: ServiceAccount
     name: mate-sandbox-admin
     namespace: mate
+  - kind: ServiceAccount
+    name: crew-sandbox-admin
+    namespace: crew
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -50,6 +53,9 @@ subjects:
   - kind: ServiceAccount
     name: mate-sandbox-reader
     namespace: mate
+  - kind: ServiceAccount
+    name: crew-sandbox-reader
+    namespace: crew
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
@@ -66,3 +72,6 @@ subjects:
   - kind: ServiceAccount
     name: mate-sandbox-reader
     namespace: mate
+  - kind: ServiceAccount
+    name: crew-sandbox-reader
+    namespace: crew

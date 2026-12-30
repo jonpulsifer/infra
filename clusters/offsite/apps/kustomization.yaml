@@ -5,6 +5,7 @@ resources:
   - ../../base/apps/iperf3
   - ../../base/apps/mate-sandbox-reader
   - atlantis
+  - crew
   - descheduler
   - elevenlabs
   - hub

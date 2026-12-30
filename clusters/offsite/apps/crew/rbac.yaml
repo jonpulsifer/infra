@@ -1,0 +1,36 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: crew
+  namespace: crew
+  labels:
+    app.kubernetes.io/name: crew
+    app.kubernetes.io/part-of: crew
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - serviceaccounts/token
+    resourceNames:
+      - crew-sandbox-admin
+      - crew-sandbox-reader
+    verbs:
+      - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: crew
+  namespace: crew
+  labels:
+    app.kubernetes.io/name: crew
+    app.kubernetes.io/part-of: crew
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: crew
+subjects:
+  - kind: ServiceAccount
+    name: crew
+    namespace: crew
