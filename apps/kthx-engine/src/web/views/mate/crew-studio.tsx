@@ -6,18 +6,23 @@ export function Options({
   icon: Icon,
   title,
   hint,
+  settings,
   open,
   children,
 }: {
   icon: LucideIcon;
   title: string;
   hint: string;
+  settings?: string;
   open?: boolean;
   children: ReactNode;
 }) {
   return (
     <details open={open} className="group/options min-w-0 border-t">
-      <summary className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium hover:text-primary [&::-webkit-details-marker]:hidden">
+      <summary
+        data-settings={settings}
+        className="flex cursor-pointer list-none items-center gap-2 py-3 text-sm font-medium hover:text-primary [&::-webkit-details-marker]:hidden"
+      >
         <Icon aria-hidden="true" className="size-4 shrink-0 text-primary" />
         {title}
         <span className="ml-auto text-right text-xs font-normal text-muted-foreground">

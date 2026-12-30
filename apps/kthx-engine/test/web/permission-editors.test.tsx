@@ -644,6 +644,9 @@ test('create an agent from a prompt starter and schedule it without reselecting 
       if (path.includes('/admin/agents'))
         return Response.json({
           agents,
+          settings: {
+            teammates: { label: 'Team', description: 'Named assignments' },
+          },
           defaultPersonas: {
             deployment: 'Deployment persona.',
             repositories: 'Repository persona.',
@@ -714,6 +717,17 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await act(async () =>
       props(narration).onChange({ target: { value: 'false' } }),
     );
+    await click('Delegation');
+    const allowAll = nodes(host).find(
+      (n) =>
+        n.tagName === 'INPUT' &&
+        n.parentNode?.textContent.includes('Allow all eligible agents'),
+    )!;
+    expect(host.textContent).toContain(
+      'Choose individual agents after creation.',
+    );
+    act(() => props(allowAll).onChange({ currentTarget: { checked: false } }));
+    await click('Review');
     await click('Preview effective system prompt');
     expect(dom.document.body.textContent).toContain('web: Careful reviewer.');
     expect(dom.document.body.textContent).toContain('Configured');
@@ -747,6 +761,7 @@ test('create an agent from a prompt starter and schedule it without reselecting 
     await submit();
     expect(writes[0]).toMatchObject({
       persona: custom,
+      teammates: [],
       communication: { toolLabels: false },
       prompt: '',
       repositories: [],
@@ -1195,11 +1210,10 @@ test('studio keeps changes across sections and marks only the active view', asyn
       (node) => node.getAttribute('aria-label') === 'Reviewer model',
     )!;
     act(() => props(model).onChange({ target: { value: 'route:fast' } }));
-    open('Evals');
-    expect(root.textContent).toContain('Run suite');
-    open('Source');
+    open('Access');
+    open('Review');
     expect(root.textContent).toContain('Changed: subagentDefaults');
-    open('Identity');
+    open('General');
     open('Delegation');
     expect(props(model).value).toBe('route:fast');
   });
@@ -1217,7 +1231,12 @@ test('saving a draft does not publish, and explicit publish uses the refreshed h
     expected: number;
     definition: { displayName: string };
   }> = [];
+  const retained = {
+    teammates: ['reviewer'],
+    links: { instructions: { source: 'reviewer', base: { prompt: 'Pinned' } } },
+  };
   let live = {
+    ...retained,
     displayName: 'Original',
     prompt: '',
     setup: '',
@@ -1242,6 +1261,19 @@ test('saving a draft does not publish, and explicit publish uses the refreshed h
       if (path.endsWith('/versions') || path.endsWith('/admin/agents'))
         return Response.json({
           versioning: true,
+          linksRevision: 'revision',
+          playground: { models: ['fast'], maxMessages: 3, maxCharacters: 64 },
+          settings: {
+            teammates: {
+              label: 'Team',
+              description: 'Named assignments',
+              max: 4,
+            },
+            links: {
+              label: 'Linked blocks',
+              description: 'Track a published roster block in Library.',
+            },
+          },
           agents: [
             { id: 'helper', mode: 'interactive', tools: [], definition: live },
           ],
@@ -1264,10 +1296,52 @@ test('saving a draft does not publish, and explicit publish uses the refreshed h
           )!,
         ).onClick(),
       );
+    const checkSections = () => {
+      const nav = nodes(host).find(
+        (n) => n.getAttribute('aria-label') === 'Agent sections',
+      )!;
+      expect(
+        nodes(nav)
+          .filter((n) => n.tagName === 'BUTTON')
+          .map((n) => n.textContent),
+      ).toEqual(['General', 'Access', 'Delegation', 'Review']);
+      expect(host.textContent).not.toMatch(
+        /Library|Run suite|Playground|Peer allowlist/i,
+      );
+    };
+    checkSections();
+    const hasSearch = () =>
+      nodes(host).some(
+        (n) => n.getAttribute('aria-label') === 'Search agent settings',
+      );
+    expect(hasSearch()).toBe(false);
+    await click('Setting help');
+    expect(hasSearch()).toBe(true);
+    await click('Delegation');
+    const peers = nodes(host).find(
+      (n) =>
+        n.tagName === 'SUMMARY' && n.textContent.startsWith('Other agents'),
+    )!;
+    expect(peers.parentNode?.hasAttribute('open')).toBe(false);
+    expect(peers.textContent).toContain('1 selected');
+    await click('Review linked changes');
+    expect(host.textContent).toContain('Source missing');
+    expect(host.textContent).toContain('Unlink and keep values');
+    checkSections();
+    await click('General');
     await click('Save draft');
-    expect(writes).toMatchObject([{ action: 'draft', expected: 3 }]);
+    expect(writes).toMatchObject([
+      {
+        action: 'draft',
+        expected: 3,
+        definition: retained,
+        linksRevision: 'revision',
+      },
+    ]);
     expect(live.displayName).toBe('Original');
     expect(host.textContent).toContain('Draft saved · not live');
+    expect(host.textContent).toContain('Version history');
+    expect(host.textContent).toContain('Changed: displayName');
     const submit = () =>
       act(async () =>
         props(nodes(host).find((n) => n.tagName === 'FORM')!).onSubmit({
@@ -1279,7 +1353,13 @@ test('saving a draft does not publish, and explicit publish uses the refreshed h
     expect(writes).toHaveLength(1);
     window.confirm = () => true;
     await submit();
-    expect(writes[1]).toMatchObject({ action: 'publish', expected: 4 });
+    expect(writes[1]).toMatchObject({
+      action: 'publish',
+      expected: 4,
+      definition: retained,
+      linksRevision: 'revision',
+    });
+    checkSections();
     expect(live.displayName).toBe('Candidate');
   } finally {
     await act(async () => root.unmount());

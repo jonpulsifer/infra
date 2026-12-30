@@ -44,24 +44,24 @@ function markup(teammates?: string[]) {
 
 test('legacy mode shows effective roles and automatic eligibility for new peers', () => {
   const html = markup();
-  expect(html).toContain('new agents can become available automatically');
-  expect(html).toContain('Keep only current eligible peers');
+  expect(html).toContain('Allow all eligible agents, including future ones');
+  expect(html).toContain('Keep only current eligible agents');
   expect(html).toContain('Effective roles: review, inspect');
   expect(html).toContain('Unavailable: No shared workspace access.');
 });
 
 test('an empty allowlist turns off named peers without turning off ordinary roles', () => {
   const html = markup([]);
-  expect(html).toContain('Named peers are off.');
-  expect(html).toContain('does not affect ordinary subagent roles');
-  expect(html).toContain('Allow any eligible peer');
+  expect(html).toContain('None');
+  expect(html).toContain('does not grant permissions or change built-in roles');
+  expect(html).toContain('Allow all eligible agents');
   expect(html).toContain('Eligible roles if selected: review, inspect');
   expect(html).not.toContain('Effective roles:');
 });
 
 test('a subset shows only selected eligible roles as effective, and preserves missing peers', () => {
   const html = markup(['reviewer', 'missing']);
-  expect(html).toContain('Only selected peers are allowed.');
+  expect(html).toContain('2 selected');
   expect(html).toContain('Effective roles: review, inspect');
   expect(html).toContain('Eligible roles if selected: audit');
   expect(html).toContain('Unavailable: Missing from the roster.');

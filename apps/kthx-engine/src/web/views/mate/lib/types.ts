@@ -1,5 +1,5 @@
+import type { AgentBlock, AgentBlockKind } from '@repo/agent-blocks';
 import type { AgentSprite, SpriteRecipe } from '@repo/agent-sprites/recipe';
-import type { AgentBlock, AgentBlockKind } from './agent-blocks.ts';
 
 export type GithubPreset =
   'read' | 'triage' | 'contribute' | 'maintain' | 'custom';
@@ -475,19 +475,7 @@ export type AgentVersions = {
     definition: AgentDefinition;
   }>;
 };
-export type AgentPlaygroundMessage = {
-  role: 'user' | 'assistant';
-  text: string;
-};
-export type AgentPlaygroundResult = {
-  text: string;
-  model: string;
-  inputTokens: number;
-  outputTokens: number;
-  costUsd: number | null;
-};
 export type AgentCatalogue = {
-  playground?: { models: string[]; maxMessages: number; maxCharacters: number };
   versioning?: boolean;
   linksRevision?: string;
   settings?: Record<

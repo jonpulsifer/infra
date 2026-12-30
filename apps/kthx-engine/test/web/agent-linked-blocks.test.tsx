@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { act } from 'react';
-import { createRoot } from 'react-dom/client';
-import { AgentLibrary } from '../../src/web/views/mate/agent-library.tsx';
 import {
   agentBlockPatch,
-  makeAgentBlock,
-  readAgentBlock,
-} from '../../src/web/views/mate/lib/agent-blocks.ts';
+  agentBlockSchema,
+  agentBlockValues,
+} from '@repo/agent-blocks';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AgentLinkedBlocks } from '../../src/web/views/mate/agent-linked-blocks.tsx';
 import {
   linkedSetting,
   linksForReview,
@@ -47,18 +47,25 @@ test('round-trips each named block with only its own fields', () => {
     'model-delegation',
     'communication',
   ] as const) {
-    const block = makeAgentBlock(kind, 'Reusable block', draft);
+    const block = agentBlockSchema.parse({
+      version: 1,
+      kind,
+      name: 'Reusable block',
+      values: agentBlockValues(kind, draft),
+    });
     expect<Record<string, unknown>>(block).toEqual({
       version: 1,
       kind,
       name: 'Reusable block',
       values: cases[kind],
     });
-    expect(readAgentBlock(JSON.stringify(block))).toEqual(block);
+    expect(agentBlockSchema.parse(JSON.parse(JSON.stringify(block)))).toEqual(
+      block,
+    );
   }
 });
 
-test('rejects malformed and out-of-contract imports', () => {
+test('block schema rejects malformed and out-of-contract values', () => {
   const base = {
     version: 1,
     kind: 'instructions',
@@ -104,16 +111,17 @@ test('rejects malformed and out-of-contract imports', () => {
       },
     },
   ]) {
-    expect(() => readAgentBlock(JSON.stringify(bad))).toThrow();
+    expect(() => agentBlockSchema.parse(bad)).toThrow();
   }
-  expect(() => readAgentBlock('{')).toThrow();
-  expect(() => readAgentBlock(' '.repeat(512_001))).toThrow();
 });
 
 test('applying a block replaces its settings, including unset defaults, but preserves other fields', () => {
-  const block = readAgentBlock(
-    '{"version":1,"name":"Reset","kind":"model-delegation","values":{}}',
-  );
+  const block = agentBlockSchema.parse({
+    version: 1,
+    name: 'Reset',
+    kind: 'model-delegation',
+    values: {},
+  });
   const next = { ...draft, ...agentBlockPatch(block) };
   expect(next.defaultModel).toBeUndefined();
   expect(next.subagentDefaults).toBeUndefined();
@@ -133,74 +141,8 @@ function props(node: FakeNode) {
   )!;
   return Reflect.get(node, key) as {
     onClick(): void;
-    onChange(event: { target: { value: string } }): void;
   };
 }
-
-test('roster and import previews require explicit apply and render text literally', async () => {
-  const dom = installDomShim();
-  const container = dom.document.createElement('div');
-  const root = createRoot(container as unknown as Element);
-  const calls: Partial<AgentDefinition>[] = [];
-  const source = {
-    ...draft,
-    persona: undefined,
-    prompt: '<script>literal</script>',
-  };
-  const button = (text: string) =>
-    descendants(container).find(
-      (node) => node.tagName === 'BUTTON' && node.textContent === text,
-    )!;
-  const select = () =>
-    descendants(container).filter((node) => node.tagName === 'SELECT')[1]!;
-  const textarea = () =>
-    descendants(container).find((node) => node.tagName === 'TEXTAREA')!;
-  try {
-    await act(() =>
-      root.render(
-        <AgentLibrary
-          draft={draft}
-          change={(patch) => calls.push(patch)}
-          agents={[
-            { id: 'known', mode: 'test', tools: [], definition: source },
-          ]}
-        />,
-      ),
-    );
-    await act(() => props(select()).onChange({ target: { value: 'known' } }));
-    await act(() => props(button('Preview roster copy')).onClick());
-    expect(container.textContent).toContain('Before');
-    expect(container.textContent).toContain('Original prompt');
-    expect(container.textContent).toContain('After');
-    expect(container.textContent).toContain('<script>literal</script>');
-    expect(
-      descendants(container).some((node) => node.tagName === 'SCRIPT'),
-    ).toBe(false);
-    expect(calls).toEqual([]);
-    await act(() => props(button('Apply to draft')).onClick());
-    expect(calls).toEqual([{ prompt: source.prompt, persona: undefined }]);
-
-    await act(() =>
-      props(textarea()).onChange({
-        target: {
-          value:
-            '{"version":1,"name":"Quiet","kind":"communication","values":{"communication":{"progress":"none"}}}',
-        },
-      }),
-    );
-    await act(() => props(button('Preview JSON import')).onClick());
-    expect(container.textContent).toContain('Quiet');
-    expect(calls).toHaveLength(1);
-    await act(() => props(button('Apply to draft')).onClick());
-    expect(calls[1]).toEqual({
-      communication: { progress: 'none' },
-      webNarration: undefined,
-    });
-  } finally {
-    await act(() => root.unmount());
-    dom.restore();
-  }
-});
 
 function rosterAgent(id: string, definition: AgentDefinition) {
   return { id, definition, mode: 'test', tools: [] };
@@ -244,19 +186,23 @@ test('reports only changed whitelisted fields of live direct links', () => {
   expect(blockImpacts('missing', draft, agents)).toEqual([]);
 });
 
-test('links following preview and reviews removals without adopting local overrides by default', async () => {
+test('reviews existing pins without creating links or adopting local overrides by default', async () => {
   const dom = installDomShim();
   const container = dom.document.createElement('div');
   const root = createRoot(container as unknown as Element);
-  let current = {
+  const pinned = {
     ...draft,
     ...linkedBlockPatch(draft, 'communication', initialSource),
+  };
+  let current = {
+    ...pinned,
+    ...linkedBlockPatch(pinned, 'instructions', initialSource),
   };
   let source = initialSource;
   const calls: Partial<AgentDefinition>[] = [];
   const render = () =>
     root.render(
-      <AgentLibrary
+      <AgentLinkedBlocks
         agentId="self"
         draft={current}
         change={(patch) => {
@@ -272,21 +218,11 @@ test('links following preview and reviews removals without adopting local overri
       (node) => node.tagName === 'BUTTON' && node.textContent === text,
     );
   const click = (text: string) => act(() => props(button(text)!).onClick());
-  const choose = (value: string) =>
-    act(() =>
-      props(
-        descendants(container).filter((node) => node.tagName === 'SELECT')[1]!,
-      ).onChange({ target: { value } }),
-    );
   try {
     await act(render);
-    await choose('self');
-    await click('Preview roster block');
+    expect(button('Preview roster block')).toBeUndefined();
     expect(button('Link to roster source in draft')).toBeUndefined();
-    await choose('source');
-    await click('Preview roster block');
     expect(calls).toEqual([]);
-    await click('Link to roster source in draft');
     expect(current.links?.instructions).toEqual({
       source: 'source',
       base: { prompt: 'Pinned prompt', persona: 'Pinned persona' },

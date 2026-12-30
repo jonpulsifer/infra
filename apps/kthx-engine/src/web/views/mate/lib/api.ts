@@ -11,8 +11,6 @@ import type {
   AdminOverview,
   AgentCatalogue,
   AgentDefinition,
-  AgentPlaygroundMessage,
-  AgentPlaygroundResult,
   AgentRemoval,
   AgentVersions,
   Artifact,
@@ -321,17 +319,6 @@ export const api = {
     call<PromptSection[]>(
       `/api/mate/admin/agents/${encodeURIComponent(id)}/preview`,
       { method: 'POST', body: { definition, channel, mockRequester } },
-    ),
-  agentPlayground: (
-    id: string,
-    definition: AgentDefinition,
-    model: string,
-    messages: AgentPlaygroundMessage[],
-    signal: AbortSignal,
-  ) =>
-    call<AgentPlaygroundResult>(
-      `/api/mate/admin/agents/${encodeURIComponent(id)}/playground`,
-      { method: 'POST', body: { definition, model, messages }, signal },
     ),
   agentVersions: (id: string) =>
     call<AgentVersions & { live: AgentDefinition }>(
