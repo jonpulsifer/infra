@@ -15,7 +15,7 @@ export class FakeNode {
   private readonly typeId: number;
   readonly ownerDocument: FakeDocument;
   readonly namespaceURI?: string;
-  accessor parentNode: FakeNode | null = null;
+  private parent: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   readonly style = new FakeStyle();
   scrollTop = 0;
@@ -82,14 +82,14 @@ export class FakeNode {
     } else {
       this.childNodes.push(child);
     }
-    child.parentNode = this;
+    child.parent = this;
     return child;
   }
 
   removeChild(child: FakeNode): FakeNode {
     const index = this.childNodes.indexOf(child);
     if (index !== -1) this.childNodes.splice(index, 1);
-    child.parentNode = null;
+    child.parent = null;
     return child;
   }
 
@@ -174,9 +174,11 @@ export class FakeNode {
     return 768;
   }
 
-  // Radix reads DOM getters directly from Node and Element prototypes.
   get nodeType(): number {
     return this.typeId;
+  }
+  get parentNode(): FakeNode | null {
+    return this.parent;
   }
   get parentElement(): FakeNode | null {
     return this.parentNode?.nodeType === ELEMENT_NODE ? this.parentNode : null;
@@ -187,14 +189,32 @@ export class FakeNode {
   get localName(): string {
     return this.tagName.toLowerCase();
   }
-  get nextElementSibling(): FakeNode | null {
+  private elementSibling(delta: 1 | -1): FakeNode | null {
     const siblings = this.parentNode?.childNodes;
     if (!siblings) return null;
-    return (
-      siblings
-        .slice(siblings.indexOf(this) + 1)
-        .find((node) => node.nodeType === ELEMENT_NODE) ?? null
-    );
+    for (
+      let i = siblings.indexOf(this) + delta;
+      i >= 0 && i < siblings.length;
+      i += delta
+    ) {
+      const node = siblings[i];
+      if (node?.nodeType === ELEMENT_NODE) return node;
+    }
+    return null;
+  }
+  get nextElementSibling(): FakeNode | null {
+    return this.elementSibling(1);
+  }
+  get previousElementSibling(): FakeNode | null {
+    return this.elementSibling(-1);
+  }
+  querySelector(tag: string): FakeNode | null {
+    for (const child of this.children) {
+      if (child.localName === tag.toLowerCase()) return child;
+      const match = child.querySelector(tag);
+      if (match) return match;
+    }
+    return null;
   }
   get children(): FakeNode[] {
     return this.childNodes.filter((child) => child.nodeType === ELEMENT_NODE);
