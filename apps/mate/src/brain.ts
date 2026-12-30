@@ -61,6 +61,7 @@ import { type Person, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { inspectInput, type PromptObservation } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
+import { discoTools } from './disco.ts';
 import { narrowSitePolicy } from './github-policy.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -2777,6 +2778,43 @@ Continue only the interrupted request from the saved conversation. Check the act
           this.identityEmailForRow(profile, row),
           status,
           (api, context) => guard([write, status], api.conversationId, context),
+        ),
+      );
+    }
+    const read = siteTools.find(
+      (t) => t.name === 'site_read_files' && selected.includes(t),
+    );
+    const privateStudio = () =>
+      row.person &&
+      this.deps.crewAccess?.(row.person)?.admin.isScopedAgent?.(RADIO_PROFILE);
+    if (
+      sites &&
+      read &&
+      write &&
+      profile.id === RADIO_PROFILE &&
+      this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
+      !row.automationOrigin &&
+      !row.spaceId &&
+      privateStudio()
+    ) {
+      registrations.push(
+        ...discoTools(
+          sites,
+          () => this.threads.get(row.key)?.executor.env,
+          () => this.threads.get(row.key)?.turn?.rex,
+          (api, context) => {
+            const authorize = guard([read, write], api.conversationId, context);
+            return async () => {
+              const live = await authorize();
+              if (
+                !live ||
+                live.spaceId ||
+                !privateStudio() ||
+                this.identityEmailForRow(profile, live) !== RADIO_PRINCIPAL
+              )
+                throw Error('Private studio required');
+            };
+          },
         ),
       );
     }

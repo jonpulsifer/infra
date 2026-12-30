@@ -81,7 +81,7 @@ import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { RexHosts, registry } from './rex-hosts.ts';
-import { grantRex, type RexGrant } from './rex-tool.ts';
+import { grantKioskReload, grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
 import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
@@ -2804,7 +2804,7 @@ export class WebApi {
         undefined,
         undefined,
         !shared && content === body.text
-          ? this.rexGrant(request, person, body.text)
+          ? this.rexGrant(request, person, body, row.profile)
           : undefined,
       );
     const pending = !refusal && this.queueTopic(row, body.text);
@@ -2893,7 +2893,7 @@ export class WebApi {
       body.model,
       body.effort,
       !isShared && content === body.text
-        ? this.rexGrant(request, person, body.text)
+        ? this.rexGrant(request, person, body, row.profile)
         : undefined,
     );
     return json({ message }, 202);
@@ -3042,13 +3042,33 @@ export class WebApi {
   private rexRegistry() {
     return registry(this.deps, this.deps.admin?.rexHosts?.());
   }
-  private rexGrant(request: Request, person: PersonEntry, text: string) {
+  private rexGrant(
+    request: Request,
+    person: PersonEntry,
+    body: PostBody,
+    profile: string,
+  ) {
+    const { text } = body;
     if (
       !this.deps.rexHost ||
       !request.headers.has(PROXY_AUTH_HEADER) ||
       !fromCrew(request)
     )
       return;
+    if (profile === RADIO_PROFILE) {
+      if (
+        body.image ||
+        body.images?.length ||
+        !this.directOwner(person, request)
+      )
+        return;
+      return grantKioskReload(
+        text,
+        this.deps,
+        () => this.rexRegistry().rows,
+        () => this.canUseRex(person),
+      );
+    }
     return grantRex(
       text,
       () => this.rexRegistry().rows,
