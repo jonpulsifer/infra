@@ -1902,15 +1902,15 @@ describe('profiles', () => {
     await run('revoked');
     expect(count).toBe(1);
   });
-  test('private preview tools recheck the source before executing a stale call', async () => {
+  test('scoped file tools run as the agent only for a direct owner and recheck tool revocation', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
     const scoped = {
       ...profiles.get('short')!,
       profile: {
         ...SHORT,
-        privateSiteTools: ['site_read_files'],
-        siteAccess: { allowedSites: ['radio'] },
+        grants: { ...SHORT.grants, kthxSites: false },
+        privateSiteTools: ['site_read_files', 'site_write_files'],
       },
     };
     profiles.set('short', scoped);
@@ -1924,7 +1924,9 @@ describe('profiles', () => {
       admin: {
         canManageAgents: () => true,
         isSuperAdmin: () => true,
-        scopedOptions: () => ({ tools: ['site_read_files'] }),
+        scopedOptions: () => ({
+          tools: ['site_read_files', 'site_write_files'],
+        }),
       },
     } as unknown as CrewAccess;
     const built = build(model, {
@@ -1933,6 +1935,10 @@ describe('profiles', () => {
       crewAccess: () => access,
       personLogin: () => 'owner@example.test',
       kthxSites: {
+        writeFiles: async (caller: { ownerLogin: string }, site: string) => {
+          seenSites.push(`${caller.ownerLogin}:${site}`);
+          return { uploaded: [] };
+        },
         readFiles: async (_: unknown, site: string) => {
           seenSites.push(site);
           return { files: [] };
@@ -1946,26 +1952,45 @@ describe('profiles', () => {
     const run = async (id: string) => {
       model.script(
         tool('site_read_files', { site: 'radio' }, id),
+        tool(
+          'site_write_files',
+          { site: 'radio', files: [{ path: 'index.html', content: 'test' }] },
+          `write-${id}`,
+        ),
         fauxAssistantMessage('done'),
       );
       await built.brain.prompt(session, 'read', new Recorder(), {
         ...ASKER,
         ...(id === 'alias' ? {} : { crewOwner: true }),
+        ...(id === 'mismatch'
+          ? {
+              turnContext: {
+                identity: {
+                  kind: 'agent' as const,
+                  email: 'wrong@example.test',
+                  agentId: 'short',
+                  displayName: 'short',
+                },
+              },
+            }
+          : {}),
       });
     };
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
     expect(asked[0]?.tools).toContain('site_read_files');
     expect(asked[0]?.tools).not.toContain('site_create');
+    expect(asked[0]?.tools).toContain('site_write_files');
     await run('alias');
+    await run('mismatch');
     expect(seenSites).toEqual([]);
     await run('one');
-    expect(seenSites).toEqual(['radio']);
+    expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
     profiles.set('short', {
       ...scoped,
-      profile: { ...scoped.profile, siteAccess: { allowedSites: ['other'] } },
+      profile: { ...scoped.profile, privateSiteTools: [] },
     });
     await run('two');
-    expect(seenSites).toEqual(['radio']);
+    expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
   });
   test('scoped Flow tools require a private direct owner turn and a live approval', async () => {
     const model = faux();

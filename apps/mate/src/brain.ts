@@ -124,7 +124,7 @@ import {
   type ArtifactEventPayload,
   type ArtifactStore,
   type KthxSitesClient,
-  privatePreviewTools,
+  scopedSiteTools,
   siteToolsForThread,
 } from './site-tools.ts';
 import { skillTools } from './skill-tools.ts';
@@ -2537,15 +2537,13 @@ Continue only the interrupted request from the saved conversation. Check the act
     profile: Profile,
     engineHeaders: () => Record<string, string>,
   ): BridgedTool[] {
-    const source = profile.siteAccess?.allowedSites?.[0];
     const human = row.person && this.deps.personLogin?.(row.person);
-    const previews =
+    const siteTools =
       this.deps.kthxSites && human && profile.privateSiteTools?.length
-        ? privatePreviewTools(
+        ? scopedSiteTools(
             this.deps.kthxSites,
             this.identityEmailForRow(profile, row),
             human,
-            source,
           )
         : [];
     const studio = (
@@ -2640,9 +2638,11 @@ Continue only the interrupted request from the saved conversation. Check the act
         access &&
         access.person.id === current.person &&
         managesConnectors(access.admin, access.person) &&
-        (previews.includes(tool)
+        (siteTools.includes(tool)
           ? agent.privateSiteTools?.includes(name) &&
-            agent.siteAccess?.allowedSites?.[0] === source &&
+            !agent.team &&
+            !agent.personalChat &&
+            authorizationId(agent) === agent.id &&
             human === this.deps.personLogin?.(current.person) &&
             this.identityEmailForRow(agent, current) ===
               this.identityEmailForRow(profile, row)
@@ -2664,7 +2664,7 @@ Continue only the interrupted request from the saved conversation. Check the act
       );
     };
     const tools = [
-      ...previews,
+      ...siteTools,
       ...(radio ? [radio] : []),
       ...(this.deps.mcp?.ownerTools?.() ?? []),
       ...(this.deps.mcp?.tools() ?? []).filter(
@@ -2705,6 +2705,19 @@ Continue only the interrupted request from the saved conversation. Check the act
           )
             throw Error('An authorized private thread is required');
           const audio = this.deps.audio;
+          if (siteTools.includes(tool)) {
+            const identity = turn?.turnContext?.identity;
+            if (
+              turn?.abandoned ||
+              context.abortSignal?.aborted ||
+              (identity &&
+                (identity.kind !== 'agent' ||
+                  identity.agentId !== profile.id ||
+                  identity.automationSlug ||
+                  identity.email !== this.identityEmailForRow(profile, row)))
+            )
+              throw Error('Direct agent identity required');
+          }
           if (audio && turn && current?.person && elevenLabs) {
             const owner = current.person;
             const batch = crypto.randomUUID().slice(0, 8);

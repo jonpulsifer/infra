@@ -67,7 +67,7 @@ const schemas = {
       settings: ScopedAgentSettingsSchema,
     })
     .describe(
-      'Create or patch a restricted persistent Crew agent, including subagent defaults. Only exact available tools. Pair site_read_files with sourceSite. Omitted fields persist.',
+      'Create or patch a restricted persistent Crew agent, including subagent defaults. Only exact available tools. Site Access grants file permissions to the agent identity. Omitted fields persist.',
     ),
   kthx_crewSaveAutomation: AutomationInput.omit({
     slug: true,

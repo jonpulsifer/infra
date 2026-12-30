@@ -769,7 +769,7 @@ test('preview writes require current generation, private visibility and original
   }
 });
 
-test('Mate private source delegation and preview edits leave no agent grants', async () => {
+test('site roles govern agent reads, writes and preview copies without delegating owner rights', async () => {
   const source = 'radio-source';
   const bytes = Buffer.alloc(8 * 1024 * 1024, 0xff);
   const audio = {
@@ -807,7 +807,40 @@ test('Mate private source delegation and preview edits leave no agent grants', a
     (await scoped(path, 'GET', undefined, ALICE, PROXY_TOKEN)).status,
   ).toBe(403);
   expect((await scoped(path, 'PUT', {})).status).toBe(403);
-  const read = await scoped(path);
+  const base = `/api/internal/sites/${source}`;
+  const files = (write = false) => {
+    const req = internalAsk(
+      `${base}/files?textOnly=1`,
+      BOB,
+      write
+        ? {
+            method: 'PUT',
+            body: { files: [{ path: 'index.html', content: 'updated' }] },
+          }
+        : {},
+    );
+    req.headers.set('x-kthx-principal-kind', 'agent');
+    req.headers.set('x-kthx-created-by', ALICE);
+    return kthx().fetch(req);
+  };
+  const grant = async (role: 'viewer' | 'editor') => {
+    expect(
+      (
+        await kthx().fetch(
+          internalAsk(`${base}/grants`, ALICE, {
+            method: 'PUT',
+            body: { subject: BOB, role },
+          }),
+        )
+      ).ok,
+    ).toBe(true);
+  };
+  expect((await scoped(path)).status).toBe(403);
+  expect((await files()).status).toBe(403);
+  expect((await files(true)).status).toBe(403);
+  await grant('viewer');
+  expect((await files(true)).status).toBe(403);
+  const read = await files();
   expect(read.status).toBe(200);
   const responseText = await read.text();
   expect(responseText.length).toBeLessThan(1024);
@@ -831,9 +864,22 @@ test('Mate private source delegation and preview edits leave no agent grants', a
     copyAudioPaths: [audio.path],
     sourceGeneration: manifest.generation,
   };
+  const revoke = async () =>
+    expect(
+      (
+        await kthx().fetch(
+          internalAsk(`${base}/grants/${encodeURIComponent(BOB)}`, ALICE, {
+            method: 'DELETE',
+          }),
+        )
+      ).ok,
+    ).toBe(true);
+  await revoke();
   expect((await scoped('preview-create', 'POST', payload, ADMIN)).status).toBe(
     403,
   );
+  expect((await scoped('preview-create', 'POST', payload)).status).toBe(403);
+  await grant('viewer');
   for (const invalid of ['../clip.mp3', 'index.html'])
     expect(
       (
@@ -890,6 +936,17 @@ test('Mate private source delegation and preview edits leave no agent grants', a
   });
   expect(next.generation).not.toBe(result.generation);
   expect((await scoped(target, 'PUT', authorized)).status).toBe(403);
+  await grant('editor');
+  expect(await (await files()).json()).toMatchObject({ canWrite: true });
+  expect((await files(true)).status).toBe(200);
+  expect(await (await files()).json()).toMatchObject({
+    files: [
+      { path: 'clip.mp3', omitted: true },
+      { path: 'index.html', content: 'updated' },
+    ],
+  });
+  await revoke();
+  expect((await files(true)).status).toBe(403);
   for (const name of [source, result.name])
     expect(
       (
@@ -898,17 +955,7 @@ test('Mate private source delegation and preview edits leave no agent grants', a
         )
       ).status,
     ).toBe(403);
-  expect(
-    (
-      await kthx().fetch(
-        internalAsk(`/api/internal/sites/${source}/grants`, ALICE, {
-          method: 'PUT',
-          body: { subject: BOB, role: 'viewer' },
-        }),
-      )
-    ).ok,
-  ).toBe(true);
-  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(200);
+  expect((await scoped(path, 'GET', undefined, ADMIN)).status).toBe(403);
 });
 
 test('a corrupt private copy leaves the original marker and objects intact', async () => {

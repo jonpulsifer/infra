@@ -506,22 +506,22 @@ test('GitHub picker searches selected and available repos and keeps filtered gra
   });
 });
 
-test('preview agents pick one read-only source and cannot grant live edits', async () => {
+test('site tools use the agent identity and do not save a second set of grants', async () => {
   const result = await edit(
     <AgentsTab />,
-    async (root, body) => {
-      const picker = (label: string) =>
-        nodes(root).find((n) => n.getAttribute('aria-label') === label)!;
+    (root) => {
       expect(root.textContent).not.toContain('Site role ceiling');
+      expect(root.textContent).not.toContain('Read-only source');
       expect(root.textContent).not.toContain('site_write_files');
-      expect(root.textContent).toContain('never the live site');
-      expect(picker('Private previews').textContent).toContain('Off');
-      await chooseMenuOption(picker('Read-only source'), body, 'notes');
-      await chooseMenuOption(
-        picker('Private previews'),
-        body,
-        'Create and edit',
-      );
+      expect(root.textContent).toContain('helper-agent@kthx.dev');
+      expect(root.textContent).toContain('Editor to write');
+      for (const label of ['Read site files', 'Write site files']) {
+        const field = nodes(root).find(
+          (n) => n.tagName === 'LABEL' && n.textContent === label,
+        )!;
+        const input = nodes(field).find((n) => n.tagName === 'INPUT')!;
+        act(() => props(input).onChange({ target: { checked: true } }));
+      }
       const reset = nodes(root).find(
         (n) => n.tagName === 'BUTTON' && n.textContent === 'Reset local tools',
       )!;
@@ -532,15 +532,9 @@ test('preview agents pick one read-only source and cannot grant live edits', asy
     ['site_read_files', 'site_create', 'site_write_files'],
   );
   expect(result).toMatchObject({
-    tools: [
-      'subagent_*',
-      'weather_*',
-      'site_read_files',
-      'site_create',
-      'site_write_files',
-    ],
-    siteAccess: { maxRole: 'viewer', allowedSites: ['notes'] },
+    tools: ['subagent_*', 'weather_*', 'site_read_files', 'site_write_files'],
   });
+  expect(result).not.toHaveProperty('siteAccess');
 });
 
 test('live app and site picks save names without changing the command scope', async () => {

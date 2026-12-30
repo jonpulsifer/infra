@@ -389,6 +389,7 @@ export interface KthxSitesClient {
     caller: CallerIdentity,
     site: string,
     paths?: readonly string[],
+    textOnly?: boolean,
   ): Promise<{
     name: string;
     visibility: ArtifactVisibility;
@@ -575,13 +576,13 @@ export function createHttpKthxSitesClient(
           body: input,
         },
       ),
-    readFiles: (caller, site, paths) => {
-      const suffix = paths?.length
-        ? `?paths=${encodeURIComponent(paths.join(','))}`
-        : '';
+    readFiles: (caller, site, paths, textOnly) => {
+      const query = new URLSearchParams();
+      if (paths?.length) query.set('paths', paths.join(','));
+      if (textOnly) query.set('textOnly', '1');
       return requestJson(
         caller,
-        `/api/internal/sites/${encodeURIComponent(site)}/${caller.privatePreview ? 'preview-files' : 'files'}${suffix}`,
+        `/api/internal/sites/${encodeURIComponent(site)}/files${query.size ? `?${query}` : ''}`,
       );
     },
     writePreview: (caller, site, generation, files, previewProof) =>
@@ -1188,41 +1189,44 @@ export function siteToolsForThread(
   ];
 }
 
-export function privatePreviewTools(
+export function scopedSiteTools(
   client: KthxSitesClient,
   agent: string,
   human: string,
-  source?: string,
 ): ToolRegistration[] {
   const caller: CallerIdentity = {
     ownerLogin: agent,
     principalKind: 'agent',
     role: 'member',
     createdBy: human,
-    privatePreview: source ? { source } : {},
   };
-  let sourceGeneration: string | undefined;
+  let source: { name: string; generation: string } | undefined;
   let preview:
-    | { name: string; generation: string; previewProof?: string }
+    | {
+        name: string;
+        generation: string;
+        previewProof: string;
+        caller: CallerIdentity;
+      }
     | undefined;
+  const checkName = (site: string) => {
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(site))
+      throw Error('Invalid site name');
+  };
   return [
     {
       name: 'site_read_files',
-      description: `Read the configured source site: ${source ?? 'none'}. Binary and oversized content is omitted. Use paths to narrow text reads and copyAudioPaths on site_create for audio.`,
+      description: `Read files as ${agent} using Site Access. Binary and oversized contents are omitted. Use paths to narrow text reads and copyAudioPaths on site_create for audio.`,
       parameters: Type.Object({
         site: Type.String(),
         paths: Type.Optional(Type.Array(Type.String())),
       }),
       execute: async (params) => {
         const { site, paths } = params as { site: string; paths?: string[] };
-        if (
-          !source ||
-          site !== source ||
-          !/^[a-z0-9][a-z0-9-]{0,62}$/.test(site)
-        )
-          throw Error('Source site required');
-        const result = await client.readFiles(caller, site, paths);
-        sourceGeneration = result.generation;
+        source = undefined;
+        checkName(site);
+        const result = await client.readFiles(caller, site, paths, true);
+        source = { name: site, generation: result.generation };
         let budget = 64 * 1024;
         const files = result.files.map(({ content, ...file }) => {
           if (
@@ -1246,7 +1250,7 @@ export function privatePreviewTools(
         copyAudioPaths: Type.Optional(
           Type.Array(Type.String(), {
             description:
-              'After reading the source, copy selected MP3, WAV or OGG paths unchanged into the preview without uploading their contents.',
+              'From the last site read, copy selected MP3, WAV or OGG paths unchanged into the preview without uploading their contents.',
           }),
         ),
       }),
@@ -1255,24 +1259,34 @@ export function privatePreviewTools(
           files: SiteFilePayload[];
           copyAudioPaths?: string[];
         };
-        if (copyAudioPaths?.length && (!source || !sourceGeneration))
+        const from = copyAudioPaths?.length ? source : undefined;
+        if (copyAudioPaths?.length && !from)
           throw Error('Read the source before copying audio');
-        const result = await client.createSite(caller, {
+        const previewCaller = {
+          ...caller,
+          privatePreview: from ? { source: from.name } : {},
+        };
+        const result = await client.createSite(previewCaller, {
           visibility: 'private',
           files,
-          ...(copyAudioPaths?.length
-            ? { copyAudioPaths, sourceGeneration }
+          ...(from && copyAudioPaths
+            ? { copyAudioPaths, sourceGeneration: from.generation }
             : {}),
         });
         if (
           result.visibility !== 'private' ||
-          result.name === source ||
+          result.name === from?.name ||
           result.owner !== human ||
           !result.previewProof ||
           !result.generation
         )
           throw Error('Invalid preview');
-        preview = result;
+        preview = {
+          name: result.name,
+          generation: result.generation,
+          previewProof: result.previewProof,
+          caller: previewCaller,
+        };
         return said(
           JSON.stringify({
             name: result.name,
@@ -1284,8 +1298,7 @@ export function privatePreviewTools(
     },
     {
       name: 'site_write_files',
-      description:
-        'Update files only in the private preview created in this session.',
+      description: `Patch files as ${agent} on sites where Site Access grants Editor, or edit the latest private preview. Get explicit owner approval for live changes. Other files are preserved.`,
       parameters: Type.Object({
         site: Type.String(),
         files: Type.Array(FileSchema),
@@ -1295,16 +1308,16 @@ export function privatePreviewTools(
           site: string;
           files: SiteFilePayload[];
         };
+        checkName(site);
         const target = preview;
-        if (
-          !client.writePreview ||
-          !target ||
-          site !== target.name ||
-          site === source
-        )
-          throw Error('Current private preview required');
+        if (site !== target?.name) {
+          return said(
+            JSON.stringify(await client.writeFiles(caller, site, files, false)),
+          );
+        }
+        if (!client.writePreview) throw Error('Private preview unavailable');
         const result = await client.writePreview(
-          caller,
+          target.caller,
           site,
           target.generation,
           files,
