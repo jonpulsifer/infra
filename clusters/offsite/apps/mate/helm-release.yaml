@@ -19,7 +19,7 @@ spec:
     partOfOverride: mate
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:8189f2f8ae57812321bc4232b2311b6b33d43fb218ec88aa461a3b87b1f5958f
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:e69bc68fab95beade14bd3565e1a475b65b79085fea9cd6fda1e737f4cb8acea
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
