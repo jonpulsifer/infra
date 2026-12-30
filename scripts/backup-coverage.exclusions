@@ -2,6 +2,7 @@
 default/hajimari-config	empty; Hajimari reads its settings from a ConfigMap
 dump/dump-data-dump-0	scratch space for file drops
 kthx-datastores/valkey-applol-cache-0-0-data	cache; the kthx engine owns the Datastore
+kthx-standby/mate-db-snapshot	local copy of the daily Crew SQL dump pulled from GCS by mate-db-pull; rebuilds from gs://homelab-ng-mate/backups/pg/
 monitoring/prometheus-prom-stack-kube-prometheus-db-prometheus-prom-stack-kube-prometheus-0	metrics history; rules and dashboards come from git
 monitoring/server-volume-victoria-logs-server-0	log history; rebuilds from new logs
 monitoring/storage-tempo-0	trace history; rebuilds from new traces

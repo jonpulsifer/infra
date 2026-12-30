@@ -11,6 +11,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   enableSuperuserAccess: false
   storage:
     storageClass: local-path
@@ -49,6 +50,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   enableSuperuserAccess: false
   storage:
     storageClass: local-path
@@ -91,6 +93,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   enableSuperuserAccess: false
   storage:
     storageClass: local-path
