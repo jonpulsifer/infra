@@ -40,6 +40,7 @@ in
         in
         c.hardware.raspberry-pi.firmware.uboot.enable
         && c.boot.loader.generic-extlinux-compatible.useGenerationDeviceTree
+        && c.hardware.deviceTree.filter == "bcm2711-rpi-4-b.dtb"
         && lib.elem "kiosk-fkms" overlays
         && lib.elem "rpi-ft5406-overlay" overlays;
     in
