@@ -1,5 +1,39 @@
 (function radioMeter() {
   const canvas = c.canvas;
+  // The rack keeps its three presets. Tap the meter for complete volumes.
+  if (local && location.pathname === '/studio') {
+    canvas.tabIndex = 0;
+    canvas.setAttribute('role', 'button');
+    canvas.title = 'Play a volume';
+    canvas.setAttribute('aria-label', canvas.title);
+    const menu = document.createElement('dialog');
+    menu.style.cssText = 'background:#191326;color:white;border:1px solid #ff9063;border-radius:14px';
+    const status = document.createElement('p');
+    menu.append(status);
+    for (const [id, label] of [['mack', 'Mack’s First Shift'], ['vol2', 'You Still On?'], ['', 'Cancel']]) {
+      const choice = document.createElement('button');
+      choice.textContent = label;
+      choice.style.cssText = 'display:block;width:100%;padding:14px;margin:6px 0;font-size:18px';
+      choice.onclick = async () => {
+        if (id) {
+          try {
+            const response = await fetch('/cmd/album/' + id, {method:'POST'});
+            if (!response.ok) throw Error();
+          } catch {
+            status.textContent = 'Volume unavailable';
+            return;
+          }
+        }
+        menu.close();
+      };
+      menu.append(choice);
+    }
+    document.body.append(menu);
+    canvas.onclick = () => { status.textContent = canvas.title; menu.showModal(); };
+    canvas.onkeydown = event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); canvas.click(); }
+    };
+  }
   const count = 80;
   const heights = new Float32Array(count);
   let stream, sample = 0, received = -Infinity, peak = 0, hold = 0;

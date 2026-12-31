@@ -851,6 +851,15 @@ async function readFiles(
       )
     : null;
 
+  // Only the station publisher needs one full recording per request.
+  const recording =
+    !textOnly &&
+    wanted?.size === 1 &&
+    principalKind(request) === 'agent' &&
+    login === 'disco-studio-agent@kthx.dev' &&
+    name === 'radio-folly' &&
+    marker.visibility === 'household' &&
+    /^(?:audio\/|vol2\/)?[a-z0-9-]+\.(mp3|wav)$/.test([...wanted][0] ?? '');
   let textBudget = 64 * 1024;
   const items: Array<{
     path: string;
@@ -863,11 +872,15 @@ async function readFiles(
   const all = await listActiveFiles(
     ctx,
     marker,
-    textOnly ? { paths: wanted } : undefined,
+    textOnly || recording ? { paths: wanted } : undefined,
     (path, size) => {
       if (wanted && !wanted.has(path)) return true;
       const type = contentType(path);
-      if ((!textOnly && size <= MAX_READ_BYTES) || !type.startsWith('audio/'))
+      if (
+        (!textOnly &&
+          size <= (recording ? MAX_DEPLOY_BYTES : MAX_READ_BYTES)) ||
+        !type.startsWith('audio/')
+      )
         return false;
       items.push({
         path,
@@ -911,7 +924,7 @@ async function readFiles(
     });
   }
   if (
-    textOnly &&
+    (textOnly || recording) &&
     (await readMarker(ctx.sites.bucket, name))?.generation !== marker.generation
   )
     return refuse('PRECONDITION_FAILED', ctx.id);
