@@ -1173,7 +1173,7 @@ function AgentEditor({
                         options={[
                           {
                             value: 'owner',
-                            title: 'Owner · Full homelab grants',
+                            title: 'Owner · Full installation grants',
                             note: 'Kubernetes, GitHub, SSH, Talos, sites, Vault, Switchboard, and all tools. Owner-only.',
                             icon: <ShieldCheck />,
                           },
