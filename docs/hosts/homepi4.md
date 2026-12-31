@@ -20,13 +20,14 @@ homepi4 is a Raspberry Pi 4 kiosk at folly that shows [Radio Folly](../apps/radi
 ## What it runs
 
 - Cage, a Wayland kiosk compositor, and Firefox in kiosk mode on `http://radiopi0.lolwtf.ca:8077/studio`, from `nix/services/kiosk.nix`
-- An iperf3 server. [netbench](../apps/netbench.md) targets it at `homepi4.lolwtf.ca`, so that target fails.
+- An iperf3 server. [netbench](../apps/netbench.md) targets its wired address at `homepi4.lolwtf.ca`.
 
 ## Reach
 
 Reach it at `homepi4-wifi.lolwtf.ca` or [`homepi4.<tailnet>`](index.md#reach-a-host).
 
-## Quirks
+## Boot and recovery
 
-- homepi4 uses the hidden `lab` WLAN. Its wired port has no link, so `homepi4.lolwtf.ca` does not answer.
-- The declared configuration disables auto-upgrade. A timer remains enabled on the running generation. See [Repair a kiosk](../runbooks/repair-a-kiosk.md).
+The kiosk uses the hidden `lab` WLAN. Radio Folly accepts the Wi-Fi address of homepi4. Ethernet can provide SSH access during recovery.
+
+Generation 72 runs on the Pi. Generation 73 boots with the firmware device tree and loses Wi-Fi, touch input and VC4 graphics. The kiosk configuration in Git loads the generation's device tree through U-Boot. Auto-upgrade is disabled. The boot checks and automatic recovery need a deployment and a successful boot to establish a healthy generation. See [Repair a kiosk](../runbooks/repair-a-kiosk.md).
