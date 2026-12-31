@@ -56,7 +56,6 @@ export interface Config {
   readonly githubApp: GithubAppConfig | null;
   readonly sshKeyFile: string | null;
   readonly talosconfigFile: string | null;
-  readonly unifi?: UnifiConfig | null;
   readonly web: WebConfig;
   readonly kthxSites?: KthxSitesConfig | null;
   readonly identityDomain?: string;
@@ -67,12 +66,6 @@ export interface Config {
 export interface LeetifyConfig {
   readonly api: string;
   readonly keyFile: string;
-}
-
-export interface UnifiConfig {
-  readonly origin: string;
-  readonly siteId: string;
-  readonly apiKeyFile: string;
 }
 
 export interface WebConfig {
@@ -1115,19 +1108,6 @@ export function readWebConfig(rawEnv: Env): WebConfig {
   };
 }
 
-function readUnifiConfig(env: Env): UnifiConfig | null {
-  const origin = httpUrl(env, 'MATE_UNIFI_ORIGIN');
-  const siteId = env.MATE_UNIFI_SITE_ID?.trim();
-  const apiKeyFile = env.MATE_UNIFI_API_KEY_FILE?.trim();
-  if (!origin && !siteId && !apiKeyFile) return null;
-  if (!origin || !siteId || !apiKeyFile) {
-    throw new ConfigError(
-      'MATE_UNIFI_ORIGIN, MATE_UNIFI_SITE_ID, and MATE_UNIFI_API_KEY_FILE must be set together',
-    );
-  }
-  return { origin: origin.replace(/\/+$/, ''), siteId, apiKeyFile };
-}
-
 function readKthxSitesConfig(env: Env): KthxSitesConfig | null {
   const internalUrl = httpUrl(env, 'MATE_KTHX_INTERNAL_URL');
   if (!internalUrl) return null;
@@ -1196,7 +1176,6 @@ export function readConfig(rawEnv: Env): Config {
     githubApp: githubApp(env, sandbox.checkoutRepo),
     sshKeyFile: env.MATE_SSH_KEY_FILE?.trim() || null,
     talosconfigFile: env.MATE_TALOSCONFIG_FILE?.trim() || null,
-    unifi: readUnifiConfig(env),
     web: readWebConfig(env),
     kthxSites: readKthxSitesConfig(env),
     identityDomain: readIdentityDomain(env),

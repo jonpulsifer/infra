@@ -5,6 +5,7 @@ import { ConfigError } from './config.ts';
 import {
   CHAT_ONLY,
   composePersonalChat,
+  MEMBER_PROFILE,
   type Profile,
   personalChatSlot,
   profileWithin,
@@ -299,7 +300,6 @@ export function mayRun(
         !profile.grants.kube &&
         !profile.grants.ssh &&
         !profile.grants.talos &&
-        !profile.grants.vault &&
         !profile.grants.github
       );
     }
@@ -321,11 +321,22 @@ export function mayRun(
   }
   return legacy?.mode === 'interactive' && profileWithin(profile, legacy);
 }
+function ceilingFor(
+  person: Person | undefined,
+  profiles: ReadonlyMap<string, Profile>,
+): Profile | undefined {
+  if (!person) return undefined;
+  return (
+    profiles.get(person.profile) ??
+    (person.tier === 'member' ? MEMBER_PROFILE : undefined)
+  );
+}
+
 export function profilesFor(
   person: Person,
   profiles: ReadonlyMap<string, Profile>,
 ): string[] {
-  const ceiling = profiles.get(person.profile);
+  const ceiling = ceilingFor(person, profiles);
   if (
     person.tier !== 'owner' &&
     !person.agentAccess &&
@@ -353,7 +364,7 @@ export function personalChatFor(
   return personalChatForSlot(
     person,
     personalChatSlot(profiles),
-    person && profiles.get(person.profile),
+    ceilingFor(person, profiles),
   );
 }
 

@@ -9,8 +9,9 @@ OP_UNIFI_ITEM="${OP_UNIFI_ITEM:-lb532zq5efzs3y3xlfbdk2kace}"
 OP_SSH_ITEM="${OP_SSH_ITEM:-kdtm4q6suztovorkisukvctfme}"
 SSH_HOST="${UNIFI_SSH_HOST:-fml.pulsifer.ca}"
 SITE="${UNIFI_SITE:-default}"
-JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)"
-CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
+HOST_KEY=$(printf '%s' "$HOST" | tr -c '[:alnum:]' '_')
+JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)-${HOST_KEY}"
+CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)-${HOST_KEY}"
 
 die() {
   echo "error: $*" >&2; exit 1

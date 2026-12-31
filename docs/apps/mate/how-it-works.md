@@ -13,7 +13,7 @@ Crew splits control, tool routing, and execution across `mate`, `agentgateway`, 
 
 | Part | Job |
 | --- | --- |
-| `mate` on Old School | Connects chat channels, calls models, manages workers, runs direct voice, radio and UniFi tools, and issues turn credentials. |
+| `mate` on Old School | Connects chat channels, calls models, manages workers, runs direct voice and radio tools, and issues turn credentials. |
 | Worker | Runs `mate-hands --serve` inside an Agent Substrate actor in `ate-workers` (`WorkerPool/crew`). Crew connects over mTLS HTTP/2 CONNECT with WebSocket framing through `atenet-router`. |
 | `agentgateway` | Standalone MCP proxy on both clusters (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`). Serves `weather_*` tools on both clusters and `kthx_*` tools on Old School for `mate`. |
 | `mate-voice` | Connects Discord audio to Crew. Crew owns the gateway session. |
@@ -27,8 +27,8 @@ Crew assigns each caller one of three access tiers: `owner`, `member` or `guest`
 
 | Tier | Who gets it | Capabilities |
 | --- | --- | --- |
-| `owner` | `MATE_OWNER_LOGIN` or registered admins in `clusters/offsite/apps/crew/people.sops.yaml` | Full autonomous homelab operation: lab Kubernetes RBAC, SSH, read-only Talos, GitHub App, 1Password Connect, kthx sites, Switchboard, UniFi read diagnostics, radio and direct voice tools. |
-| `member` | Registered members and any passkey login matching `MATE_MEMBER_DOMAINS` (`pulsifer.ca`) | Personal chat, shared custom agents, MCP tools permitted by their profile, and safe scheduled automations without infrastructure credentials. |
+| `owner` | `MATE_OWNER_LOGIN` or registered admins in `clusters/offsite/apps/crew/people.sops.yaml` | Full autonomous homelab operation: lab Kubernetes RBAC, SSH, read-only Talos, GitHub App, Agent Sandbox 1Password Connect, kthx sites, Switchboard, radio and direct voice tools. |
+| `member` | Registered members and any passkey login matching `MATE_MEMBER_DOMAINS` (`pulsifer.ca`) | Personal chat, own kthx sites, Agent Sandbox 1Password Connect (including the `unifi-network` skill across Folly and Old School), shared custom agents, permitted MCP tools, and scheduled automations without cluster, SSH, Talos or GitHub credentials. |
 | `guest` | Registered guests outside `MATE_MEMBER_DOMAINS` | Chat and explicitly granted non-privileged agents only. |
 
 New `*@pulsifer.ca` logins resolve to the `member` tier automatically without requiring a manual entry in `people.sops.yaml`.
@@ -41,7 +41,7 @@ Each `mate_threads` row keeps its target: Personal chat or a lightweight named c
 
 ## Saved automations
 
-Crew checks the creator's access tier and agent grants before dispatch. An automation can narrow permissions, never widen them. Members can schedule automations that require no cluster, SSH, Talos, vault or GitHub credentials. Each local date has one scheduled slot. Catch-up ends that day. Manual runs do not consume the slot.
+Crew checks the creator's access tier and agent grants before dispatch. An automation can narrow permissions, never widen them. Members can schedule automations that require no cluster, SSH, Talos or GitHub credentials. Each local date has one scheduled slot. Catch-up ends that day. Manual runs do not consume the slot.
 
 Automations and jobs share one execution slot. They cannot take an interactive thread's worker.
 
@@ -135,13 +135,9 @@ Per-agent MCP tool selections set each custom agent's allowed tool set, and per-
 
 Add new MCP backends and authorization rules in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Allow egress in the matching `network-policy.yaml` file and allow ingress from `agentgateway` on in-cluster targets.
 
-## UniFi diagnostics
-
-`apps/mate/src/unifi-read.ts` exposes the read-only `unifi_network` tool inside `mate` on Old School when `MATE_UNIFI_ORIGIN`, `MATE_UNIFI_SITE_ID` and `MATE_UNIFI_API_KEY_FILE` are configured. It performs TLS-verified `GET` requests against the UniFi Network Integration API to inspect site summaries, devices, wired and wireless clients, WLANs and recent events without mutating controller state.
-
 ## Credentials
 
-The model key, GitHub App key, UniFi API key and database credentials stay in Crew's pod. Short-lived sandbox credentials expire according to `MATE_CREDENTIAL_TTL_SECONDS` (1800 seconds on Old School).
+The model key, GitHub App key and database credentials stay in Crew's pod. Short-lived sandbox credentials expire according to `MATE_CREDENTIAL_TTL_SECONDS` (1800 seconds on Old School).
 
 | Grant | Boundary |
 | --- | --- |

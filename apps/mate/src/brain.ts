@@ -171,7 +171,6 @@ import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
-import { type UnifiReader, unifiTool } from './unifi-read.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 import { managesConnectors } from './web-admin.ts';
 import type { AudioTakes } from './web-audio.ts';
@@ -254,7 +253,6 @@ export interface PiBrainDeps {
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
   radio?: Pick<Radio, 'tool' | 'publishingTool'>;
-  unifi?: UnifiReader | null;
   audio?: Pick<AudioTakes, 'add'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
@@ -2394,10 +2392,6 @@ Continue only the interrupted request from the saved conversation. Check the act
       name: ORCHESTRATION_EXTENSION,
       sections: [interventionSection],
       tools: [
-        ...(this.deps.unifi &&
-        (profile.profile.grants.unifi || profile.profile.grants.kube)
-          ? [unifiTool(this.deps.unifi)]
-          : []),
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&

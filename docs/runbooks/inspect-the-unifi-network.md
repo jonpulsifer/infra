@@ -79,22 +79,16 @@ The API commands only read. `ssh` runs any command as `root` on the gateway. Cha
 
 ## Read the Old School console
 
-The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
+The helper caches cookie sessions per console host under `${TMPDIR:-/tmp}`.
 
-1. Delete the login session.
-
-   ```bash
-   rm -f "${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)" "${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
-   ```
-
-2. Use the [Old School gateway](../../clusters/offsite/networking/external-dns/endpoints/gateway.yaml) and its matching read-only Login item. Replace `<item>` with the item ID.
+1. Use the [Old School gateway](../../clusters/offsite/networking/external-dns/endpoints/gateway.yaml) and its matching read-only Login item. Replace `<item>` with the item ID.
 
    ```bash
    export OP_UNIFI_ITEM='<item>'
    export UNIFI_HOST=https://nest.pulsifer.ca
    ```
 
-3. Read the summary.
+2. Read the summary.
 
    ```bash
    .agents/skills/unifi-network/unifi.sh summary
@@ -102,7 +96,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 
    Result: In the `controller` section, `Device` is `UCGMAX`.
 
-4. When you are done, do step 1 again. Then unset `OP_UNIFI_ITEM` and `UNIFI_HOST`.
+3. When you are done, unset `OP_UNIFI_ITEM` and `UNIFI_HOST`.
 
 ## Compare with git
 
@@ -118,7 +112,7 @@ The helper keeps one login session in `${TMPDIR:-/tmp}` for all consoles.
 | `bgp` or `ssh` prints nothing. | The SSH host name does not resolve. | Set `UNIFI_SSH_HOST=<udm>`. |
 | The helper prints `error: could not read UniFi username from op`. | The identity, vault, item or field may be unavailable. | Read the diagnostic and ask the owner to check the vault, item and field. |
 | The helper prints `error: login failed (no CSRF token returned)`. | The console refused the login. | Make sure that `UNIFI_HOST` and `OP_UNIFI_ITEM` name the same console. |
-| `sysinfo` or `summary` shows `Controller : null`. | The login session belongs to another console. | Do step 1 of [Read the Old School console](#read-the-old-school-console). |
+| `sysinfo` or `summary` shows `Controller : null`. | Cached login cookie is stale or expired. | Remove `${TMPDIR:-/tmp}/.unifi-cookies-*` and `${TMPDIR:-/tmp}/.unifi-csrf-*`, then retry. |
 | `integ` prints `error: UNIFI_API_KEY not set`. | `integ` reads the Integration API, which needs an API key. | Set `UNIFI_API_KEY`. |
 
 ## Related

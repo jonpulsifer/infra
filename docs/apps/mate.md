@@ -95,7 +95,7 @@ A PR wake can fire earlier on merge, closure or completion of GitHub Actions. If
 
 GitHub permissions can allow merges and Atlantis applies. Require explicit authorization for production deploys and merges. Instructions cannot restrict a token.
 
-Other grants cover [kthx](kthx.md) sites and apps, [weather](weather.md), read-only [UniFi diagnostics](mate/how-it-works.md#unifi-diagnostics), read-only Talos inspection and [Switchboard](switchboard.md) calls. Switchboard limits destinations and calls.
+Other grants cover [kthx](kthx.md) sites and apps, [weather](weather.md), [UniFi network inspection](../runbooks/inspect-the-unifi-network.md) via the Agent Sandbox vault, read-only Talos inspection and [Switchboard](switchboard.md) calls. Switchboard limits destinations and calls.
 
 ### Screenshots of app previews
 

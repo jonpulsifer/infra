@@ -60,7 +60,6 @@ export interface Grants {
   readonly kthxSites: boolean;
   readonly switchboard: boolean;
   readonly vault: boolean;
-  readonly unifi?: boolean;
 }
 
 export interface Configured {
@@ -225,6 +224,36 @@ export const CHAT_ONLY: Profile = {
     vault: false,
   },
   sandbox: { network: 'mate-sandbox-reader', spares: false },
+  budget: { turnMinutes: null },
+};
+
+export const MEMBER_PROFILE: Profile = {
+  id: 'member',
+  displayName: 'Member',
+  description: 'Build kthx websites and inspect UniFi networks.',
+  mode: 'interactive',
+  preamble: deploymentPreamble,
+  overrides: () => '',
+  model: null,
+  tools: {
+    base: [...BASE_TOOLS],
+    mcp: ['weather_*'],
+    wake: true,
+    recall: true,
+    subagents: 'full',
+    handoff: true,
+    worktree: false,
+  },
+  grants: {
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: true,
+    switchboard: false,
+    vault: true,
+  },
+  sandbox: { network: 'mate-sandbox', spares: false },
   budget: { turnMinutes: null },
 };
 const personalProfiles = new WeakMap<Profile, WeakMap<Profile, Profile>>();

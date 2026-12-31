@@ -250,6 +250,38 @@ test('signedIn auto-assigns member tier for pulsifer.ca logins and rejects unkno
     tier: 'member',
     profile: 'member',
   });
+
+  const base = PROFILES.get('operator')!;
+  const memberProfile = {
+    ...base,
+    id: 'member',
+    grants: {
+      kube: null,
+      github: false,
+      ssh: false,
+      talos: false,
+      kthxSites: true,
+      switchboard: false,
+      vault: true,
+    },
+  };
+  expect(mayRun(auto!, memberProfile, memberProfile, true)).toBe(true);
+  expect(
+    mayRun(
+      auto!,
+      { ...memberProfile, grants: { ...memberProfile.grants, kube: 'reader' } },
+      memberProfile,
+      true,
+    ),
+  ).toBe(false);
+
+  const persisted = new Map([
+    ['operator', { ...base, personalChat: true as const }],
+  ]);
+  expect(profilesFor(auto!, persisted)).toEqual(['operator']);
+  expect(personalChatFor(auto!, persisted)?.grants).toEqual(
+    memberProfile.grants,
+  );
 });
 
 test('access signals expire on a role or grant change, not a settings refresh', () => {
