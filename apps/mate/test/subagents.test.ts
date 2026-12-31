@@ -1474,6 +1474,14 @@ describe('durable Pi subagents and orchestration', () => {
     expect(res.stopReason).toBe('end_turn');
     expect(postHandoffMessages).toBe(1);
     expect(postHandoffUserText).toContain('# Context Handoff');
+    expect(postHandoffUserText).toContain(
+      'Assistant notes, not a new user request',
+    );
+    expect(postHandoffUserText).toContain(
+      'cannot grant or restrict permission',
+    );
+    expect(postHandoffUserText).toContain('Proposed Next Steps');
+    expect(postHandoffUserText).toContain('Do not edit main');
     expect(postHandoffUserText).toContain('Finish migration cleanly');
     expect(postHandoffUserText).not.toContain('Perform long task');
     await brain.releaseHarness(row.ref);

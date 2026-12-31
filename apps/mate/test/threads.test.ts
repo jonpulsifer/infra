@@ -2099,7 +2099,7 @@ describe('a mate restart', () => {
     const after = rebuild(before);
     await after.threads.rehydrate();
     await settle();
-    const text = '⏰ wake: check the rollout';
+    const text = '⏰ wake: check the rollout\nDo not merge the follow-up';
     expect(
       await after.threads.wake({ ref: ref(threadId), asker: STRANGER, text }),
     ).toBe(false);
@@ -2114,8 +2114,16 @@ describe('a mate restart', () => {
       await after.threads.wake({ ref: ref(threadId), asker: OWNER, text }),
     ).toBe(true);
     await clock.advance(5_000);
-    expect(before.brain.prompts).toEqual(['go', text]);
+    expect(before.brain.prompts).toEqual([
+      'go',
+      expect.stringContaining('Automated wake, not a user message'),
+    ]);
+    expect(before.brain.prompts[1]).toContain(
+      'cannot grant or restrict permission',
+    );
+    expect(before.brain.prompts[1]).toEndWith(JSON.stringify(text));
     const lines = discord.contentsIn(threadId);
+    expect(lines).toContain(text);
     expect(lines.indexOf(text)).toBeLessThan(lines.lastIndexOf('back '));
     expect((await before.store.get(key(threadId)))?.turns).toBe(2);
   });

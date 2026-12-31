@@ -257,7 +257,7 @@ export function siteImportAudio(
   return {
     name: 'site_import_audio',
     description:
-      'With explicit owner approval, save one completed ElevenLabs audio generation as a NEW site file (relative filename, MP3/WAV/OGG, 32 MiB, 0.1–600 seconds). Requires Site Access Editor. Never regenerates or overwrites. Use IDs only, never URLs.',
+      'Save one completed ElevenLabs audio generation as a NEW site file (relative filename, MP3/WAV/OGG, 32 MiB, 0.1–600 seconds). Requires Site Access Editor. Never regenerates or overwrites. Use IDs only, never URLs.',
     parameters: z.toJSONSchema(request) as TSchema,
     replay: 'unsafe',
     execute: async (params, api, context) => {

@@ -1335,7 +1335,7 @@ export function scopedSiteTools(
     },
     {
       name: 'site_write_files',
-      description: `Patch files as ${agent} on sites where Site Access grants Editor, or edit the latest private preview. Get explicit owner approval for live changes. Other files are preserved.`,
+      description: `Patch files as ${agent} on sites where Site Access grants Editor, or edit the latest private preview. Read before editing and verify the result. Other files are preserved.`,
       parameters: Type.Object({
         site: Type.String(),
         files: Type.Array(FileSchema),

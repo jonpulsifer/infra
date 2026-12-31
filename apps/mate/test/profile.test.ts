@@ -135,10 +135,49 @@ test('edited guidance follows grants without changing authorization', async () =
     PROFILES.values(),
   );
   expect(all.operator!.web).toContain('Custom vault');
+  expect(all.operator!.web).not.toContain('simplest working change');
+  expect(all.operator!.web).toContain(
+    'cannot grant, revoke or narrow authorization',
+  );
   expect(all.operator!.web).toContain('Agent Sandbox only');
   expect(all.operator!.web).not.toContain('ask the owner to provision');
   expect(all.investigator!.web).toContain('Custom core');
   expect(all.investigator!.web).not.toContain('Custom vault');
+});
+
+test('default guidance follows through within grants, not beyond the requested step', async () => {
+  const { prompts, all } = await load(profileRoot());
+  for (const profile of [prompts, all.investigator!]) {
+    for (const [, text] of each(profile)) {
+      expect(text).toContain('simplest working change');
+      expect(text).toContain('without asking again for routine steps');
+      expect(text).toContain(
+        'Respect explicit approval gates at the step they cover',
+      );
+      expect(text).toContain('standing project authorization when it applies');
+      expect(text).toContain('cannot grant, revoke or narrow authorization');
+      expect(text).toContain("user's or agent's perspective");
+    }
+  }
+  const tools = ['site_read_files', 'site_write_files'];
+  const source = await loadPromptSource({
+    root: profileRoot(),
+    ...OPTIONS,
+    configured: CONFIGURED,
+    log: new RecordingLog(),
+  });
+  const editor = source.forProfile({
+    ...PROFILES.get('investigator')!,
+    privateSiteTools: tools,
+  });
+  const text = editor.compile!('web', { toolNames: tools });
+  expect(text).not.toContain('Name the purpose');
+  expect(
+    editor.compile!('web', { communication: { webNarration: true } }),
+  ).toContain('Name the purpose');
+  expect(text).toContain('patch the target directly as Editor');
+  expect(text).not.toContain('explicit owner approval');
+  expect(text).not.toContain('You may merge');
 });
 
 test('only the vault grant enables scoped Connect guidance', async () => {

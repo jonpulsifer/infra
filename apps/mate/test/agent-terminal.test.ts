@@ -154,7 +154,20 @@ test('agent commands verify the fleet account and current grant, return only str
       kiosk.execute(shell, api, BACKGROUND_CONTEXT),
     ).rejects.toThrow();
     await kiosk.execute({}, api, BACKGROUND_CONTEXT);
-    expect(commands[2]?.at(-1)).toContain('try-restart cage-tty1.service');
+    expect(commands[2]?.at(-1)).toContain(
+      'http://radiopi0.lolwtf.ca:8077/studio',
+    );
+    expect(commands[2]?.at(-1)).toContain(
+      '&& sudo -n systemctl try-restart cage-tty1.service',
+    );
+    expect(targets.at(-1)).toBe(`crew-rex:${host}`);
+    revoke = true;
+    expect((await kiosk.execute({}, api, BACKGROUND_CONTEXT)).isError).toBe(
+      true,
+    );
+    expect(commands).toHaveLength(3);
+    allow = true;
+    revoke = false;
     expect(commands[2]?.at(-1)).not.toMatch(
       /radio-folly.service|\/cmd\/|reboot|ssh /,
     );

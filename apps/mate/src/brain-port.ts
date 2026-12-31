@@ -34,6 +34,7 @@ export interface BrainSession {
 }
 
 export interface TurnContext {
+  readonly wake?: true;
   readonly steer?: (
     admit: (id: string, text: string) => Promise<boolean>,
   ) => Promise<void>;

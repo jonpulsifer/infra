@@ -11,10 +11,12 @@ import {
   deliveryUpdate,
 } from './delivery.ts';
 import type { DeliveryRecords } from './delivery-store.ts';
-import { permissionsForEntry } from './github-policy.ts';
+import { narrowSitePolicy, permissionsForEntry } from './github-policy.ts';
 import { mayRun, type PersonEntry } from './people.ts';
 import { contributes } from './personal-github.ts';
-import type { Profile } from './profiles.ts';
+import { authorizationId, type Profile } from './profiles.ts';
+import { RADIO_TOOL } from './radio.ts';
+import type { KthxSitesClient } from './site-tools.ts';
 import {
   type AdminControl,
   managesConnectors,
@@ -23,6 +25,8 @@ import {
 
 export interface CrewAccess {
   profiles?: ReadonlyMap<string, Profile>;
+  preview?: (profile: Profile) => { identity: string; tools: string[] };
+  sites?: Pick<KthxSitesClient, 'listSites'> | null;
   deliveries?: DeliveryRecords;
   thread?: string;
   turnKey?: AbortSignal;
@@ -42,9 +46,15 @@ const schemas = {
     'Only on explicit request, follow a recorded revision from its private planning thread or cancel an existing follow-up. First look up version and follow.control. Provide build for a post-merge push workflow. Read-only checkout checks and private reminders only; no authorization, verification or dispatch. Do not publish or delegate.',
   ),
   kthx_crewVerifyAgent: z
-    .strictObject({ id: agentId })
+    .strictObject({
+      id: agentId,
+      site: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+        .optional(),
+    })
     .describe(
-      'Inspect scoped settings and unavailable tools without reading any files.',
+      'Inspect a runnable agent’s private web tools, identity and grants, even if not editable. Optionally check Site Access for one named site. No file reads or actions. Turn checks still apply.',
     ),
   kthx_crewInspectGithub: z
     .strictObject({ id: agentId })
@@ -54,7 +64,7 @@ const schemas = {
   kthx_crewList: z
     .strictObject({})
     .describe(
-      'List Crew agents, editable scoped defaults and restricted schedule summaries.',
+      'List inspectable agent IDs, editable scoped defaults and restricted schedule summaries.',
     ),
   kthx_crewListAutomations: z
     .strictObject({})
@@ -82,17 +92,64 @@ const schemas = {
 };
 export const crewToolNames = Object.keys(schemas);
 type Name = keyof typeof schemas;
+
+function isOperator(access?: CrewAccess): access is CrewAccess {
+  return (
+    !!access?.admin.isAdmin(access.person) &&
+    managesConnectors(access.admin, access.person) &&
+    access.person.profile === access.admin.crewOperator?.()
+  );
+}
+
+function interactiveAgent({ profiles, person }: CrewAccess, id: string) {
+  const profile = profiles?.get(id);
+  if (
+    profile?.mode === 'interactive' &&
+    !profile.personalChat &&
+    !profile.team &&
+    authorizationId(profile) === id &&
+    mayRun(person, profile, profiles?.get(person.profile))
+  )
+    return profile;
+}
+
+async function siteRole(
+  sites: CrewAccess['sites'],
+  profile: Profile,
+  identity: string,
+  site: string,
+) {
+  const policy = profile.siteAccess;
+  if (policy?.allowedSites && !policy.allowedSites.includes(site))
+    return 'none';
+  if (!sites) return 'unknown';
+  let after: string | undefined;
+  const seen = new Set<string>();
+  do {
+    const page = await sites.listSites(
+      { ownerLogin: identity, principalKind: 'agent', role: 'member' },
+      'accessible',
+      after,
+    );
+    const found = page.items.find((item) => item.name === site);
+    if (found)
+      return found.role
+        ? narrowSitePolicy(policy ?? {}, { maxRole: found.role }).maxRole
+        : 'unknown';
+    after = page.next ?? undefined;
+    if (after && seen.has(after)) return 'unknown';
+    if (after) seen.add(after);
+  } while (after);
+  return 'none';
+}
+
 export async function command(
   access: CrewAccess | undefined,
   name: Name,
   args: unknown,
   refresh?: (tx?: SQL) => Promise<CrewAccess | undefined>,
 ) {
-  if (
-    !access?.admin.isAdmin(access.person) ||
-    !managesConnectors(access.admin, access.person) ||
-    access.person.profile !== access.admin.crewOperator?.()
-  )
+  if (!isOperator(access))
     throw Error(
       'Crew administrator with connector and default agent access required',
     );
@@ -165,21 +222,55 @@ export async function command(
           : [],
     };
   }
-  if (
-    name === 'kthx_crewVerifyAgent' &&
-    admin.scopedSettings &&
-    admin.scopedOptions
-  ) {
-    const { id } = schemas[name].parse(args);
-    const settings = admin.scopedSettings(id);
-    const available = admin.scopedOptions(person);
+  if (name === 'kthx_crewVerifyAgent') {
+    const { id, site } = schemas[name].parse(args);
+    const editable = !!admin.isScopedAgent?.(id);
+    const profile = interactiveAgent(access, id);
+    if (!profile || !access.preview) throw Error('Unavailable');
+    const preview = access.preview(profile);
+    const settings = editable ? admin.scopedSettings?.(id) : undefined;
+    const available = editable ? admin.scopedOptions?.(person) : undefined;
+    const requested = settings?.tools ?? [
+      ...(profile.privateSiteTools ?? []),
+      ...(profile.privateMcp ?? []),
+      ...(profile.radioPublishing || profile.radio ? [RADIO_TOOL] : []),
+    ];
+    let role: string | undefined;
+    if (site) {
+      role = await siteRole(
+        access.sites,
+        profile,
+        preview.identity,
+        site,
+      ).catch(() => 'unknown');
+      const current = await refresh?.();
+      if (
+        refresh &&
+        (!isOperator(current) ||
+          current.person.id !== person.id ||
+          current.turnKey !== access.turnKey ||
+          current.turnKey?.aborted ||
+          current.thread !== access.thread ||
+          interactiveAgent(current, id) !== profile)
+      )
+        throw Error('Access changed');
+    }
     return {
       id,
+      editable,
+      identity: preview.identity,
+      privateWebTools: preview.tools,
+      profileGrants: profile.grants,
+      terminalHosts: profile.terminalHosts ?? [],
+      radio: profile.radioPublishing
+        ? 'direct'
+        : profile.radio
+          ? 'approval'
+          : 'off',
+      ...(site && { site, siteRole: role }),
       settings,
       available,
-      unavailableTools: settings.tools?.filter(
-        (n) => !available.tools.includes(n),
-      ),
+      unavailableTools: requested.filter((n) => !preview.tools.includes(n)),
     };
   }
   if (name === 'kthx_crewListAutomations' && automations) {
@@ -203,6 +294,9 @@ export async function command(
     schemas[name].parse(args);
     const catalogue = admin.agents?.();
     return {
+      inspectable: [...(profiles?.keys() ?? [])].filter((id) =>
+        interactiveAgent(access, id),
+      ),
       available: admin.scopedOptions?.(person),
       models: catalogue?.models,
       readonlyRoles: catalogue?.subagentRoles
@@ -279,12 +373,11 @@ export function crewTools(
       execute: async (args, api) => {
         if (api.conversationId !== ROOT_CONVERSATION_ID)
           throw Error('Root conversation required');
+        let current: CrewAccess | undefined;
         try {
-          const result = await command(
-            await access(name),
-            name,
-            args,
-            async (tx) => access(name, tx),
+          current = await access(name);
+          const result = await command(current, name, args, async (tx) =>
+            access(name, tx),
           );
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
@@ -293,7 +386,11 @@ export function crewTools(
             output: [
               {
                 type: 'text',
-                text: 'Crew request denied, invalid or unavailable. Check current state before retrying.',
+                text: !current
+                  ? 'Crew administration requires a direct owner turn in an unshared Personal chat with the tool enabled.'
+                  : name === 'kthx_crewVerifyAgent'
+                    ? 'Inspection unavailable. Check the inspectable IDs in kthx_crewList and current access. This is not proof of a missing grant.'
+                    : 'Crew request denied, invalid or unavailable. Check current state before retrying.',
               },
             ],
           };

@@ -3,8 +3,7 @@ import { createHash } from 'node:crypto';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
 import type { ToolExecutionApi } from '@earendil-works/pi-durable';
 import type { ExecutionEnv } from '@earendil-works/pi-durable/env';
-import { discoTools } from '../src/disco.ts';
-import type { RexGrant } from '../src/rex-tool.ts';
+import { siteExportWav } from '../src/disco.ts';
 
 const input = {
   source: 'preview',
@@ -28,7 +27,7 @@ wav.write('data', 36);
 wav.writeUInt32LE(wav.length - 44, 40);
 const sha256 = createHash('sha256').update(wav).digest('hex');
 const source = 'private-worker-source';
-function studio(mode = '', grant?: RexGrant) {
+function studio(mode = '') {
   const writes: unknown[] = [];
   const reads: unknown[] = [];
   const commands: unknown[] = [];
@@ -60,7 +59,7 @@ function studio(mode = '', grant?: RexGrant) {
       return ok();
     },
   } as unknown as ExecutionEnv;
-  const [save, reload] = discoTools(
+  const save = siteExportWav(
     {
       async readFiles(who, name, paths, textOnly) {
         reads.push([who.ownerLogin, name, paths, textOnly]);
@@ -111,7 +110,6 @@ function studio(mode = '', grant?: RexGrant) {
       },
     },
     () => sandbox,
-    () => grant,
     () => async () => {
       if (!authorized) throw Error('revoked');
     },
@@ -122,9 +120,7 @@ function studio(mode = '', grant?: RexGrant) {
     commands,
     cleaned: () => cleaned,
     run: (args: Record<string, unknown> = input) =>
-      save!.execute(args, api, BACKGROUND_CONTEXT),
-    reload: (args: Record<string, unknown> = {}) =>
-      reload!.execute(args, api, BACKGROUND_CONTEXT),
+      save.execute(args, api, BACKGROUND_CONTEXT),
   };
 }
 
@@ -213,19 +209,9 @@ test('refuses wrong access, visibility, collisions, invalid WAVs, revoked grants
   }
 });
 
-test('display reload demands a kiosk-specific approval and live editor access', async () => {
-  let called = 0;
-  const action = async () => {
-    called++;
-    return 'ok';
-  };
-  expect(await studio('', action).reload()).toMatchObject({ isError: true });
-  const kiosk = Object.assign(action, { kiosk: true as const });
-  await expect(studio('viewer', kiosk).reload()).rejects.toThrow();
-  await expect(studio('', kiosk).reload({ command: 'ls' })).rejects.toThrow();
-  expect(called).toBe(0);
-  expect(JSON.stringify(await studio('', kiosk).reload())).toContain(
-    'Submitted',
-  );
-  expect(called).toBe(1);
+test('site file permissions never provide a host command or display control', async () => {
+  const f = studio();
+  await expect(f.run({ ...input, command: 'ls' })).rejects.toThrow();
+  expect(f.commands).toHaveLength(0);
+  expect(f.writes).toHaveLength(0);
 });

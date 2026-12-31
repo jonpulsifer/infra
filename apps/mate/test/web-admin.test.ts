@@ -1417,7 +1417,17 @@ describe('web admin API', () => {
       admin: (id) => people.get(id),
       isScopedAgent: admin.isScopedAgent,
     });
-    const access = { admin, person: people.get('jo')!, automations };
+    const person = people.get('jo')!;
+    const access = {
+      admin,
+      person,
+      automations,
+      profiles: agents.profiles,
+      preview: () => ({
+        identity: 'disco-agent@kthx.dev',
+        tools: admin.scopedOptions!(person).tools,
+      }),
+    };
     const create = (id: string, settings: unknown) =>
       command(access, 'kthx_crewSaveAgent', { id, settings });
     await create('helper', {});

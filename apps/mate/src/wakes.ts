@@ -395,7 +395,7 @@ const WAKE_PARAMETERS = Type.Object({
     Type.String({
       maxLength: NOTE_LIMIT,
       description:
-        'What to do when woken. The woken turn starts with it and the thread shows it, so name the work, the branch or PR, and what to check, one item to a line. Defaults to PR triage with pr; otherwise required unless cancel.',
+        'Assistant reminder shown in the thread. Name the work, branch or PR and next check. Do not infer approvals or restrictions. Defaults to PR triage with pr; otherwise required unless cancel.',
     }),
   ),
   pr: Type.Optional(
@@ -445,7 +445,7 @@ export function wakeTool(
           note:
             args.note ??
             (args.pr
-              ? `Run mise run pr:inspect ${args.pr} --json. Follow the original request and permissions, address failing checks and review feedback within scope, and report the result.`
+              ? `Run mise run pr:inspect ${args.pr} --json. Address failures and review feedback in scope. Follow current user and project instructions through authorized delivery and verify the requested outcome.`
               : ''),
           pr: args.pr ?? null,
         });

@@ -218,9 +218,10 @@ test('uses default guardrails when unset and returns null for unpriced usage', a
     text: 'Preview',
     costUsd: null,
   });
-  expect(JSON.stringify(calls[0]?.context.messages[0])).toContain(
-    DEFAULT_GUARDRAILS,
-  );
+  expect(calls[0]?.context.messages[0]).toMatchObject({
+    role: 'system',
+    content: expect.stringContaining(DEFAULT_GUARDRAILS),
+  });
 });
 
 test('redacts provider and configuration failures and refuses tool calls', async () => {

@@ -154,6 +154,27 @@ describe('the transcript', () => {
     ]);
   });
 
+  test('a checkpoint, handoff or reminder is not an owner decision', () => {
+    const records = [
+      ['pi.user', 'Merge and carry on'],
+      ['pi.user', '⏰ PR #7 checks finished\nNo follow-up merge'],
+      ['mate.wake', 'Stop'],
+      ['mate.resume', 'Resume'],
+      ['pi.reset', 'Do not merge the follow-up'],
+      ['pi.compaction', 'Owner approval required'],
+      ['pi.user', 'Hold the rollout'],
+    ] as const;
+    const messages = records.flatMap(([kind, text]) =>
+      entryMessages(JSON.stringify({ kind, model: [user(text)] })),
+    );
+    expect(renderTranscript(messages).split('\n')).toEqual([
+      'owner: Merge and carry on',
+      'reminder: ⏰ PR #7 checks finished',
+      '  No follow-up merge',
+      'owner: Hold the rollout',
+    ]);
+  });
+
   test('marks a failed result and leaves system messages out', () => {
     const text = renderTranscript([
       { role: 'system', content: 'mate prompt', timestamp: NOW } as Message,
@@ -328,6 +349,7 @@ describe('the tools', () => {
       await run(RECALL_THREADS_TOOL, { since }, reader);
       await run(RECALL_THREADS_TOOL, { since, report: 'tool_usage' }, reader);
       await run(RECALL_THREAD_TOOL, { key }, reader);
+      await run(RECALL_THREAD_TOOL, { key: 'current' }, reader);
       expect(src.asked).toEqual([]);
     }
     await denied(
@@ -358,6 +380,8 @@ describe('the tools', () => {
       );
       await run(RECALL_THREADS_TOOL, { since, report: 'tool_usage' }, reader);
       expect(src.asked.at(-1)).toBe(key);
+      await run(RECALL_THREAD_TOOL, { key: 'current' }, reader);
+      expect(src.asked.at(-1)).toBe(row.key);
       src.asked.length = 0;
       await members.upsert({
         threadKey: row.key,
