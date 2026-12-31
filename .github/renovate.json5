@@ -404,6 +404,12 @@
       updateNotScheduled: false,
     },
     {
+      description: 'The Android-only Tailscale release has no Linux ARM64 archive',
+      matchFileNames: ['.github/workflows/nixos-deploy.yaml'],
+      matchDepNames: ['tailscale/tailscale'],
+      allowedVersions: '!/^v?1\\.106\\.7$/',
+    },
+    {
       description: 'mise: NixOS module and sandbox image move together',
       matchDepNames: ['jdx/mise'],
       groupName: 'mise',
