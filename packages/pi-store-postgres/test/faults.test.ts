@@ -22,7 +22,7 @@ let proxied: SQL;
 
 beforeEach(() => {
   proxy = new FaultProxy(database().url);
-  proxied = new SQL(proxy.url, { max: 1 });
+  proxied = new SQL(proxy.url, { max: 1, prepare: false });
 });
 
 afterEach(async () => {
