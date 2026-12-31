@@ -9,11 +9,11 @@ let
   assets = {
     x86_64-linux = {
       arch = "x64";
-      hash = "sha256-oZUUs+gT1TUqU5k3Lc+7Eo0wQUKUkfLXQwkSU+8feA4=";
+      hash = "sha256-OwrviMO+4pRUuy3AUEA5VeV1Yz7yF6d9K9LgCwrMrgs=";
     };
     aarch64-linux = {
       arch = "arm64";
-      hash = "sha256-wR1tT887WexeNNcjheQyE/T2voimahHPVuiH0jsMJtI=";
+      hash = "sha256-VQBfTQoWGXlZG4f6GSBz2/8avP/oaXbVHucfukSA6H8=";
     };
   };
   system = stdenvNoCC.hostPlatform.system;

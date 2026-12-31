@@ -17,6 +17,12 @@ let
   namesWhere = pred: attrs: lib.attrNames (lib.filterAttrs (_: pred) attrs);
 in
 {
+  mise-x86_64 = (pkgs.callPackage ./mise.nix { }).src;
+  mise-aarch64 =
+    (nixosConfigurations.homepi4.pkgs.callPackage ./mise.nix {
+      inherit (pkgs) fetchurl;
+    }).src;
+
   fleet-hosts-evaluate = pkgs.runCommand "check-fleet-hosts-evaluate" {
     drvPaths = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
