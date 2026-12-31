@@ -2,7 +2,7 @@
 set -eu
 
 usage() {
-  echo 'usage: radioctl [state|stations|station/0..2|start|stop|play|next|prev|vol/0..100|up|down|talk]' >&2
+  echo 'usage: radioctl [state|stations|station/0..2|album/mack|album/vol2|start|stop|play|next|prev|vol/0..100|up|down|talk]' >&2
   exit 2
 }
 
@@ -14,7 +14,7 @@ case "$action" in
     method=GET
     path=$action
     ;;
-  station/[012] | start | stop | play | next | prev | vol/[0-9] | vol/[1-9][0-9] | vol/100 | up | down | talk)
+  station/[012] | album/mack | album/vol2 | start | stop | play | next | prev | vol/[0-9] | vol/[1-9][0-9] | vol/100 | up | down | talk)
     method=POST
     path=cmd/$action
     ;;

@@ -6,6 +6,7 @@ import type {
 import type { SQL } from 'bun';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
+import { audioSeconds } from './audio-import.ts';
 import type { KthxSitesClient } from './site-tools.ts';
 import type { AudioTakes } from './web-audio.ts';
 
@@ -38,8 +39,47 @@ const program = z.strictObject({
   dayOnly: names,
   songsPerBreak: z.number().int().min(2).max(12),
 });
+const cut = z.string().regex(/^(?:[012]|[a-z][a-z0-9-]{0,47})$/);
+const order = z.array(cut).min(1).max(128);
+const catalogue = z.object({
+  version: z.literal(1),
+  timeZone: z.literal('America/Halifax'),
+  dayHours: z.tuple([z.literal(8), z.literal(21)]),
+  songsPerBreak: program.shape.songsPerBreak,
+  songsBetweenLinks: z.number().int().min(1).max(12),
+  stations: z
+    .array(z.object({ id: z.number(), name: z.string(), rotation: order }))
+    .length(3),
+  dayOnly: z.array(cut),
+  ads: order,
+  links: z.record(cut, cut),
+  volumes: z
+    .array(
+      z.object({
+        id: z.enum(['mack', 'vol2']),
+        title: z.string().min(1).max(96),
+        order,
+        pauseAfter: z.record(cut, z.number().int().min(1).max(10)),
+      }),
+    )
+    .length(2),
+  assets: z.record(
+    cut,
+    z.object({
+      kind: z.enum(['music', 'ad', 'dj']),
+      title: z
+        .string()
+        .min(1)
+        .max(96)
+        .regex(/^[^<>"`\p{C}]+$/u),
+      src: z.string().regex(/^(?:audio\/|vol2\/)?[a-z0-9-]+\.(mp3|wav)$/),
+      wavBytes: z.number().int().optional(),
+    }),
+  ),
+});
 const request = z.strictObject({
   action: z.enum(['status', 'listen', 'preview', 'publish', 'rollback']),
+  household: z.literal(true).optional(),
   track: id.optional(),
   program: program.optional(),
   expected: z
@@ -171,6 +211,106 @@ export class Radio {
     return { assets, blobs };
   }
 
+  private async household() {
+    const caller = {
+      ownerLogin: RADIO_PRINCIPAL,
+      principalKind: 'agent',
+      role: 'member',
+    } as const;
+    const read = async (site: string, path: string, generation?: string) => {
+      const r = await this.sites.readFiles(caller, site, [path]);
+      const [file] = r.files;
+      check(
+        r.name === site &&
+          r.visibility === (site === INBOX ? 'private' : 'household') &&
+          (!generation || r.generation === generation) &&
+          r.files.length === 1 &&
+          file?.path === path &&
+          file.content,
+      );
+      return file;
+    };
+    const pin = await read(INBOX, 'household.json');
+    const { generation } = z
+      .strictObject({ generation: z.string().regex(/^\d{1,20}$/) })
+      .parse(JSON.parse(pin.content!));
+    const source = await read('radio-folly', 'program.json', generation);
+    const p = catalogue.parse(JSON.parse(source.content!));
+    const stations = p.stations.map((station, i) => {
+      check(
+        station.id === i &&
+          station.name ===
+            ['Kettle & Keys', 'Porch Lights', 'Sleepy Circuits'][i] &&
+          station.rotation.some((k) => !p.dayOnly.includes(k)),
+      );
+      return station.rotation;
+    });
+    const songs = new Set(stations.flat());
+    for (const list of [...stations, p.ads, p.dayOnly])
+      check(new Set(list).size === list.length);
+    for (const k of songs) check(p.assets[k]?.kind === 'music');
+    for (const k of p.dayOnly) check(songs.has(k));
+    for (const k of p.ads) check(p.assets[k]?.kind === 'ad');
+    for (const [k, v] of Object.entries(p.links))
+      check(songs.has(k) && p.assets[v]?.kind === 'dj');
+    const used = new Set([...songs, ...p.ads, ...Object.values(p.links)]);
+    check(new Set(p.volumes.map((v) => v.id)).size === 2);
+    for (const v of p.volumes) {
+      for (const k of v.order) {
+        check(Object.hasOwn(p.assets, k));
+        used.add(k);
+      }
+      for (const k of Object.keys(v.pauseAfter)) check(v.order.includes(k));
+    }
+    check(used.size === Object.keys(p.assets).length && used.size <= 128);
+    const blobs = new Map<string, Buffer>();
+    const assets = [];
+    let total = 0;
+    for (const [id, { kind, title, src, wavBytes }] of Object.entries(
+      p.assets,
+    )) {
+      check(title.trim() === title);
+      const file = await read('radio-folly', src, generation);
+      total += file.size;
+      check(
+        file.encoding === 'base64' &&
+          file.size <= 32 * 1024 * 1024 &&
+          total <= 256 * 1024 * 1024 &&
+          (wavBytes === undefined || wavBytes === file.size),
+      );
+      const data = Buffer.from(file.content!, 'base64');
+      check(
+        data.length === file.size &&
+          audioSeconds(data, src) <= (kind === 'music' ? 600 : 120),
+      );
+      const sha256 = sha(data);
+      blobs.set(sha256, data);
+      assets.push({
+        id,
+        kind,
+        title,
+        format: src.endsWith('.wav') ? 'wav' : 'mp3',
+        bytes: data.length,
+        sha256,
+      });
+    }
+    const { volumes, ads, links, dayOnly, songsPerBreak, songsBetweenLinks } =
+      p;
+    const manifest = JSON.stringify({
+      version: 2,
+      assets,
+      stations,
+      volumes,
+      ads,
+      links,
+      dayOnly,
+      songsPerBreak,
+      songsBetweenLinks,
+    });
+    check(Buffer.byteLength(manifest) <= 65536);
+    return { manifest, blobs, preview: sha(manifest) };
+  }
+
   private async prepare(plan: z.infer<typeof program>) {
     validate(plan);
     const { assets, blobs } = await this.load(plan.assets);
@@ -199,6 +339,10 @@ export class Radio {
   ) {
     check(await authorize());
     const input = request.parse(args);
+    check(
+      !input.household ||
+        (!input.program && ['preview', 'publish'].includes(input.action)),
+    );
     const [current, previous] = await this
       .sql`SELECT revision::text AS id, manifest FROM mate_radio ORDER BY revision DESC LIMIT 2`;
     const revision = current?.id ?? '0';
@@ -229,7 +373,9 @@ export class Radio {
     const candidate =
       input.action === 'rollback'
         ? null
-        : await this.prepare(program.parse(input.program));
+        : input.household
+          ? await this.household()
+          : await this.prepare(program.parse(input.program));
     if (input.action === 'preview' && candidate)
       return {
         revision,
@@ -267,7 +413,7 @@ export class Radio {
     return {
       name: RADIO_TOOL,
       description:
-        'Program Radio Folly directly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the program, then publish with expected=revision and preview hash, or rollback with expected=revision. Status reads the feed.',
+        'Use household=true without program for preview and publish of the approved household catalogue including both volumes. Legacy overlays:  IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the program, then publish with expected=revision and preview hash, or rollback with expected=revision. Status reads the feed.',
       parameters: z.toJSONSchema(request, {
         target: 'draft-7',
         io: 'input',
@@ -299,7 +445,7 @@ export class Radio {
     return {
       name: RADIO_TOOL,
       description:
-        'Program the physical Radio Folly feed using approved radio-folly-inbox MP3 IDs without extensions (2 MiB each, 32 MiB total). Three ordered station lists prepend music to local songs. Links map music IDs to DJ IDs. Read status, preview the complete program, then publish the same program with expected=revision and preview hash. Rollback uses expected=revision. Changes are immediate on the feed, not proof the speaker synced. Check status before retrying.',
+        'Use household=true without program for preview and publish of the approved household catalogue including both volumes. Legacy overlays: program the physical Radio Folly feed using approved radio-folly-inbox MP3 IDs without extensions (2 MiB each, 32 MiB total). Three ordered station lists prepend music to local songs. Links map music IDs to DJ IDs. Read status, preview the complete program, then publish the same program with expected=revision and preview hash. Rollback uses expected=revision. Changes are immediate on the feed, not proof the speaker synced. Check status before retrying.',
       parameters: z.toJSONSchema(publishingRequest, {
         target: 'draft-7',
         io: 'input',
@@ -361,7 +507,11 @@ export class Radio {
       return row
         ? new Response(row.data, {
             headers: {
-              'Content-Type': manifest ? 'application/json' : 'audio/mpeg',
+              'Content-Type': manifest
+                ? 'application/json'
+                : Buffer.from(row.data).toString('ascii', 0, 4) === 'RIFF'
+                  ? 'audio/wav'
+                  : 'audio/mpeg',
               'Cache-Control': 'private, no-store',
               'X-Content-Type-Options': 'nosniff',
             },

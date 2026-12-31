@@ -212,6 +212,27 @@ studio adds songs before each local rotation, adds spots before local ads and
 links recorded DJ introductions to studio songs. It cannot switch on the
 speaker, run a command or replace anything in `air/`.
 
+### Sync the household catalogue
+
+Keep the inbox private and grant Disco Studio Viewer there. The inbox owner
+pins the reviewed household site generation as a string in `household.json`
+(`{"generation":"123"}`). This pins the whole release, not just `program.json`.
+Do not copy the recordings or publish the inbox. Disco needs read access to
+both sites. Deploy kthx, Crew and the player before publishing.
+
+Preview with `action: "preview", household: true` without a `program` argument.
+Review the manifest, then publish with `action: "publish", household: true`,
+`expected` and `preview` from that preview. Any household edit needs a new
+pin and preview. Each read selects one recording (32 MiB per recording,
+256 MiB total). Use MP3 or mono/stereo integer PCM WAV. Reserve 1 GiB free
+on the Pi for the current, previous and incoming generations.
+
+The catalogue replaces the local rotations, not the local files. Pip still
+uses the local weather clips. Tap the rack meter or use `./radioctl album/mack`
+or `./radioctl album/vol2` to play a volume in order, including pauses, then
+return to the selected station. Retune to leave a volume early. The legacy
+MP3 overlay workflow below remains available for older programs.
+
 ### One-time owner setup
 
 1. Release the console proxy and Crew from git. Crew migration 40 stores the

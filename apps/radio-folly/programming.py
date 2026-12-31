@@ -64,6 +64,11 @@ class Rotation:
             self.ads[:0] = map(studio, program['ads'])
             self.links.update({studio(k): studio(v) for k, v in program['links'].items()})
             self.songs_per_break = program['songsPerBreak']
+            if program['version'] == 2:
+                self.stations = [list(map(studio, station)) for station in program['stations']]
+                self.ads = list(map(studio, program['ads']))
+        self.cadence = (program or {}).get('songsBetweenLinks', 2)
+        self.volumes = {v['id']: v for v in (program or {}).get('volumes', [])}
         self.cuts = [0] * len(STATIONS)
         self.opened = set()
         self.songs = self.spot = self.since_link = 0
@@ -89,7 +94,7 @@ class Rotation:
             self.spot = (self.spot + 1) % len(self.ads)
             self.songs = 0
             return spot, True
-        if song in self.links and (opening or self.since_link >= 2):
+        if song in self.links and (opening or self.since_link >= self.cadence):
             self.since_link = 0
             return self.links[song], True
         return song, False

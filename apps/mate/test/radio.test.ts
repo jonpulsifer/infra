@@ -343,3 +343,105 @@ test('listen validates one inbox MP3 and rechecks access before attaching privat
   expect(await radio.pending(studio)).toBeNull();
   expect(await run({ action: 'status' })).toEqual(before);
 });
+
+test('household publication pins private approval, full WAV and exact rotation', async () => {
+  const wav = Buffer.alloc(44 + 32000 * 4 * 24);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(32000, 24);
+  wav.writeUInt32LE(128000, 28);
+  wav.writeUInt16LE(4, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  const catalogue = {
+    version: 1,
+    timeZone: 'America/Halifax',
+    dayHours: [8, 21],
+    songsPerBreak: 4,
+    songsBetweenLinks: 2,
+    dayOnly: [],
+    links: {},
+    ads: ['ad'],
+    stations: ['Kettle & Keys', 'Porch Lights', 'Sleepy Circuits'].map(
+      (name, id) => ({ name, id, rotation: ['0'] }),
+    ),
+    volumes: ['mack', 'vol2'].map((id) => ({
+      id,
+      title: id,
+      order: ['ad', '0'],
+      pauseAfter: { ad: 2 },
+    })),
+    assets: {
+      '0': { title: 'A & B', kind: 'music', src: 'vol2/a.wav' },
+      ad: { title: 'Spot', kind: 'ad', src: 'audio/ad.mp3' },
+    },
+  };
+  let generation = '5';
+  const radio = new Radio(
+    database().sql,
+    {
+      readFiles: async (_, name, paths) => {
+        const path = paths![0]!;
+        const content =
+          path === 'household.json'
+            ? JSON.stringify({ generation: '5' })
+            : path === 'program.json'
+              ? JSON.stringify(catalogue)
+              : path === 'vol2/a.wav'
+                ? wav
+                : silent;
+        return {
+          name,
+          generation,
+          visibility: name === 'radio-folly' ? 'household' : 'private',
+          files: [
+            {
+              path,
+              encoding: typeof content === 'string' ? 'utf8' : 'base64',
+              content:
+                typeof content === 'string'
+                  ? content
+                  : content.toString('base64'),
+              size: content.length,
+              contentType: 'application/octet-stream',
+            },
+          ],
+        };
+      },
+    },
+    async () => createHash('sha256').update(token).digest('hex'),
+  );
+  const run = () =>
+    radio.command({ action: 'preview', household: true }, allow);
+  const preview = await run();
+  if (!('preview' in preview)) throw Error();
+  expect(preview.program).toMatchObject({
+    version: 2,
+    stations: [['0'], ['0'], ['0']],
+    volumes: catalogue.volumes,
+  });
+  await radio.command(
+    {
+      action: 'publish',
+      household: true,
+      preview: preview.preview,
+      expected: preview.revision,
+    },
+    allow,
+  );
+  const response = await radio.feed(
+    new Request(
+      `https://example.test/api/radio-folly/blobs/${createHash('sha256').update(wav).digest('hex')}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+  );
+  expect(response.headers.get('Content-Type')).toBe('audio/wav');
+  expect(Buffer.from(await response.arrayBuffer()).equals(wav)).toBe(true);
+  generation = '6';
+  await expect(run()).rejects.toThrow();
+});

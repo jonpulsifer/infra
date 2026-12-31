@@ -73,6 +73,8 @@ class Player:
     def __init__(self):
         self.lock = threading.RLock()
         self.station = 0
+        self.album = ''
+        self.selection = 0
         self.playing = False
         self.volume = 30
         self.voice = self.previous = self.error = ''
@@ -123,7 +125,7 @@ class Player:
     def state(self):
         with self.lock:
             asset = self.rotation and self.rotation.assets.get(self.on_air)
-            return dict(station=self.station, playing=self.playing, volume=self.volume,
+            return dict(station=self.station, album=self.album, selection=self.selection, playing=self.playing, volume=self.volume,
                         voice=self.voice, level=self.level, weather=self.reading[0],
                         pick=self.pick(), error=self.error, on_air=self.on_air,
                         now_playing=asset['title'] if asset else title(self.on_air),
@@ -132,7 +134,16 @@ class Player:
 
     def command(self, action):
         with self.lock:
-            if action == 'play':
+            if action in ('prev', 'next', 'stop', 'station/0', 'station/1', 'station/2'):
+                self.album = ''
+            if action in ('album/mack', 'album/vol2'):
+                album = action.split('/')[1]
+                if not any(v['id'] == album for v in (content.active() or {}).get('volumes', [])):
+                    raise ValueError('volume unavailable')
+                self.album = album
+                self.selection += 1
+                self.playing = True
+            elif action == 'play':
                 self.playing = not self.playing
             elif action == 'start':
                 self.playing = True
@@ -164,7 +175,7 @@ class Player:
         with self.lock:
             changed = self.hour != hour
             self.hour = hour
-            if changed and self.playing and not self.voice and 8 <= hour < 21:
+            if changed and not self.album and self.playing and not self.voice and 8 <= hour < 21:
                 self.voice = self.previous = self.pick()
 
 
@@ -185,13 +196,16 @@ def close(proc):
 def decoder(name, rotation=None):
     args = ['mpg123', '-q', '-s', '-m', '-r', '44100']
     asset = rotation and rotation.assets.get(name)
-    path = content.ROOT / (asset['sha256'] + '.mp3') if asset else MEDIA / (name + '.mp3')
+    if asset:
+        return subprocess.Popen(content.decoder(content.location(content.ROOT, asset), asset), stdout=subprocess.PIPE)
+    path = MEDIA / (name + '.mp3')
     return subprocess.Popen(args + [str(path)], stdout=subprocess.PIPE)
 
 
 def stream(player, device):
     bed = speech = sink = None
-    track = clip = None
+    track = clip = album = selection = None
+    silence = 0
     in_break = played = False
     cue = b''
     try:
@@ -214,21 +228,40 @@ def stream(player, device):
             data = bytes(CHUNK)
             if state['playing']:
                 defer = bool(speech or cue or player.pending_cue or not state['volume'])
-                if track != state['station'] or bed is None or (speech and in_break):
+                requested = state['album'], state['selection']
+                if requested != selection or track != state['station'] or bed is None or (speech and in_break):
                     close(bed)
                     track = state['station']
                     player.refresh()
-                    player.on_air, in_break = player.rotation.tune(track, hour, defer)
+                    selection = requested
+                    album = player.rotation.volumes.get(state['album'])
+                    index = silence = 0
+                    if album:
+                        player.on_air, in_break = 'studio-' + album['order'][0], False
+                    else:
+                        player.on_air, in_break = player.rotation.tune(track, hour, defer)
                     bed = decoder(player.on_air, player.rotation)
                     played = False
-                data = bed.stdout.read(CHUNK)
+                if silence:
+                    silence = max(0, silence - CHUNK)
+                else:
+                    data = bed.stdout.read(CHUNK)
                 if not data:
                     failed = bed.wait() != 0 or not played
                     close(bed)
                     bed = None
                     if failed and player.on_air == str(track):
                         raise OSError('station track failed')
-                    if failed and not in_break:
+                    if album:
+                        silence = 88200 * album['pauseAfter'].get(album['order'][index], 0)
+                        index += 1
+                        if failed or index == len(album['order']):
+                            with player.lock:
+                                if (player.album, player.selection) == selection:
+                                    player.album = ''
+                            continue
+                        player.on_air = 'studio-' + album['order'][index]
+                    elif failed and not in_break:
                         player.on_air, in_break = str(track), False
                     elif not in_break and player.refresh():
                         player.on_air, in_break = player.rotation.tune(track, hour, defer)
