@@ -22,7 +22,6 @@ let proxied: SQL;
 
 beforeEach(() => {
   proxy = new FaultProxy(database().url);
-  // Faults match SQL text on the wire, not a cached prepared-statement ID.
   proxied = new SQL(proxy.url, { max: 1, prepare: false });
 });
 
