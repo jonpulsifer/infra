@@ -40,7 +40,7 @@ spec:
     partOfOverride: crew
     engine:
       enabled: true
-      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:aea5f8e76d7c700c77c3a13a79c58e8b7be52b113d088c371b367b7fbecffe9b
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:35e4a43b2c6f9bc63eadbcc02e72a72d1442e5a8791f83124ac91ba1f4f9ed73
       hostname: crew.kthx.dev
       env:
         - name: KTHX_ENGINE_PUBLIC_HOSTNAME
@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:9ff616ec24b62cb660c51f697eb56aa1bcc7acd7db4c7846aab2ea65f400e098
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:e01c8f80f87b8a2681e947b62d6e64a919600286522aa165a0146bacb07549f5
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
