@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url';
 import type { Provider } from '@earendil-works/pi-ai';
 import { AgentRegistry } from './agents.ts';
 import { CrewAnalytics } from './analytics.ts';
-import { PostgresAutomationConsole } from './automation-console.ts';
 import { Automations, PostgresAutomationStore } from './automations.ts';
 import {
   PiBrain,
@@ -19,7 +18,6 @@ import type { Config, GithubAppConfig } from './config.ts';
 import { ConfigError } from './config.ts';
 import { PostgresCredentialStore } from './credential-store.ts';
 import { crewToolNames } from './crew-mcp.ts';
-import { DeliveryRecords } from './delivery-store.ts';
 import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
@@ -40,14 +38,7 @@ import {
   refreshAperture,
   webModelCatalog,
 } from './model.ts';
-import { grantKey, legacyGrants, personalChatFor, WEB_ME } from './people.ts';
-import {
-  checkoutName,
-  personalGithubEligible,
-  personalGithubView,
-  seedPersonalGithub,
-} from './personal-github.ts';
-import { createPlayground } from './playground.ts';
+import { grantKey, personalChatFor, WEB_ME } from './people.ts';
 import {
   brainProfiles,
   loadMemorySeed,
@@ -58,13 +49,6 @@ import { lists, type Profile, validateProfiles } from './profiles.ts';
 
 import { Radio } from './radio.ts';
 import { PostgresRecallSource } from './recall.ts';
-import {
-  PostgresRepoSourceStore,
-  RepoSources,
-  repositoryContextForProfile,
-} from './repo-source.ts';
-import { githubRepoSourceReader } from './repo-source-github.ts';
-import { fleetHosts } from './rex-hosts.ts';
 import { fileImage } from './sandbox-image.ts';
 import {
   type PoolExecutor,
@@ -113,12 +97,11 @@ import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
 import { SubstrateApi } from './substrate-api.ts';
 import { SubstrateExecutor } from './substrate-sandboxes.ts';
 import { readerTalosconfig } from './talosconfig.ts';
-import { ChatTargets } from './team-chat.ts';
-import { TeamRegistry } from './teams.ts';
 import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, titleRouting, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
+import { type UnifiReader, unifiReader } from './unifi-read.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
@@ -131,8 +114,6 @@ import {
 import { type WebListener, type WebSide, busy as webBusy } from './web-api.ts';
 import { AudioTakes } from './web-audio.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
-import { scopedWorkflowAgent } from './workflow-dispatch.ts';
-import { dependencyTrial } from './workflow-trial.ts';
 
 const DAY_MS = 86_400_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
@@ -202,7 +183,6 @@ interface Running {
   githubApp: GithubApp | null;
   web: WebListener | null;
   automations: Automations | null;
-  workflowConsole: PostgresAutomationConsole | null;
   wakes: Wakes;
   settings: RuntimeSettings;
   timers: (() => void)[];
@@ -270,17 +250,6 @@ export class Crew {
     const githubApp = config.githubApp
       ? await this.openGithubApp(config.githubApp)
       : null;
-    const deliveries =
-      githubApp && db.sql
-        ? new DeliveryRecords(db.sql, githubApp, clock)
-        : undefined;
-    const repoSources =
-      githubApp && db.sql
-        ? new RepoSources(
-            new PostgresRepoSourceStore(db.sql),
-            githubRepoSourceReader(githubApp),
-          )
-        : undefined;
     const kube = new Kube(this.edges.kube);
     const credentials =
       this.chatgptPrimary() && db.sql
@@ -374,15 +343,6 @@ export class Crew {
     const promptSource = await loadPromptSource({
       root: profileRoot,
       guardrails: () => settings.get(),
-      ...(repoSources
-        ? {
-            trustedRepositoryContext: (
-              profile: Profile,
-              capabilities: readonly string[],
-            ) =>
-              repositoryContextForProfile(repoSources, profile, capabilities),
-          }
-        : {}),
       memory: () => settings.get().dreamMemory,
       githubLogin: () => githubApp?.botLogin ?? null,
       workspace: WORKSPACE,
@@ -481,30 +441,22 @@ export class Crew {
       },
     );
     const profiles = new Map<string, BrainProfile>();
-    const chat = new ChatTargets();
-    const teams = new TeamRegistry(db.sql, agents.profiles, () => syncAgents());
     const syncAgents = () => {
       const current = settings.get();
       if (current.agentRoster) agents.loadRoster(current.agentRoster);
-      chat.sync(agents.profiles, teams.published());
-      const live = new Set([...chat.profiles.values()].map(grantKey));
+      const live = new Set([...agents.profiles.values()].map(grantKey));
       this.edges.channels.web?.people.applyProfileOverrides(
         current.personProfiles,
       );
       const people = this.edges.channels.web?.people;
-      const saved = current.personalGithub;
       people?.applyAccess(
         new Map(
           people.list().map((p) => [
             p.id,
             {
-              all: resolvePrincipalLimits(p, current).superAdmin,
-              ...(saved &&
-              p.ownerLogin &&
-              saved.owner === p.id &&
-              saved.agent === p.profile
-                ? { personalGithub: personalGithubView(saved, config) }
-                : {}),
+              all:
+                p.tier === 'owner' ||
+                resolvePrincipalLimits(p, current).superAdmin,
               ids:
                 current.agentGrants?.[p.id]
                   ?.filter((key) => live.has(key))
@@ -514,10 +466,10 @@ export class Crew {
         ),
       );
       for (const id of profiles.keys()) {
-        if (!chat.profiles.has(id)) profiles.delete(id);
+        if (!agents.profiles.has(id)) profiles.delete(id);
       }
       const changed = new Map(
-        [...chat.profiles].filter(
+        [...agents.profiles].filter(
           ([id, profile]) => profiles.get(id)?.profile !== profile,
         ),
       );
@@ -583,39 +535,7 @@ export class Crew {
         if (!this.stopping) loaded = await load();
       }
       if (loaded.agentRoster) {
-        await teams.load();
         syncAgents();
-        const people = this.edges.channels.web?.people;
-        const owner = people?.list().find((p) => p.ownerLogin);
-        const checkout = checkoutName(config);
-        const operator = agents.profiles.get(agents.defaultAgent());
-        if (
-          !loaded.personalGithub &&
-          owner &&
-          owner.profile === operator?.id &&
-          operator &&
-          githubApp &&
-          checkout &&
-          personalGithubEligible(operator)
-        ) {
-          const initial = seedPersonalGithub(
-            owner.id,
-            operator,
-            checkout,
-            sandbox.githubCheckoutActionsWrite === true,
-            config.githubAllowedRepos,
-          );
-          if (await settings.savePersonalGithub(initial)) {
-            log.info('Personal chat GitHub grants imported', {
-              count: initial.repos.length,
-            });
-          } else if (!settings.get().personalGithub) {
-            throw new Error('Personal chat GitHub access is unavailable');
-          }
-        }
-        if (people && loaded.agentGrants === null) {
-          await settings.initializeGrants(legacyGrants(people, chat.profiles));
-        }
         for (const person of this.edges.channels.web?.people.list() ?? []) {
           const profile = agents.profiles.get(person.profile);
           if (profile?.mode === 'interactive') continue;
@@ -668,7 +588,7 @@ export class Crew {
             .map((t) => t.name)
             .filter((name) => lists(profile, name)),
         ]),
-      profiles: chat.profiles,
+      profiles: agents.profiles,
       defaultProfile: () => agents.defaultAgent(),
       capacity: () => settings.get().sandboxCap,
       log,
@@ -859,12 +779,12 @@ export class Crew {
         ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
         : undefined;
     const audio = db.sql ? new AudioTakes(db.sql) : undefined;
+    const unifi = await this.openUnifi();
     const brain = new PiBrain({
-      terminalTargets: () => fleetHosts(config.web, settings.get().rexHosts),
       defaultProfile: () => agents.defaultAgent(),
       radio,
+      unifi,
       audio,
-      teams,
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
       resolvePerson: (id) => channels.web?.people.get(id),
@@ -895,7 +815,6 @@ export class Crew {
               person,
               automations,
               profiles: agents.profiles,
-              deliveries,
             }
           : undefined;
       },
@@ -962,7 +881,7 @@ export class Crew {
       channels: [],
       brain,
       store: threadStore,
-      profiles: chat.profiles,
+      profiles: agents.profiles,
       defaultProfile: () => agents.defaultAgent(),
       storeReady: executorReady.then(() => {}),
       accepting: () => turnsReady,
@@ -1004,18 +923,11 @@ export class Crew {
           radio: !!radio,
           config,
           people: channels.web.people,
-          chatProfiles: chat.profiles,
+          chatProfiles: agents.profiles,
           settings,
           agents,
-          playground: createPlayground(setup.direct, pickerWebModels, () =>
-            settings.get(),
-          ),
           promptSections: async (profile, channel, requester, person) => {
             const toolNames = brain.previewTools(profile, channel, person.id);
-            const repository = await promptSource.repository(
-              profile,
-              toolNames,
-            );
             const scoped = scopedMemory
               ? await readMemoryPreview(scopedMemory, { agentId: profile.id })
               : undefined;
@@ -1026,7 +938,6 @@ export class Crew {
               {
                 requester,
                 toolNames,
-                repository,
                 scopedMemory: scoped?.agent,
               },
               setup,
@@ -1036,14 +947,7 @@ export class Crew {
           },
           agentRemoval: {
             sites: kthxSites,
-            busy: (id) =>
-              threads.busyAgent(id) ||
-              teams
-                .published()
-                .some(
-                  (team) =>
-                    team.coordinator === id || team.members.includes(id),
-                ),
+            busy: (id) => threads.busyAgent(id),
             scheduled: (id) =>
               automationStore?.referencesAgent(id) ?? Promise.resolve(false),
             pause: (id, action) => threads.withAgentPaused(id, action),
@@ -1087,44 +991,14 @@ export class Crew {
             isScopedAgent: (id) => admin.isScopedAgent?.(id) ?? false,
             admin: (id) => {
               const person = channels.web?.people.get(id);
-              return person && admin.isAdmin(person) ? person : undefined;
+              return person &&
+                (admin.isAdmin(person) || person.tier === 'member')
+                ? person
+                : undefined;
             },
             clock,
             log,
           })
-        : null;
-    const workflowConsole =
-      db.sql && channels.web && admin
-        ? new PostgresAutomationConsole(
-            db.sql,
-            () => db.up(),
-            githubApp && config.githubApp
-              ? {
-                  github: githubApp,
-                  repository:
-                    `${config.githubApp.owner}/${config.githubApp.repo}`.toLowerCase(),
-                }
-              : null,
-            (owner) => {
-              const person = channels.web?.people.get(owner);
-              return Boolean(person && admin.isSuperAdmin?.(person));
-            },
-            log,
-            scopedWorkflowAgent(
-              setup.models,
-              setup.model,
-              Bun.env.MATE_WORKFLOW_AGENT_DIGESTS,
-              scopedMemory ?? undefined,
-            ),
-            dependencyTrial(
-              Bun.env.MATE_DEPENDENCY_TRIAL,
-              channels.web.people.list().find((person) => person.ownerLogin)
-                ?.id,
-              config.githubApp
-                ? `${config.githubApp.owner}/${config.githubApp.repo}`.toLowerCase()
-                : undefined,
-            ),
-          )
         : null;
     const discordCalls = db.sql
       ? new PostgresWebStore(db.sql, clock, (id) =>
@@ -1155,18 +1029,14 @@ export class Crew {
         radio,
         audio,
         threads,
-        profiles: chat.profiles,
+        profiles: agents.profiles,
         configured,
-        teams,
         defaultAgent: () => agents.defaultAgent(),
         rows: threadStore,
         ...(instructions ? { instructions } : {}),
         ...(scopedMemory ? { scopedMemory } : {}),
         ...(admin ? { admin } : {}),
-        ...(repoSources ? { repoSources } : {}),
-        deliveries,
         ...(automations ? { automations } : {}),
-        ...(workflowConsole ? { workflowConsole } : {}),
         capacity: () => ({
           turns: threads.capacity(),
           workers: poolMetrics.capacity(settings.get().sandboxCap),
@@ -1386,43 +1256,6 @@ export class Crew {
         )
       : null;
     const timers: (() => void)[] = [];
-    if (deliveries && admin && webUp) {
-      const check = () => {
-        if (this.stopping) return;
-        void deliveries.follows
-          .poll((owner, profile) => {
-            this.startup.signal.throwIfAborted();
-            if (!db.up()) throw Error('Store unavailable');
-            const person = channels.web?.people.get(owner);
-            const live = person && personalChatFor(person, agents.profiles);
-            if (
-              !person ||
-              person.profile !== profile ||
-              profile !== admin.crewOperator?.() ||
-              !live ||
-              live.id !== profile ||
-              live.team ||
-              !lists(live, 'kthx_crewFollowDelivery') ||
-              !admin.isAdmin(person) ||
-              !managesConnectors(admin, person)
-            )
-              return;
-            return admin.personalGithub?.(person);
-          })
-          .catch(() =>
-            log.warn('Delivery follow-ups could not be checked; retrying'),
-          );
-      };
-      void executorReady.then((ready) => {
-        if (!ready || this.stopping) return;
-        timers.push(every(clock, 60_000, check));
-        check();
-      });
-    }
-    if (workflowConsole && webUp)
-      void db.ready.then(() => {
-        if (!this.stopping) workflowConsole.start();
-      });
     if (automations && webUp)
       void executorReady.then((ready) => {
         if (ready && !this.stopping) automations.start();
@@ -1450,7 +1283,6 @@ export class Crew {
       githubApp,
       web: webUp,
       automations,
-      workflowConsole,
       wakes,
       settings,
       timers,
@@ -1536,20 +1368,11 @@ export class Crew {
     const running = await this.starting?.catch(() => null);
     if (!running) return;
     const { log, database, channels, tuning } = this.edges;
-    const {
-      threads,
-      executor,
-      chatgpt,
-      web,
-      automations,
-      workflowConsole,
-      wakes,
-      mcp,
-    } = running;
+    const { threads, executor, chatgpt, web, automations, wakes, mcp } =
+      running;
     web?.stop();
     channels.discord.stop();
     automations?.stop();
-    const workflowStopped = workflowConsole?.stop();
     wakes.stop();
     for (const cancel of running.timers) cancel();
     await threads
@@ -1564,7 +1387,6 @@ export class Crew {
       log.warn('gateway destroy failed', { error: plain(error) });
     }
     await web?.close();
-    await workflowStopped;
     await mcp?.close().catch(() => {});
     await chatgpt?.credentials.close().catch(() => {});
     await database
@@ -1600,6 +1422,24 @@ export class Crew {
       metrics.githubAppReady(false);
       log.error('the GitHub App could not be opened', {
         keyFile: app.keyFile,
+        error: plain(error),
+      });
+      return null;
+    }
+  }
+
+  private async openUnifi(): Promise<UnifiReader | null> {
+    const cfg = this.edges.config.unifi;
+    if (!cfg) return null;
+    try {
+      const readOnlyKey = (await Bun.file(cfg.apiKeyFile).text()).trim();
+      return unifiReader({
+        origin: cfg.origin,
+        siteId: cfg.siteId,
+        readOnlyKey,
+      });
+    } catch (error) {
+      this.edges.log.warn('UniFi read-only client could not be opened', {
         error: plain(error),
       });
       return null;

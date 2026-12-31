@@ -6,7 +6,6 @@ import { CopyButton } from '../../ui/copy.tsx';
 import { Input } from '../../ui/input.tsx';
 import { useSettingsDraft } from '../settings/drafts.tsx';
 import { api, type Connector } from './lib/api.ts';
-import { RepositorySources } from './repository-sources.tsx';
 
 const identities = {
   elevenlabs: {
@@ -78,7 +77,6 @@ export function Connectors() {
           <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} />
         </Button>
       </div>
-      {data?.canManageRepoSources && <RepositorySources />}
       {error && (
         <p role="alert" className="p-3 text-sm text-destructive">
           {error}

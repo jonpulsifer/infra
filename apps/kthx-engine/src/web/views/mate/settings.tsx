@@ -47,10 +47,7 @@ import type {
   SandboxShape,
 } from './lib/types.ts';
 import { ModelSelect } from './model-select.tsx';
-import { PeopleAccess } from './people-access.tsx';
-import { PersonalGithub } from './personal-github.tsx';
 import { ProviderHealth } from './provider-health.tsx';
-import { RexHostsTab } from './rex-hosts.tsx';
 import { ScopedMemory } from './scoped-memory.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
 
@@ -344,18 +341,25 @@ export function MateSettingsPanel({
           </VisitedPage>
           {accessAllowed && (
             <VisitedPage active={page === 'people'}>
-              <PeopleAccess onSaved={loadMe} onDirtyChange={setPeopleDirty} />
               {owner &&
-                principal?.installationOwner &&
-                me.person.owner &&
-                me.person.superAdmin && (
-                  <details className="mt-5 space-y-4 rounded-lg border p-4">
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Test member access
-                    </summary>
-                    <MemberPicker />
-                  </details>
-                )}
+              principal?.installationOwner &&
+              me.person.owner &&
+              me.person.superAdmin ? (
+                <section className="space-y-4 rounded-lg border p-4">
+                  <h3 className="text-sm font-medium">Test member access</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Switch into a household member’s view to test their
+                    experience.
+                  </p>
+                  <MemberPicker />
+                </section>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Household members on the configured member domain
+                  automatically get member access for sites, automations, and
+                  UniFi diagnostics.
+                </p>
+              )}
             </VisitedPage>
           )}
           {adminAllowed && (
@@ -401,12 +405,11 @@ export function MateSettingsPanel({
                         <div>
                           <div className="text-sm font-medium">GitHub App</div>
                           <p className="text-xs text-muted-foreground">
-                            Choose repositories and permissions per agent
+                            Full GitHub App access across installed repositories
                           </p>
                         </div>
                       </a>
                     )}
-                  {me.canManagePersonalGithub && <PersonalGithub />}
                 </div>
               </VisitedPage>
               <VisitedPage active={page === 'models'}>
@@ -463,17 +466,6 @@ export function MateSettingsPanel({
                     <SandboxesTab
                       overview={overview}
                       onOverviewChange={setOverview}
-                    />
-                  )}
-                  {me.rexRegistry && (
-                    <RexHostsTab
-                      registry={me.rexRegistry}
-                      onSave={(rows) => {
-                        if (!me.rexRegistry) return;
-                        patchMateSettings(me, {
-                          rexRegistry: { ...me.rexRegistry, rows },
-                        });
-                      }}
                     />
                   )}
                 </div>

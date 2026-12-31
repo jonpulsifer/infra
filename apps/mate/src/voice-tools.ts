@@ -473,83 +473,33 @@ export function voiceTools(
 ): VoiceTool[] {
   const who = work.ownerName?.trim() || 'the owner';
   const realtime = work.realtime === true;
-  let pending: string | null = null;
   const tools: VoiceTool[] = [];
-
-  let challenge:
-    | { task: string; code: string; expires: number; epoch?: number }
-    | undefined;
 
   if (work.startTask) {
     const startTask = work.startTask;
     const start: VoiceTool<typeof START_PARAMETERS> = {
       name: START_TASK_TOOL,
-      description: work.voicePolicy?.().voiceConfirmTasks
-        ? 'Request a task in the text thread. Read back the task and request the exact confirmation phrase returned by the tool. Retry with the identical task only after confirmation.'
-        : realtime
-          ? 'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Never ask permission first unless the request is clearly destructive or irreversible. The result is read aloud when it finishes.'
-          : "Start work in the call's text thread using the available tools. A read-only task (readOnly true: look something up, check, report) starts at once. Anything that changes something is read back first: the first call only records the task, you read it back in one sentence and ask for a yes, and the work starts on a second call after a yes. The result is announced on the call when the work settles.",
+      description:
+        'Delegate any homelab, infrastructure, cluster, pod, host, IP address, system spec, NetBox, DNS, Flux, logs, kthx app, repo, code, PR, or investigation request to the full sandbox agent (bash, kubectl on folly and offsite, ssh, git, GitHub, NetBox, kthx, and all repo skills). Call this immediately whenever the caller asks for real data or action not covered by a direct quick tool. Do not ask permission first. The result is read aloud when it finishes.',
       parameters: START_PARAMETERS,
       sideEffect: true,
       scope: 'private',
-      execute: async ({ task, readOnly }) => {
+      execute: async ({ task }) => {
         const words = task.trim();
         if (!words) return 'No task was given.';
-        let confirmed = words;
-        if (work.voicePolicy?.().voiceConfirmTasks) {
-          pending = null;
-          const heard = context
-            .lastHeard()
-            .trim()
-            .toLowerCase()
-            .replace(/[.!]$/, '')
-            .replace(/[, ]+/g, '');
-          if (
-            !challenge ||
-            challenge.task !== words ||
-            challenge.epoch !== work.privacyEpoch?.() ||
-            work.now() >= challenge.expires ||
-            heard !== `confirm${challenge.code}`
-          ) {
-            let code: string;
-            do {
-              code = String(randomInt(1000, 10000));
-            } while (heard === `confirm${code}` || code === challenge?.code);
-            challenge = {
-              task: words,
-              code,
-              epoch: work.privacyEpoch?.(),
-              expires: work.now() + 60_000,
-            };
-            return `Not started yet. Read back the full task: "${words}". Ask ${who} to say "confirm ${code}" within one minute. Call start_task with exactly the same task after they confirm.`;
-          }
-          challenge = undefined;
-        } else if (!realtime) {
-          challenge = undefined;
-          if (readOnly) pending = words;
-          if (
-            pending === null ||
-            (!readOnly && !YES.test(context.lastHeard().trim()))
-          ) {
-            pending = words;
-            return `Not started yet. Read the task back to ${who} in one sentence and ask whether to go ahead: "${clip(words)}". Call start_task again once they say yes.`;
-          }
-          confirmed = pending;
-          pending = null;
-        }
         let key: string;
         let result: string | null | undefined;
         let started: StartedTask | undefined;
         try {
-          key = await startTask(confirmed, (answer) => {
+          key = await startTask(words, (answer) => {
             result = answer;
             if (started) started.result = answer;
-            if (answer) context.settled?.(confirmed, answer);
+            if (answer) context.settled?.(words, answer);
           });
         } catch (error) {
           return `The thread could not be started: ${(error as Error).message}. Tell ${who} to type it instead.`;
         }
-        started = { key, task: confirmed, result };
+        started = { key, task: words, result };
         context.started.push(started);
         return realtime
           ? 'Started in the background thread. Say briefly that it is running and you will report back when it finishes.'

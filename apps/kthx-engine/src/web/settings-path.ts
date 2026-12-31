@@ -46,12 +46,10 @@ export const SETTINGS = [
   },
   {
     id: 'people',
-    description:
-      'Review household roles and manage access one person at a time.',
+    description: 'Impersonate household members to test their view.',
     label: 'People & Access',
     group: 'Crew administration',
-    keywords:
-      'agent access roles grants users permissions members impersonate superadmin history teams',
+    keywords: 'roles members impersonate superadmin',
   },
   {
     id: 'spaces',
@@ -79,11 +77,10 @@ export const SETTINGS = [
   },
   {
     id: 'knowledge',
-    description:
-      'Review what shared agents and workflows can use. Keep private details out.',
+    description: 'Review what shared agents can use. Keep private details out.',
     label: 'Shared knowledge',
     group: 'Crew administration',
-    keywords: 'shared memory notes workflow team agent context',
+    keywords: 'shared memory notes agent context',
   },
   {
     id: 'policies',
@@ -95,10 +92,10 @@ export const SETTINGS = [
   },
   {
     id: 'workers',
-    description: 'Manage sandboxes, concurrency and Rex hosts.',
-    label: 'Workers & Rex hosts',
+    description: 'Manage sandboxes and concurrency.',
+    label: 'Workers',
     group: 'Infrastructure',
-    keywords: 'sandbox terminal cpu memory timeout',
+    keywords: 'sandbox cpu memory timeout',
   },
   {
     id: 'repositories',

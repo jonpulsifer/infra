@@ -1,0 +1,72 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: mate-sandbox-cluster-guard
+  labels:
+    app.kubernetes.io/name: mate-sandbox
+    app.kubernetes.io/part-of: mate
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["*"]
+        apiVersions: ["*"]
+        operations: ["CREATE", "UPDATE", "DELETE"]
+        resources: ["*/*"]
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CONNECT"]
+        resources: ["pods/exec", "pods/attach", "pods/portforward"]
+  matchConditions:
+    - name: sandbox-admin
+      expression: >-
+        request.userInfo.username in [
+          "system:serviceaccount:crew:crew-sandbox-admin",
+          "federated:system:serviceaccount:crew:crew-sandbox-admin"
+        ]
+  validations:
+    - expression: >-
+        !(request.namespace in [
+          "kube-system",
+          "kube-public",
+          "kube-node-lease",
+          "flux-system",
+          "cert-manager",
+          "external-secrets",
+          "ate-system",
+          "cilium",
+          "tailscale"
+        ])
+      reason: Forbidden
+      message: crew-sandbox-admin cannot mutate or connect to resources in protected system namespaces.
+    - expression: >-
+        request.namespace != "crew" || (
+          request.operation == "DELETE" &&
+          request.resource.group == "" &&
+          request.resource.resource == "pods" &&
+          request.subResource == ""
+        )
+      reason: Forbidden
+      message: crew-sandbox-admin can only delete pods in the crew namespace; mutating control resources or connecting via exec, attach, or port-forward is forbidden.
+    - expression: >-
+        !(
+          (request.resource.group == "" && request.resource.resource in ["nodes", "namespaces"]) ||
+          (request.resource.group == "rbac.authorization.k8s.io" && request.resource.resource in ["clusterroles", "clusterrolebindings"]) ||
+          (request.resource.group == "admissionregistration.k8s.io" && request.resource.resource in ["validatingadmissionpolicies", "validatingadmissionpolicybindings", "mutatingwebhookconfigurations", "validatingwebhookconfigurations"]) ||
+          (request.resource.group == "apiextensions.k8s.io" && request.resource.resource == "customresourcedefinitions")
+        )
+      reason: Forbidden
+      message: crew-sandbox-admin cannot create, update, or delete protected cluster-scoped resources.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: mate-sandbox-cluster-guard
+  labels:
+    app.kubernetes.io/name: mate-sandbox
+    app.kubernetes.io/part-of: mate
+spec:
+  policyName: mate-sandbox-cluster-guard
+  validationActions: [Deny]
+  matchResources: {}

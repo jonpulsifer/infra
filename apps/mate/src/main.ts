@@ -70,7 +70,12 @@ function loadPeople(web: WebConfig): People | null {
     );
     return null;
   }
-  return readPeople(web.peopleFile, undefined, web.ownerLogin);
+  return readPeople(
+    web.peopleFile,
+    undefined,
+    web.ownerLogin,
+    web.memberDomains,
+  );
 }
 
 function exitAfterFlush(code: number): void {

@@ -14,15 +14,6 @@ import {
 import { type Clock, systemClock } from './clock.ts';
 import type { PrincipalLimitOverride } from './limits.ts';
 import { type Log, plain } from './log.ts';
-import {
-  type AccessCommit,
-  type AccessHistory,
-  AccessHistorySchema,
-  type AccessState,
-  editAccess,
-} from './people-access.ts';
-import { PersonalGithub } from './personal-github.ts';
-import { RexHosts, type RexRows } from './rex-hosts.ts';
 import { type SandboxShape, SandboxShapeSchema } from './sandbox-shape.ts';
 import { inheritedDefinition, storedModel } from './stored-model.ts';
 import { VOICE_PROMPT_MAX } from './voice-lane.ts';
@@ -43,10 +34,7 @@ export const voiceDefaults = {
 export type VoicePolicy = typeof voiceDefaults;
 
 export interface CrewSettings extends VoicePolicy {
-  readonly rexHosts: RexRows | null;
-
   readonly agentRoster: AgentRoster | null;
-  readonly personalGithub: PersonalGithub | null;
   readonly agentPolicy?: import('./prompt-defaults.ts').Policy | null;
   readonly agentGuardrails: string | null;
   readonly titleModel: string | null;
@@ -63,7 +51,6 @@ export interface CrewSettings extends VoicePolicy {
   readonly chatgptPausedUntil: number | null;
   readonly principalLimits: Readonly<Record<string, PrincipalLimitOverride>>;
   readonly agentGrants: Record<string, string[]> | null;
-  readonly accessHistory: AccessHistory;
   readonly personProfiles: Readonly<Record<string, string>>;
   readonly principalModels: Readonly<Record<string, string>>;
   readonly principalSprites: Readonly<Record<string, SpriteRecipe>>;
@@ -77,10 +64,7 @@ type ReadSettingKey = Exclude<
   keyof CrewSettings,
   'agentGuardrails' | 'agentPolicy'
 >;
-export type SettingKey = Exclude<
-  ReadSettingKey,
-  'personalGithub' | 'accessHistory'
->;
+export type SettingKey = ReadSettingKey;
 
 const DreamMemorySchema = z.string().trim().max(16_000);
 const DiscordVoiceName = z
@@ -165,10 +149,7 @@ const EMPTY_GUARDRAILS: GuardrailsState = {
 };
 
 const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
-  rexHosts: RexHosts.nullable(),
-
   agentRoster: AgentRosterSchema.nullable(),
-  personalGithub: PersonalGithub,
   titleModel: ModelOverrideSchema,
   fallbackModel: ModelOverrideSchema,
   voiceAssistantModel: ModelOverrideSchema,
@@ -189,7 +170,6 @@ const SCHEMAS: { [K in ReadSettingKey]: z.ZodType<CrewSettings[K]> } = {
   chatgptPausedUntil: z.number().int().positive().nullable(),
   principalLimits: PrincipalLimitsMapSchema,
   agentGrants: AgentGrantsSchema.nullable(),
-  accessHistory: AccessHistorySchema,
   personProfiles: PersonProfilesMapSchema,
   principalModels: PrincipalModelsMapSchema,
   principalSprites: z.record(z.string(), SpriteRecipeSchema),
@@ -342,9 +322,6 @@ function matchesAgentVersion(
 
 const ROSTER_KEY = 'agentRosterV4';
 export interface SettingsStore {
-  commitAccess(
-    change: AccessCommit,
-  ): Promise<{ saved: boolean; state: AccessState }>;
   initializeGrants?(
     grants: Record<string, string[]>,
   ): Promise<Record<string, string[]>>;
@@ -352,7 +329,6 @@ export interface SettingsStore {
   readAll(): Promise<Partial<CrewSettings>>;
   readGuardrails(): Promise<GuardrailsState>;
   saveGuardrails(next: GuardrailsState): Promise<boolean>;
-  savePersonalGithub(next: PersonalGithub): Promise<boolean>;
   readAgentVersions?(id: string): Promise<AgentVersions>;
   commitAgentVersion?(change: AgentVersionCommit): Promise<boolean>;
   write<K extends SettingKey>(key: K, value: CrewSettings[K]): Promise<void>;
@@ -377,45 +353,7 @@ function parseValue<K extends ReadSettingKey>(
   return { ok: true, value: parsed.data };
 }
 
-function accessState(
-  values: Pick<ReadonlyMap<keyof AccessState, unknown>, 'get' | 'has'>,
-): AccessState {
-  return {
-    agentGrants: values.has('agentGrants')
-      ? AgentGrantsSchema.parse(values.get('agentGrants'))
-      : null,
-    principalLimits: PrincipalLimitsMapSchema.default({}).parse(
-      values.get('principalLimits'),
-    ),
-    accessHistory: AccessHistorySchema.default({}).parse(
-      values.get('accessHistory'),
-    ),
-  };
-}
-
 export class PostgresSettingsStore implements SettingsStore {
-  async commitAccess(change: AccessCommit) {
-    return this.sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtext('mate:peopleAccess')::bigint)`;
-      const rows = await tx<
-        { key: keyof AccessState; value: string }[]
-      >`SELECT key, value FROM mate_settings
-        WHERE key IN ('principalLimits','agentGrants','accessHistory') FOR UPDATE`;
-      const state = accessState(
-        new Map(rows.map(({ key, value }) => [key, JSON.parse(value)])),
-      );
-      const now = this.clock.now();
-      const next = editAccess(state, change, now);
-      if (next && next !== state) {
-        for (const [key, value] of Object.entries(next)) {
-          await tx`INSERT INTO mate_settings (key, value, updated_at) VALUES (${key}, ${JSON.stringify(value)}, ${now})
-            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`;
-        }
-      }
-      return { saved: !!next, state: next ?? state };
-    });
-  }
-
   async initializeGrants(grants: Record<string, string[]>) {
     await this
       .sql`INSERT INTO mate_settings (key,value,updated_at) VALUES ('agentGrants',${JSON.stringify(grants)},${this.clock.now()}) ON CONFLICT (key) DO NOTHING`;
@@ -445,35 +383,11 @@ export class PostgresSettingsStore implements SettingsStore {
       if (!isSettingKey(key)) continue;
       const parsed = parseValue(key, row.value);
       if (key === 'agentRoster' && (!parsed.ok || parsed.value === null)) {
-        throw new Error('the saved agent roster is invalid');
+        continue;
       }
-      if (key === 'personalGithub' && !parsed.ok)
-        throw new Error('Invalid saved Personal chat GitHub access');
-      if (
-        (key === 'agentGrants' && (!parsed.ok || parsed.value === null)) ||
-        ((key === 'accessHistory' || key === 'principalLimits') && !parsed.ok)
-      )
-        throw new Error('Invalid saved agent access');
       if (parsed.ok) result[key] = parsed.value;
-      else if (Object.hasOwn(voiceDefaults, key)) result[key] = true;
-      else if (key === 'rexHosts') result.rexHosts = [];
     }
     return result as Partial<CrewSettings>;
-  }
-
-  async savePersonalGithub(next: PersonalGithub) {
-    const value = JSON.stringify(next);
-    const now = this.clock.now();
-    const changed =
-      next.revision === 1
-        ? await this.sql`INSERT INTO mate_settings (key, value, updated_at)
-          VALUES ('personalGithub', ${value}, ${now}) ON CONFLICT (key) DO NOTHING RETURNING key`
-        : await this
-            .sql`UPDATE mate_settings SET value = ${value}, updated_at = ${now}
-          WHERE key = 'personalGithub' AND (value::jsonb->>'revision')::bigint = ${next.revision - 1}
-          AND value::jsonb->>'owner' = ${next.owner} AND value::jsonb->>'agent' = ${next.agent}
-          AND value::jsonb->>'checkout' = ${next.checkout} RETURNING key`;
-    return changed.length > 0;
   }
 
   async readGuardrails(): Promise<GuardrailsState> {
@@ -553,22 +467,17 @@ export class PostgresSettingsStore implements SettingsStore {
   ): Promise<AgentRoster> {
     const [existing] = await this
       .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
-    if (existing) return AgentRosterSchema.parse(JSON.parse(existing.value));
-    const [stale] = await this
-      .sql`SELECT key FROM mate_settings WHERE key IN ('agentRoster','agentRosterV1','agentRosterV2','agentRosterV3','agentDefinitions','retiredAgentIds') LIMIT 1`;
-    if (stale)
-      throw new Error(
-        'A current agentRosterV4 is required; refusing to bootstrap over stale settings',
-      );
+    if (existing) {
+      const parsed = AgentRosterSchema.safeParse(JSON.parse(existing.value));
+      if (parsed.success) return parsed.data;
+    }
     const roster = bootstrap();
     await this.sql`
       INSERT INTO mate_settings (key, value, updated_at)
       VALUES (${ROSTER_KEY}, ${JSON.stringify(roster)}, ${this.clock.now()})
-      ON CONFLICT (key) DO NOTHING
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at
     `;
-    const [saved] = await this
-      .sql`SELECT value FROM mate_settings WHERE key = ${ROSTER_KEY}`;
-    return AgentRosterSchema.parse(JSON.parse(saved.value));
+    return roster;
   }
 
   async write<K extends SettingKey>(
@@ -590,17 +499,6 @@ export class MemorySettingsStore implements SettingsStore {
   private readonly versions = new Map<string, AgentVersions>();
 
   constructor(private readonly clock: Clock = systemClock) {}
-
-  async commitAccess(change: AccessCommit) {
-    const state = accessState(this.values);
-    const next = editAccess(state, change, this.clock.now());
-    if (next && next !== state) {
-      this.values.set('agentGrants', next.agentGrants);
-      this.values.set('principalLimits', next.principalLimits);
-      this.values.set('accessHistory', next.accessHistory);
-    }
-    return { saved: !!next, state: next ?? state };
-  }
 
   async readAgentVersions(id: string): Promise<AgentVersions> {
     return structuredClone(this.versions.get(id) ?? emptyAgentVersions());
@@ -633,22 +531,6 @@ export class MemorySettingsStore implements SettingsStore {
       agentGuardrails: this.guardrails.text,
       agentPolicy: this.guardrails.policy ?? null,
     } as Partial<CrewSettings>;
-  }
-
-  async savePersonalGithub(next: PersonalGithub) {
-    const saved = this.values.get('personalGithub') as
-      | PersonalGithub
-      | undefined;
-    if (
-      (saved?.revision ?? 0) + 1 !== next.revision ||
-      (saved &&
-        (saved.owner !== next.owner ||
-          saved.agent !== next.agent ||
-          saved.checkout !== next.checkout))
-    )
-      return false;
-    this.values.set('personalGithub', structuredClone(next));
-    return true;
   }
 
   async readGuardrails(): Promise<GuardrailsState> {
@@ -686,13 +568,10 @@ export class RuntimeSettings {
       | 'spaces'
       | 'sandboxPool'
       | 'agentRoster'
-      | 'personalGithub'
       | 'agentGuardrails'
       | 'agentGrants'
-      | 'accessHistory'
       | 'personProfiles'
       | 'principalSprites'
-      | 'rexHosts'
       | 'titleModel'
       | 'fallbackModel'
       | 'voiceAssistantModel'
@@ -702,14 +581,11 @@ export class RuntimeSettings {
     private readonly opencodeRetired = false,
   ) {
     this.current = {
-      rexHosts: null,
       agentRoster: null,
-      personalGithub: null,
       agentGuardrails: null,
       spaces: [...DEFAULT_SPACES],
       sandboxPool: null,
       agentGrants: null,
-      accessHistory: {},
       personProfiles: {},
       principalSprites: {},
       titleModel: null,
@@ -774,51 +650,6 @@ export class RuntimeSettings {
       });
     }
     return this.current;
-  }
-
-  async savePersonalGithub(next: PersonalGithub) {
-    const saved = PersonalGithub.parse(next);
-    if (!(await this.store.savePersonalGithub(saved))) {
-      const current = (await this.store.readAll()).personalGithub;
-      if (
-        current &&
-        current.revision > (this.current.personalGithub?.revision ?? 0)
-      ) {
-        this.current = { ...this.current, personalGithub: current };
-        this.emit();
-      }
-      return false;
-    }
-    this.current = { ...this.current, personalGithub: saved };
-    this.emit();
-    return true;
-  }
-
-  commitAccess(input: Omit<AccessCommit, 'previous'>) {
-    const previous = this.current;
-    const write = this.accessWrites.then(async () => {
-      const { saved, state } = await this.store.commitAccess({
-        ...input,
-        previous,
-      });
-      if (
-        !isDeepStrictEqual(this.current.agentGrants, state.agentGrants) ||
-        !isDeepStrictEqual(
-          this.current.principalLimits,
-          state.principalLimits,
-        ) ||
-        !isDeepStrictEqual(this.current.accessHistory, state.accessHistory)
-      ) {
-        this.current = { ...this.current, ...state };
-        this.emit();
-      }
-      return saved;
-    });
-    this.accessWrites = write.then(
-      () => {},
-      () => {},
-    );
-    return write;
   }
 
   async initializeGrants(grants: Record<string, string[]>) {

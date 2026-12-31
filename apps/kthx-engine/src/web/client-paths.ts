@@ -5,7 +5,6 @@ export const clientPaths = [
   LEGACY_AGENTS_PATH,
   '/auth/passkeys',
   '/overview',
-  '/terminal',
   '/targets',
   '/repos',
   '/storage',

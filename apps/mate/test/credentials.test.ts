@@ -10,12 +10,10 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import { AgentDefinitionSchema, AgentRegistry } from '../src/agents.ts';
 import { parsePeer, STAMP_TIMEOUT_MS } from '../src/credentials.ts';
 import { GITHUB_PRESET_PERMISSIONS } from '../src/github-policy.ts';
 import { resolveTurnIdentity } from '../src/identity.ts';
-import { withPersonalGithub } from '../src/personal-github.ts';
-import { type Profile, runProfile } from '../src/profiles.ts';
+import type { Profile } from '../src/profiles.ts';
 import {
   begin,
   cleanUp,
@@ -26,11 +24,9 @@ import {
   OPERATOR,
   type Rig,
   rig,
-  SCHEDULED_OPERATOR,
   THREAD,
   until,
 } from './executor-support.ts';
-import { fixtureRoster } from './fixtures-roster.ts';
 import { FakeClock } from './support.ts';
 
 afterEach(cleanUp);
@@ -573,57 +569,59 @@ describe('a read-only turn', () => {
 });
 
 describe('on-demand brokered credentials', () => {
-  const operatorWithPolicy: Profile = {
+  const scopedProfile: Profile = {
     ...OPERATOR,
+    installationAuthority: false,
     githubPolicy: {
       mode: 'selected',
       repos: [{ repo: 'jonpulsifer/infra', preset: 'contribute' }],
     },
   };
 
-  const registry = new AgentRegistry([], {
-    appId: '1',
-    keyFile: '/app-key',
-    owner: 'jonpulsifer',
-    repo: 'infra',
-  });
-  registry.loadRoster(
-    fixtureRoster(
-      {
-        operator: AgentDefinitionSchema.parse({
-          prompt: 'Keep updates short.',
-          tools: null,
-          skills: null,
-          repositories: [],
-          setup: '',
-        }),
-      },
-      [],
-    ),
-  );
-  const savedOperator = registry.profiles.get('operator')!;
-  const personal = (checkoutActionsWrite: boolean) =>
-    withPersonalGithub(savedOperator, {
-      checkout: 'jonpulsifer/infra',
-      revision: 2,
-      actionsWriteAllowed: true,
-      checkoutActionsWrite,
-      repos: ['jonpulsifer/infra', 'jonpulsifer/wishlist'].map((repo) => ({
-        repo,
-        preset: 'contribute',
-      })),
+  test('owner installationAuthority profile mints full installation token via credSocket', async () => {
+    const app = new FakeApp();
+    const r = rig({
+      credBroker: true,
+      config: { github: true },
+      deps: { githubApp: app },
     });
+    const t = begin(r.executor.thread(THREAD, new Hooks(), OPERATOR));
+    expect((await t.env.exists('.', C)).ok).toBe(true);
+    const socketPath = t.lease.current()?.hello.credSocket ?? '';
+    expect(
+      await Bun.spawn(
+        [
+          process.execPath,
+          DAEMON,
+          'cred',
+          'github',
+          '--repo',
+          'jonpulsifer/any-repo',
+        ],
+        {
+          env: { ...process.env, MATE_HANDS_SOCKET: socketPath },
+          stdout: 'ignore',
+          stderr: 'ignore',
+        },
+      ).exited,
+    ).toBe(0);
+    expect(app.minted).toBe(1);
+    await t.lease.finish();
+    t.end();
+  });
 
-  test('the same worker gets new broker permissions next turn and rejects stale grants after revocation', async () => {
-    const minted: string[] = [];
+  test('scoped profile enforces repository policy via credSocket', async () => {
+    const minted: {
+      repo: string;
+      permissions: Readonly<Record<string, string>>;
+    }[] = [];
     const app = new FakeApp();
     const githubApp = Object.assign(app, {
       async scopedToken(
         repo: string,
         permissions: Readonly<Record<string, string>>,
       ) {
-        minted.push(repo);
-        expect(permissions).toEqual(GITHUB_PRESET_PERMISSIONS.triage);
+        minted.push({ repo, permissions });
         return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
       },
     });
@@ -632,173 +630,29 @@ describe('on-demand brokered credentials', () => {
       config: { github: true },
       deps: { githubApp },
     });
-    const thread = r.executor.thread(THREAD, new Hooks(), personal(false));
-    const repo = 'org/new';
-    const active = withPersonalGithub(savedOperator, {
-      checkout: 'jonpulsifer/infra',
-      revision: 3,
-      actionsWriteAllowed: true,
-      checkoutActionsWrite: false,
-      repos: [{ repo, preset: 'triage' }],
+    const t = begin(r.executor.thread(THREAD, new Hooks(), scopedProfile), {
+      identity: resolveTurnIdentity({ agentId: scopedProfile.id }),
+      githubPolicy: scopedProfile.githubPolicy,
     });
-    const revoked = withPersonalGithub(savedOperator, {
-      checkout: 'jonpulsifer/infra',
-      revision: 4,
-      actionsWriteAllowed: true,
-      checkoutActionsWrite: false,
-      repos: [],
-    });
-    const request = async (profile: Profile) => {
-      const t = begin(
-        thread,
-        {
-          identity: resolveTurnIdentity({ agentId: profile.id }),
-          githubPolicy: active.githubPolicy,
-        },
-        profile,
-      );
-      try {
-        expect((await thread.env.exists('.', C)).ok).toBe(true);
-        return await Bun.spawn(
-          [process.execPath, DAEMON, 'cred', 'github', '--repo', repo],
-          {
-            env: {
-              ...process.env,
-              MATE_HANDS_SOCKET: t.lease.current()!.hello.credSocket,
-            },
-            stdout: 'ignore',
-            stderr: 'ignore',
-          },
-        ).exited;
-      } finally {
-        await t.lease.finish();
-        t.end();
-      }
-    };
-    expect(await request(active)).toBe(0);
-    expect(await request(revoked)).not.toBe(0);
-    expect(minted).toEqual([repo]);
-    expect(app.revoked).toHaveLength(1);
+    expect((await t.env.exists('.', C)).ok).toBe(true);
+    const socketPath = t.lease.current()?.hello.credSocket ?? '';
+    const request = (repo: string) =>
+      Bun.spawn([process.execPath, DAEMON, 'cred', 'github', '--repo', repo], {
+        env: { ...process.env, MATE_HANDS_SOCKET: socketPath },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+    expect(await request('jonpulsifer/infra')).toBe(0);
+    expect(await request('jonpulsifer/ungranted')).not.toBe(0);
+    expect(minted).toEqual([
+      {
+        repo: 'jonpulsifer/infra',
+        permissions: GITHUB_PRESET_PERMISSIONS.contribute,
+      },
+    ]);
+    await t.lease.finish();
+    t.end();
   });
-
-  test('personal profiles never stamp the legacy multi-repository token', async () => {
-    const r = credentialled();
-    await turn(r, undefined, personal(false));
-    expect(r.app?.asked).toBe(0);
-  });
-
-  test.each([
-    ['personal checkout enabled', personal(true), true, 'write', false],
-    ['personal checkout disabled', personal(false), true, 'read', false],
-    [
-      'personal checkout beyond deployment ceiling',
-      personal(true),
-      false,
-      'read',
-      false,
-    ],
-    ['explicit personal turn', personal(true), true, 'read', true],
-    [
-      'non-interactive personal profile',
-      runProfile(personal(true), 'job'),
-      true,
-      'read',
-      false,
-    ],
-    ['interactive operator opted in', OPERATOR, true, 'write', false],
-    ['interactive operator by default', OPERATOR, false, 'read', false],
-    ['scheduled operator', SCHEDULED_OPERATOR, true, 'read', false],
-    ['explicit repository policy', operatorWithPolicy, true, 'read', false],
-    [
-      'saved operator with its default policy',
-      savedOperator,
-      true,
-      'write',
-      false,
-    ],
-    [
-      'scheduled saved operator',
-      runProfile(savedOperator, 'job'),
-      true,
-      'read',
-      false,
-    ],
-    [
-      'explicit turn policy on a saved operator',
-      savedOperator,
-      true,
-      'read',
-      true,
-    ],
-  ] as const)(
-    'scopes Actions permissions for %s',
-    async (_name, profile, githubCheckoutActionsWrite, actions, turnOverride) => {
-      const minted: {
-        repo: string;
-        permissions: Readonly<Record<string, string>>;
-      }[] = [];
-      const app = new FakeApp();
-      const githubApp = Object.assign(app, {
-        async scopedToken(
-          repo: string,
-          permissions: Readonly<Record<string, string>>,
-        ) {
-          minted.push({ repo, permissions });
-          return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
-        },
-      });
-      const r = rig({
-        credBroker: true,
-        config: { github: true, githubCheckoutActionsWrite },
-        deps: { githubApp },
-      });
-      const githubPolicy = turnOverride
-        ? operatorWithPolicy.githubPolicy
-        : profile.githubPolicy;
-      const t = begin(
-        r.executor.thread(THREAD, new Hooks(), profile),
-        githubPolicy
-          ? {
-              identity: resolveTurnIdentity({ agentId: profile.id }),
-              githubPolicy,
-            }
-          : undefined,
-      );
-      expect((await t.env.exists('.', C)).ok).toBe(true);
-      const socketPath = t.lease.current()?.hello.credSocket ?? '';
-      const request = (repo: string) =>
-        Bun.spawn(
-          [process.execPath, DAEMON, 'cred', 'github', '--repo', repo],
-          {
-            env: { ...process.env, MATE_HANDS_SOCKET: socketPath },
-            stdout: 'ignore',
-            stderr: 'ignore',
-          },
-        ).exited;
-      expect(await request('jonpulsifer/infra')).toBe(0);
-      expect(await request('jonpulsifer/ungranted')).not.toBe(0);
-      const extra = githubPolicy?.repos.some(
-        ({ repo }) => repo === 'jonpulsifer/wishlist',
-      );
-      if (extra) expect(await request('jonpulsifer/wishlist')).toBe(0);
-      expect(minted).toEqual([
-        {
-          repo: 'jonpulsifer/infra',
-          permissions: { ...GITHUB_PRESET_PERMISSIONS.contribute, actions },
-        },
-        ...(extra
-          ? [
-              {
-                repo: 'jonpulsifer/wishlist',
-                permissions: GITHUB_PRESET_PERMISSIONS.contribute,
-              },
-            ]
-          : []),
-      ]);
-      await t.lease.finish();
-      t.end();
-    },
-  );
 
   test('omits disk github tokens and mints/revokes via mate-hands credSocket', async () => {
     const app = new FakeApp();

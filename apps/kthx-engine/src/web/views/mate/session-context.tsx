@@ -10,6 +10,7 @@ import {
   MessagesSquare,
   Server,
   UserRound,
+  Wrench,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { AppIcon } from '../../components/identity.tsx';
@@ -309,6 +310,8 @@ export function SessionContext({
   version,
   artifacts,
   checkpoints,
+  availableMcpTools,
+  onMcpToolsChange,
   onPreview,
   onJump,
 }: {
@@ -321,9 +324,12 @@ export function SessionContext({
   artifacts: readonly Artifact[];
   actions?: ReactNode;
   checkpoints?: ReactNode;
+  availableMcpTools?: readonly { name: string; description: string }[];
+  onMcpToolsChange?: (tools: string[]) => Promise<void> | void;
   onPreview: (site: string) => void;
   onJump: (id: string) => void;
 }) {
+  const [mcpBusy, setMcpBusy] = useState(false);
   const { messages } = view;
   const newest = useMemo(() => [...messages].reverse(), [messages]);
   const request = newest.find(
@@ -501,6 +507,62 @@ export function SessionContext({
         messages={messages}
         onPreview={onPreview}
       />
+      {availableMcpTools &&
+        availableMcpTools.length > 0 &&
+        onMcpToolsChange && (
+          <section className="space-y-2">
+            <h3 className={heading}>
+              <Wrench aria-hidden="true" />
+              Chat MCP tools{' '}
+              <span className="text-muted-foreground">
+                {thread.mcpTools?.length ?? 0}/{availableMcpTools.length}
+              </span>
+            </h3>
+            <div className={cn(box, 'p-2.5 space-y-1.5')}>
+              <p className="text-xs text-muted-foreground">
+                Opt into specific MCP tools for this chat only to keep context
+                lean.
+              </p>
+              <div className="max-h-48 space-y-1 overflow-y-auto">
+                {availableMcpTools.map((tool) => {
+                  const enabled = thread.mcpTools?.includes(tool.name) ?? false;
+                  return (
+                    <label
+                      key={tool.name}
+                      className="flex items-start gap-2 rounded-md px-1.5 py-1 text-xs hover:bg-muted/60"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={enabled}
+                        disabled={mcpBusy}
+                        onChange={() => {
+                          const currentTools = thread.mcpTools ?? [];
+                          const next = enabled
+                            ? currentTools.filter((n) => n !== tool.name)
+                            : [...currentTools, tool.name];
+                          setMcpBusy(true);
+                          void Promise.resolve(onMcpToolsChange(next)).finally(
+                            () => setMcpBusy(false),
+                          );
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block break-all font-mono">
+                          {tool.name}
+                        </span>
+                        {tool.description && (
+                          <span className="block truncate text-muted-foreground">
+                            {tool.description}
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        )}
       <div
         ref={sandboxPanel}
         tabIndex={-1}

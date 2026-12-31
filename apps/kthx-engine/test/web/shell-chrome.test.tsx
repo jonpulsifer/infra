@@ -513,7 +513,7 @@ describe('the palette searches what the installation has', () => {
     const owner = paletteItems(all).filter((i) => i.group === 'Settings');
     for (const [term, path] of [
       ['voice', 'channels'],
-      ['agent access', 'people'],
+      ['impersonate', 'people'],
       ['avatar', 'appearance'],
       ['instructions', 'mate'],
       ['guardrails', 'policies'],
@@ -934,15 +934,13 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(navigated.at(-1)).toBe('/mate/old');
 
     expect(find('Automations')).toBeUndefined();
-    expect(find('Terminal')?.getAttribute('href')).toBe('/terminal');
+    expect(find('Terminal')).toBeUndefined();
     expect(find('Overview')?.getAttribute('href')).toBe('/overview');
     await act(async () => click(find('Operations')!));
     expect(find('Supply chain')?.getAttribute('href')).toBe('/builds');
     expect(find('Analytics')?.getAttribute('href')).toBe('/mate/analytics');
     expect(titleOf('/mate/analytics')).toContain('Analytics');
     expect(crumbsFor('/mate/analytics').at(-1)?.label).toBe('Analytics');
-    expect(titleOf('/terminal')).toContain('Terminal');
-    expect(crumbsFor('/terminal').at(-1)?.label).toBe('Terminal');
     const agents = find('Agents')!;
     expect(agents.tagName).toBe('A');
     expect(agents.getAttribute('href')).toBe('/agents');
@@ -1019,7 +1017,7 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(find('Automations')).toBeUndefined();
     expect(find('Terminal')).toBeUndefined();
     expect(find('Agent surfaces')).toBeUndefined();
-    expect(host.textContent).toContain('Crew admin access required');
+    expect(host.textContent).toContain('Automations access required');
     expect(automationReads).toBe(beforeMember);
 
     admin = false;
@@ -1030,7 +1028,7 @@ test('finds attached pull requests in All sessions and opens Automations through
     expect(find('Run Weekly summary now')).toBeUndefined();
     expect(find('Terminal')).toBeUndefined();
     expect(find('Agent surfaces')).toBeUndefined();
-    expect(host.textContent).toContain('Crew admin access required');
+    expect(host.textContent).toContain('Automations access required');
   } finally {
     await act(async () => root.unmount());
     resetSessionsStore();
@@ -1418,126 +1416,4 @@ describe('SidebarTrigger collapses desktop rail and opens mobile Sheet with the 
       dom.restore();
     }
   });
-});
-
-test('Terminal falls back when Direct is blocked and keeps Server on the selected host', async () => {
-  const attempts: string[] = [];
-  class Socket extends EventTarget {
-    constructor(url: string) {
-      super();
-      attempts.push(url);
-      if (url.endsWith('/api/control')) throw new Error('Direct blocked');
-      queueMicrotask(() => {
-        this.dispatchEvent(new CloseEvent('close', { code: 4403 }));
-      });
-    }
-    close() {}
-  }
-  const dom = installDomShim({
-    location: new URL('https://console.example/'),
-    WebSocket: Socket,
-  });
-  const host = dom.document.createElement('div');
-  const root = createRoot(host as unknown as Element);
-  const click = async (label: string) => {
-    const button = findNodes(
-      host,
-      (node) => node.tagName === 'BUTTON' && node.textContent === label,
-    )[0]!;
-    await act(async () => (reactProps(button).onClick as () => void)());
-    await act(async () => {
-      await Bun.sleep(5);
-    });
-  };
-  try {
-    publishMateMe({
-      person: {
-        id: 'owner',
-        name: 'Owner',
-        profile: 'operator',
-        voice: false,
-        superAdmin: true,
-      },
-      profiles: [],
-      canManageAgents: true,
-      rexHost: 'rex.example.ts.net',
-      rexTallboyHost: 'tallboy-rex.example.ts.net',
-      rexRegistry: {
-        approved: [
-          'rex.example.ts.net',
-          'tallboy-rex.example.ts.net',
-          'spore.example.ts.net',
-        ],
-        rows: [
-          {
-            name: 'Workstation',
-            host: 'tallboy-rex.example.ts.net',
-            platform: 'Windows',
-            enabled: true,
-            isDefault: false,
-          },
-          {
-            name: 'Rex',
-            host: 'rex.example.ts.net',
-            platform: 'Linux',
-            enabled: true,
-            isDefault: true,
-          },
-          {
-            name: 'spore',
-            host: 'spore.example.ts.net',
-            platform: 'Linux',
-            enabled: true,
-            isDefault: false,
-          },
-        ],
-      },
-      rexTargets: [
-        { id: 'rex', label: 'Rex', host: 'rex.example.ts.net', direct: true },
-        {
-          id: 'tallboy',
-          label: 'Tallboy',
-          host: 'tallboy-rex.example.ts.net',
-          direct: true,
-        },
-        {
-          id: 'spore',
-          label: 'spore',
-          host: 'spore.example.ts.net',
-          directPort: 7297,
-          direct: false,
-        },
-      ],
-    });
-    await act(async () =>
-      root.render(
-        <Screen path="/terminal" principal={OPERATOR} onNavigate={() => {}} />,
-      ),
-    );
-    await act(async () => {
-      await Bun.sleep(5);
-    });
-    expect(host.textContent).toContain('Rex refused the kthx connection');
-    await click('Server');
-    await click('Workstation');
-    expect(host.textContent).toContain(
-      'Workstation refused the kthx connection',
-    );
-    await click('Auto');
-    await click('spore');
-    expect(host.textContent).toContain('spore refused the kthx connection');
-    expect(attempts).toEqual([
-      'wss://rex.example.ts.net/api/control',
-      'wss://console.example/api/mate/rex',
-      'wss://console.example/api/mate/rex',
-      'wss://console.example/api/mate/rex/tallboy',
-      'wss://tallboy-rex.example.ts.net/api/control',
-      'wss://console.example/api/mate/rex/tallboy',
-      'wss://console.example/api/mate/rex/spore',
-    ]);
-  } finally {
-    await act(async () => root.unmount());
-    resetSessionsStore();
-    dom.restore();
-  }
 });

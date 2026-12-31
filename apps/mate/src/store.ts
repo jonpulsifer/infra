@@ -597,6 +597,37 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
     44,
     'ALTER TABLE mate_audio_takes ADD COLUMN agent BOOLEAN NOT NULL DEFAULT FALSE',
   ],
+  [
+    45,
+    `ALTER TABLE mate_threads ADD COLUMN IF NOT EXISTS mcp_tools TEXT;
+    DROP TABLE IF EXISTS
+      mate_workflow_runs,
+      mate_workflow_steps,
+      mate_workflow_definitions,
+      mate_workflow_events,
+      mate_workflow_schedules,
+      mate_workflow_trials,
+      mate_deliveries,
+      mate_delivery_events,
+      mate_delivery_follows,
+      mate_janitor_runs,
+      mate_janitor_ledger,
+      mate_teams,
+      mate_team_memory,
+      mate_radio_proposals CASCADE;
+    DELETE FROM mate_settings WHERE key IN (
+      'personalGithub',
+      'accessHistory',
+      'rexHosts',
+      'githubRepositorySourcesV1',
+      'agentRoster',
+      'agentRosterV1',
+      'agentRosterV2',
+      'agentRosterV3',
+      'agentDefinitions',
+      'retiredAgentIds'
+    )`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {
@@ -652,6 +683,7 @@ interface Row {
   profile: string | null;
   model: string | null;
   effort: ThreadRow['effort'] | null;
+  mcp_tools?: string | null;
   topic: ThreadTopic | null;
   automation_id: string | null;
   automation_slug?: string | null;
@@ -740,6 +772,9 @@ function toRow(row: Row): ThreadRow {
     profile: row.profile ?? '',
     model: row.model,
     ...(row.effort ? { effort: row.effort } : {}),
+    ...(row.mcp_tools
+      ? { mcpTools: JSON.parse(row.mcp_tools) as string[] }
+      : {}),
     ...(row.topic ? { topic: row.topic } : {}),
     ...(row.automation_id ? { automationId: row.automation_id } : {}),
     ...(row.automation_origin
@@ -778,6 +813,11 @@ function columns(patch: ThreadRowPatch): Record<string, unknown> {
   if (patch.archived !== undefined) set.archived = patch.archived;
   if (patch.visibility !== undefined) set.visibility = patch.visibility;
   if (patch.spaceId !== undefined) set.space_id = patch.spaceId;
+  if (patch.mcpTools !== undefined) {
+    set.mcp_tools = patch.mcpTools.length
+      ? JSON.stringify(patch.mcpTools)
+      : null;
+  }
   if (patch.turn !== undefined) {
     const turn = patch.turn;
     set.turn_asker = turn?.asker ?? null;
@@ -854,17 +894,21 @@ export class PostgresThreadStore implements ThreadStore {
       readonly effort?: ThreadRow['effort'];
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
+      readonly mcpTools?: readonly string[];
     },
   ): Promise<boolean> {
     const key = threadKey(ref);
     const now = this.clock.now();
     const visibility = opts?.visibility ?? 'private';
     const spaceId = opts?.spaceId ?? null;
+    const mcpTools = opts?.mcpTools?.length
+      ? JSON.stringify(opts.mcpTools)
+      : null;
     const rows = await this.sql`
       INSERT INTO mate_threads (key, surface, channel_id, thread_id, state,
-        session_id, profile, person, model, effort, visibility, space_id, created_at, updated_at)
+        session_id, profile, person, model, effort, mcp_tools, visibility, space_id, created_at, updated_at)
       VALUES (${key}, ${ref.channel}, ${ref.chat}, ${ref.thread}, 'closed',
-        ${key}, ${profile}, ${person}, ${model}, ${opts?.effort ?? null}, ${visibility}, ${spaceId}, ${now}, ${now})
+        ${key}, ${profile}, ${person}, ${model}, ${opts?.effort ?? null}, ${mcpTools}, ${visibility}, ${spaceId}, ${now}, ${now})
       ON CONFLICT (key) DO NOTHING
       RETURNING key
     `;
@@ -1034,6 +1078,7 @@ export class MemoryThreadStore implements ThreadStore {
       readonly effort?: ThreadRow['effort'];
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
+      readonly mcpTools?: readonly string[];
     },
   ): Promise<boolean> {
     const key = threadKey(ref);
@@ -1054,6 +1099,7 @@ export class MemoryThreadStore implements ThreadStore {
       profile,
       model,
       ...(opts?.effort ? { effort: opts.effort } : {}),
+      ...(opts?.mcpTools?.length ? { mcpTools: [...opts.mcpTools] } : {}),
       person,
       visibility: opts?.visibility ?? 'private',
       spaceId: opts?.spaceId ?? null,

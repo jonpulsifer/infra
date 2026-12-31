@@ -176,6 +176,7 @@ export type DiscordVoice = {
 export type Thread = {
   id: string;
   title: string;
+  mcpTools?: readonly string[];
   pullDiffs?: Record<
     string,
     { files: number; additions: number; deletions: number }
@@ -560,7 +561,9 @@ export type Me = {
   rexTargets?: RexTargetView[];
   rexRegistry?: { approved: string[]; rows: RexHost[] };
   canManageAgents?: boolean;
+  canManageAutomations?: boolean;
   canManagePersonalGithub?: boolean;
+  availableMcpTools?: { name: string; description: string }[];
   person: {
     id: string;
     name: string;

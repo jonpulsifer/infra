@@ -247,9 +247,8 @@ test('inline steering after the foreground ends isolates text and restores the n
 
 test('rejected steering and a finished run keep the text; only an explicit follow-up can start work', async () => {
   await using chat = mount();
-  await chat.render();
-  await chat.command('/steer');
-  await chat.click('Audit tests reviewer');
+  await chat.render([beta]);
+  await chat.click('Steer');
   await chat.type('Please focus on races');
   chat.setResponse(() =>
     Response.json({ error: 'Run ended' }, { status: 409 }),
@@ -299,59 +298,17 @@ test('run changes, failure, stop, tool holds and replacement cannot silently ret
   expect(chat.host.textContent).not.toContain('Cancel steering');
 });
 
-test('slash stop requires an explicit target, and never retries on reconnect or stops siblings', async () => {
-  await using chat = mount();
-  await chat.render();
-  await chat.command('/stop');
-  expect(chat.host.textContent).toContain('Choose what to stop');
-  expect(chat.host.textContent).toContain(
-    'Includes background work and the pending wake',
-  );
-  await chat.key('Enter');
-  expect(chat.calls).toEqual([]);
-  chat.setResponse(() => {
-    throw new Error('offline');
-  });
-  await chat.click('Audit tests reviewer');
-  expect(chat.host.textContent).toContain('Stop unconfirmed');
-  await chat.render([beta, alpha]);
-  expect(chat.calls).toEqual([
-    ['/api/mate/threads/t%2F1/subagents/b/stop', null],
-  ]);
-  chat.setResponse(() => Response.json({ stopped: true }));
-  await chat.click('Stop');
-  expect(chat.host.textContent).toContain('Stopping');
-  expect(chat.host.textContent).not.toContain('Stopped');
-  await chat.render([{ ...beta, status: 'aborted' }, alpha]);
-  expect(chat.props('BUTTON', 'Steer').title).toContain(alpha.title);
-  expect(chat.host.textContent).toContain('Steer');
-  await chat.command('/stop');
-  await chat.click('Stop entire Turn Includes');
-  expect(chat.calls.slice(1)).toEqual([
-    ['/api/mate/threads/t%2F1/subagents/b/stop', null],
-    ['/api/mate/threads/t%2F1/stop', null],
-  ]);
-  expect(chat.host.textContent).not.toContain('Steer');
-  expect(chat.messages).toEqual([]);
-});
-
-test('revoking stop disables buttons and slash targets without revoking steering', async () => {
+test('revoking stop disables stop buttons without revoking steering', async () => {
   await using chat = mount();
   await chat.render([alpha]);
-  await chat.command('/stop');
-  const stop = chat.props('BUTTON', 'Check formatting reviewer').onClick;
-  const stopTurn = chat.props('BUTTON', 'Stop entire Turn Includes').onClick;
+  const stop = chat.props('BUTTON', 'Stop').onClick;
   await chat.render([alpha], true, 't/1', false);
-  expect(chat.host.textContent).toContain('No active targets');
   await act(async () => {
     stop();
-    stopTurn();
   });
   expect(chat.calls).toEqual([]);
   expect(chat.host.textContent).not.toContain('Stop');
-  await chat.type('/');
-  expect(chat.props('BUTTON', '/stop').disabled).toBe(true);
-  expect(chat.props('BUTTON', '/steer').disabled).toBe(false);
+  expect(chat.host.textContent).toContain('Steer');
 });
 
 test('stop alone cannot steer or send through a previously open steering input', async () => {
@@ -371,7 +328,7 @@ test('stop alone cannot steer or send through a previously open steering input',
   expect(chat.messages).toEqual([]);
 });
 
-test('viewer, held and foreground assignments cannot be steered through either adapter', async () => {
+test('viewer, held and foreground assignments cannot be steered', async () => {
   await using chat = mount();
   await chat.render();
   const oldSteer = chat.props('BUTTON', 'Steer').onClick;
@@ -389,59 +346,7 @@ test('viewer, held and foreground assignments cannot be steered through either a
     { ...beta, toolGate: { held: true, run: 2, revision: 1 } },
   ]);
   expect(chat.host.textContent).not.toContain('Steer');
-  await chat.type('/');
-  expect(chat.props('BUTTON', '/steer').disabled).toBe(true);
-  expect(chat.props('BUTTON', '/stop').disabled).toBe(false);
   expect(chat.calls).toEqual([]);
-});
-
-test('only typed commands execute: Escape, pasted text, paths, /rex and IME are literal', async () => {
-  await using chat = mount();
-  await chat.render();
-  await chat.type('/');
-  expect(chat.host.textContent).toContain('/inspect');
-  await chat.key('Escape');
-  expect(chat.host.textContent).not.toContain('/inspect');
-  await chat.type('/context');
-  await chat.key('Enter');
-  await chat.command('/rex status');
-  await chat.command('/stop/scripts');
-  await chat.command('/s');
-  await act(async () => chat.input().onPaste({ clipboardData: { files: [] } }));
-  await chat.type('/');
-  await chat.type('/stop');
-  await chat.key('Enter');
-  await chat.type('/', { isComposing: true });
-  await chat.type('/steer');
-  await chat.key('Enter', true);
-  expect(chat.input().value).toBe('/steer');
-  await chat.key('Enter');
-  expect(chat.messages.map((m) => m.text)).toEqual([
-    '/context',
-    '/rex status',
-    '/stop/scripts',
-    '/s',
-    '/stop',
-    '/steer',
-  ]);
-  expect(chat.calls).toEqual([]);
-  expect(chat.inspected).toEqual([]);
-  await chat.command('/context');
-  await chat.command('/inspect');
-  expect(chat.inspected).toEqual(['context', undefined]);
-});
-
-test('/audio opens the private panel locally only when available', async () => {
-  await using chat = mount();
-  await chat.render();
-  await chat.command('/audio');
-  expect(chat.inspected).toEqual(['audio']);
-  expect(chat.messages).toEqual([]);
-  expect(chat.input().value).toBe('');
-  await chat.render([], false);
-  await chat.type('/');
-  expect(chat.host.textContent).toContain('/context');
-  expect(chat.host.textContent).not.toContain('/audio');
 });
 
 test('assignment updates carry run identity, pending review, stop and intervention information', () => {
@@ -496,31 +401,12 @@ test('late stop and stale controls cannot act on a different thread, even for th
   expect(chat.refreshes()).toBe(0);
 });
 
-test('the keyboard selection follows a specific run, never its position in the list', async () => {
-  await using chat = mount();
-  await chat.render();
-  await chat.command('/stop');
-  await chat.key('ArrowDown');
-  await chat.render([beta, { ...alpha, run: 3 }]);
-  await chat.key('Enter');
-  expect(chat.calls).toEqual([]);
-  await chat.key('ArrowDown');
-  await chat.render([alpha, beta]);
-  await chat.key('Enter');
-  expect(chat.calls).toEqual([
-    ['/api/mate/threads/t%2F1/subagents/b/stop', null],
-  ]);
-});
-
-test('composer stays clear of progress and opens Inspector via slash command', async () => {
+test('composer stays clear of assignment progress in compact mode', async () => {
   await using chat = mount(true);
   await chat.render();
   expect(chat.host.textContent).not.toContain('Steer');
   expect(chat.host.textContent).not.toContain(alpha.title);
   expect(chat.host.textContent).not.toContain('2 assignments');
-  await chat.command('/inspect');
-  await chat.key('Enter');
-  expect(chat.inspected).toEqual([undefined]);
   expect(chat.calls).toEqual([]);
   await chat.render([{ ...alpha, status: 'done' }]);
   expect(chat.host.textContent).not.toContain(alpha.title);

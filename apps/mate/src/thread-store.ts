@@ -103,6 +103,7 @@ export interface ThreadRow {
   readonly topic?: ThreadTopic;
   readonly model: string | null;
   readonly effort?: ModelThinkingLevel;
+  readonly mcpTools?: readonly string[];
   readonly person: string | null;
   readonly visibility?: ThreadVisibility;
   readonly spaceId?: SpaceId | null;
@@ -125,6 +126,7 @@ export interface ThreadRowPatch {
   readonly turn?: TurnMark | null;
   readonly visibility?: ThreadVisibility;
   readonly spaceId?: SpaceId | null;
+  readonly mcpTools?: readonly string[];
 }
 
 export interface ThreadListFilter {
@@ -150,6 +152,7 @@ export interface ThreadStore {
       readonly effort?: ModelThinkingLevel;
       readonly visibility?: ThreadVisibility;
       readonly spaceId?: SpaceId | null;
+      readonly mcpTools?: readonly string[];
     },
   ): Promise<boolean>;
   recordPersonTurn(person: string, day: string): Promise<void>;

@@ -41,10 +41,6 @@ export interface ModelSetup {
 
 export interface ProfileOptions {
   readonly guardrails?: () => import('./prompt-defaults.ts').PolicyInput;
-  readonly trustedRepositoryContext?: (
-    profile: Profile,
-    capabilities: readonly string[],
-  ) => Promise<import('./repo-source.ts').RepoSourceContext>;
   readonly memory?: () => string;
   readonly githubLogin?: () => string | null;
   readonly root: string;

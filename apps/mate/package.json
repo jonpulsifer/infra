@@ -7,10 +7,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check . --write",
     "typecheck": "tsc --noEmit",
-    "test": "bun test",
-    "smoke": "bun run src/smoke.ts",
-    "evals": "bun run src/evals-cli.ts",
-    "bench": "bun run src/bench.ts"
+    "test": "bun test"
   },
   "dependencies": {
     "@discordjs/core": "2.8.0",

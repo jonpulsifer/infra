@@ -12,7 +12,6 @@ import {
 } from './github-policy.ts';
 import { RECALL_TOOLS } from './recall.ts';
 import { SITE_TOOL_SET } from './site-tools.ts';
-import { chatAddress, teamAddress } from './team-chat.ts';
 import { WAKE_TOOL } from './wakes.ts';
 
 export type Mode = 'interactive' | 'automation' | 'job';
@@ -50,8 +49,6 @@ export const BASE_TOOLS: readonly BaseTool[] = [
 
 const ID = /^[a-z][a-z0-9-]{0,30}$/;
 export const MCP_PATTERN = /^[a-z][a-z0-9]*_(\*|[A-Za-z0-9_-]+)$/;
-const TEAM_TAG =
-  /^\+team:([a-z][a-z0-9-]{0,30})(?=$|[\s,:;.!?\u2013\u2014])[,:;.!?\u2013\u2014]?\s*/i;
 const TAG =
   /^\+([a-z][a-z0-9-]{0,30})(?=$|[^a-z0-9-])[,:;.!?\u2013\u2014]?\s*/i;
 
@@ -63,6 +60,7 @@ export interface Grants {
   readonly kthxSites: boolean;
   readonly switchboard: boolean;
   readonly vault: boolean;
+  readonly unifi?: boolean;
 }
 
 export interface Configured {
@@ -278,10 +276,8 @@ export function deploymentPreamble(
     `You are answering in a ${channel} thread.`,
     hasWorkspace && worker(workspace, checkoutRef),
     hasWorkspace &&
-      'A restart can interrupt a running command with unknown outcome; inspect its effects before retrying.',
-    hasWorkspace &&
       effectiveGrants?.kube === 'reader' &&
-      'The Kubernetes reader may inspect both contexts, but not read Secrets, exec, or port-forward.',
+      'The Kubernetes reader may inspect both contexts.',
     hasWorkspace &&
       effectiveGrants?.kube &&
       'Use the Grafana query runbook at docs/runbooks/query-grafana-as-mate.md for retained metrics and logs.',
@@ -296,7 +292,7 @@ export function deploymentPreamble(
 }
 
 export function worker(workspace: string, checkoutRef: string): string {
-  return `The deployment is checked out at ${workspace} at \`${checkoutRef}\`. The first workspace operation may take a minute to assign the worker. Answer directly when no tools are needed. Worker files are temporary; background processes and turn credentials expire at turn end.`;
+  return `The deployment is checked out at ${workspace} at \`${checkoutRef}\`. The first workspace operation may take a minute to assign the worker. Answer directly when no tools are needed. Worker files are temporary; background processes expire at turn end.`;
 }
 
 export function githubProjectGuidance(
@@ -305,9 +301,9 @@ export function githubProjectGuidance(
 ): string {
   const actor = githubLogin ?? 'the configured GitHub App';
   return [
-    'Durable infrastructure changes go through Git. Never author live state with kubectl apply or run tofu apply against remote state.',
+    'Use GitOps (branches and PRs) by default for persistent infrastructure changes. Live kubectl, SSH, and debugging experiments in workload namespaces are fine when investigating or iterating.',
     grants.github &&
-      `Project authorization: You may merge PRs you opened as ${actor} after required checks pass and no review blocks them. You may comment \`atlantis apply\` on a PR you opened only after reading its plan. A task restriction against merging or applying takes precedence.`,
+      `GitHub: You have full access as ${actor} to open PRs, run workflows, merge when checks pass, and comment \`atlantis apply\` after reading the plan.`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -455,13 +451,6 @@ export function sweepable(
 
 export function profileTag(text: string): { id: string; text: string } | null {
   const normal = text.normalize('NFKC');
-  if (/^\+team:(?:[^\s]|$)/i.test(normal)) {
-    const team = TEAM_TAG.exec(normal);
-    return {
-      id: team ? teamAddress(team[1]!.toLowerCase()) : 'team_',
-      text: team ? normal.slice(team[0].length).trim() : normal,
-    };
-  }
   const match = TAG.exec(normal);
   if (!match) return null;
   return {
@@ -473,10 +462,7 @@ export function profileTag(text: string): { id: string; text: string } | null {
 export function strayTag(text: string, ids: Iterable<string>): string | null {
   const normal = text.normalize('NFKC');
   for (const id of ids) {
-    const tag = new RegExp(
-      `(^|[^a-z0-9+])\\+${chatAddress(id)}(?=$|[^a-z0-9-])`,
-      'i',
-    );
+    const tag = new RegExp(`(^|[^a-z0-9+])\\+${id}(?=$|[^a-z0-9-])`, 'i');
     if (tag.test(normal)) return id;
   }
   return null;

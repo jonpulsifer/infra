@@ -82,7 +82,7 @@ describe('site grants UI', () => {
     expect(authHtml).toContain('Access grants');
   });
 
-  test('AutomationEditor displays resolved automation identity and permission narrowing fields', () => {
+  test('AutomationEditor displays resolved automation identity and schedule fields', () => {
     const html = renderToStaticMarkup(
       <AutomationEditor
         catalogue={{
@@ -97,11 +97,6 @@ describe('site grants UI', () => {
               profile: 'operator',
               enabled: true,
               schedule: { time: '02:00', timezone: 'UTC', weekday: null },
-              githubPolicy: {
-                mode: 'selected',
-                repos: [{ repo: 'jonpulsifer/infra', preset: 'read' }],
-              },
-              enginePolicy: { role: 'viewer' },
             },
           ],
         }}
@@ -110,43 +105,9 @@ describe('site grants UI', () => {
       />,
     );
     expect(html).toContain('automation-nightly-sync-agent@kthx.dev');
-    expect(html).toContain('Permission narrowing');
-    expect(html).toContain('GitHub repository');
-    expect(html).toContain('Engine role');
+    expect(html).toContain('Nightly Sync');
+    expect(html).toContain('Sync status.');
   });
-});
-
-test('automation scopes keep unavailable apps visible and distinguish no sites from unrestricted', () => {
-  const html = renderToStaticMarkup(
-    <AutomationEditor
-      catalogue={{
-        profiles: ['operator'],
-        automations: [
-          {
-            id: 'daily',
-            profile: 'operator',
-            title: 'Daily',
-            enabled: true,
-            prompt: 'Test',
-            schedule: { time: '12:00', timezone: 'UTC', weekday: null },
-            siteAccess: { allowedSites: [] },
-            enginePolicy: { role: 'viewer', allowedApps: ['archived'] },
-            githubPolicy: {
-              mode: 'selected',
-              repos: [{ repo: 'team/legacy', preset: 'read' }],
-            },
-          },
-        ],
-      }}
-      id="daily"
-      onNavigate={() => {}}
-    />,
-  );
-  expect(html).toContain('No sites');
-  expect(html).toContain('Allow all sites in scope');
-  expect(html).toContain('Remove archived');
-  expect(html).toContain('team/legacy');
-  expect(html).not.toContain('placeholder="owner/repo"');
 });
 
 test('an admin picks and confirms a new owner without editing grants', async () => {

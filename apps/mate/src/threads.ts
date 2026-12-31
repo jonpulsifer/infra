@@ -82,8 +82,6 @@ import { EDIT_CADENCE_MS, Reply, RUN_GRACE_MS } from './reply.ts';
 import type { PromptResult } from './sandbox.ts';
 import type { SessionStreams } from './session-stream.ts';
 import { storedModel } from './stored-model.ts';
-import { chatAddress } from './team-chat.ts';
-import { teamTurn } from './team-recovery.ts';
 import { canRunThreadProfile, threadProfile } from './thread-access.ts';
 import type {
   AutomationOrigin,
@@ -132,7 +130,6 @@ interface Prompt {
   durable?: boolean;
   recovered?: QueuedPrompt;
   readonly human?: boolean;
-  readonly rex?: Inbound['rex'];
   text: string;
   raw: string;
   authorId: string;
@@ -629,7 +626,6 @@ export class Threads {
       ...(message.crewOwner ? { crewOwner: true } : {}),
       text: tag ? tag.text : stripped,
       raw: message.content,
-      ...(message.rex ? { rex: message.rex } : {}),
       authorId: message.authorId,
       message: { chat: message.chat, id: message.id },
       asked: tag?.id ?? null,
@@ -876,7 +872,7 @@ export class Threads {
   private unknown(asked: string): string {
     const chat = [...this.profiles.values()]
       .filter((profile) => profile.mode === 'interactive')
-      .map((profile) => `+${chatAddress(profile.id)}`)
+      .map((profile) => `+${profile.id}`)
       .join(', ');
     return `${PROFILE_UNKNOWN} +${asked} — open one with ${chat}`;
   }
@@ -1158,8 +1154,7 @@ export class Threads {
   }
 
   private steering(thread: Thread, active: Prompt): TurnContext['steer'] {
-    if (thread.ref.channel !== 'web' || !active.human || active.rex)
-      return undefined;
+    if (thread.ref.channel !== 'web' || !active.human) return undefined;
     const cancellation = thread.cancellation;
     return (admit) =>
       this.serialize(thread, async () => {
@@ -1169,7 +1164,6 @@ export class Threads {
           !row ||
           !next?.durable ||
           next.recovered ||
-          next.rex ||
           next.image ||
           next.images?.length ||
           !next.text.trim() ||
@@ -1210,8 +1204,6 @@ export class Threads {
       const item: QueuedPrompt = {
         sessionId: thread.row.sessionId,
         ...promptData(prompt),
-        ...(prompt.rex ? { requiresGrant: true } : {}),
-        team: teamTurn(thread.profile, this.deps.identityDomain),
       };
       if (!(await this.patch(thread, { queued: [...queue, item] })))
         throw new Error(STORE_DOWN);
@@ -1499,7 +1491,7 @@ export class Threads {
       thread.row = row;
       thread.turns = row.turns;
       if (asked && asked !== this.byDefault.id && row.turns === 0) {
-        await this.tell(thread, `${RUNS_AS} ${chatAddress(profile.id)}`);
+        await this.tell(thread, `${RUNS_AS} ${profile.id}`);
         if (thread.removed) return;
       }
       session = await brain.open(row);
@@ -1536,14 +1528,7 @@ export class Threads {
     thread: Thread,
     mark: Pick<TurnMark, 'asker' | 'team'>,
   ): boolean {
-    if (this.refreshAccess(thread, mark.asker)) return false;
-    const live = teamTurn(thread.profile, this.deps.identityDomain);
-    if (!live) return !mark.team;
-    return (
-      mark.team?.coordinator.authorId === live.coordinator.authorId &&
-      authorizationId(thread.profile) === live.coordinator.authorId &&
-      mark.team.permissionFingerprint === live.permissionFingerprint
-    );
+    return !this.refreshAccess(thread, mark.asker);
   }
 
   private opened(thread: Thread, session: BrainSession): void {
@@ -1730,13 +1715,11 @@ export class Threads {
         .catch((error) => this.storeFailed(thread, 'rows', error));
     }
     this.metrics.turnStarted(profile.id, profile.mode);
-    const team = teamTurn(profile, this.deps.identityDomain);
     const turn: TurnMark = {
       asker: prompt.authorId,
       message: prompt.message,
       startedAt: clock.now(),
       resumes: 0,
-      ...(team ? { team } : {}),
     };
     let saved = false;
     let refused = false;
@@ -1759,7 +1742,7 @@ export class Threads {
       });
     } else saved = await this.patch(thread, { turns: thread.turns, turn });
     await this.endProgress(thread, null);
-    const reply = this.reply(thread, prompt.authorId, team?.coordinator);
+    const reply = this.reply(thread, prompt.authorId);
     reply.startWorking();
     let result: PromptResult;
     try {
@@ -1780,8 +1763,7 @@ export class Threads {
         await this.turnDone(thread);
         return;
       }
-      if ((prompt.durable || team) && !saved)
-        throw new BrainUnavailable(STORE_DOWN);
+      if (prompt.durable && !saved) throw new BrainUnavailable(STORE_DOWN);
       if (!authorized || !this.canRunMarkedTurn(thread, turn))
         throw new Error('Chat permissions changed. Retry this turn.');
       result = await brain.prompt(session, text, reply, {
@@ -1792,7 +1774,6 @@ export class Threads {
           : {}),
         ...(prompt.directPersonal ? { directPersonal: true } : {}),
         ...(prompt.crewOwner ? { crewOwner: true } : {}),
-        ...(prompt.rex ? { rex: prompt.rex } : {}),
         asker: prompt.authorId,
         message: prompt.message,
         turnContext: buildThreadTurnContext(
@@ -1800,7 +1781,6 @@ export class Threads {
           personEntry?.logins[0] ?? null,
           person?.name ?? null,
           this.deps.identityDomain,
-          team?.coordinator.authorName,
         ),
         ...(prompt.effort ? { effort: prompt.effort } : {}),
         ...(prompt.model ? { model: prompt.model } : {}),

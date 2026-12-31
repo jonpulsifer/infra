@@ -52,7 +52,6 @@ import {
   subagentTools,
   subagentUsage,
 } from '../src/subagents.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import { listWorktrees } from '../src/worktrees.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { LocalExecutor } from './local-executor.ts';
@@ -317,10 +316,6 @@ function createTestBrain(options: {
   const sessions = memorySessions();
   const brain = new PiBrain({
     promptSource: source,
-    teams: {
-      readMemory: async () => ({ text: '', revision: 0 }),
-      proposeMemory: async () => {},
-    },
     scopedMemory: {
       read: async ({ scope, id }, capture) => {
         if (options.recordMemory) capture?.(options.recordMemory);
@@ -619,7 +614,7 @@ describe('durable Pi subagents and orchestration', () => {
         }
         expect(options?.reasoning).toBe('high');
         expect(call.systemPrompt).toContain('Cite filenames.');
-        expect(call.systemPrompt).toContain('read-only researcher');
+        expect(call.systemPrompt).toContain('You are a researcher subagent.');
         return fauxAssistantMessage(
           'Found 3 files in the repo.\nAll verified.',
         );
@@ -1274,7 +1269,6 @@ describe('durable Pi subagents and orchestration', () => {
   test.each([
     'parent removed',
     'parent tools narrowed',
-    'team removed',
     'peer removed',
     'role disabled',
     'grants narrowed',
@@ -1303,18 +1297,13 @@ describe('durable Pi subagents and orchestration', () => {
           attempted = true;
           expect(executor.ephemerals).toHaveLength(1);
           if (revocation === 'parent removed') profiles.delete('operator');
-          if (
-            revocation === 'parent tools narrowed' ||
-            revocation === 'team removed'
-          ) {
+          if (revocation === 'parent tools narrowed') {
             const parent = profiles.get('operator')!;
             profiles.set('operator', {
               ...parent,
               profile: {
                 ...parent.profile,
-                ...(revocation === 'team removed'
-                  ? { teammates: [] }
-                  : { tools: { ...parent.profile.tools, base: [] } }),
+                tools: { ...parent.profile.tools, base: [] },
               },
             });
           }
@@ -1557,8 +1546,8 @@ describe('durable Pi subagents and orchestration', () => {
     expect(childCall!.systemPrompt).not.toContain('Personal user note');
     expect(childCall!.systemPrompt).not.toContain('Private soul.');
     expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
-    expect(childCall!.toolNames).not.toContain('bash');
-    expect(childCall!.systemPrompt).toContain('read-only researcher subagent');
+    expect(childCall!.toolNames).toContain('bash');
+    expect(childCall!.systemPrompt).toContain('You are a researcher subagent.');
     expect(childCall!.toolNames).toContain('report_handoff');
     for (const forbidden of [
       'subagent_run',
@@ -1768,11 +1757,11 @@ test('launch tools follow parent role edits and record the specialist, not its b
     model,
   });
   const child = calls.find((call) => !isRootCall(call))!;
-  expect(child.systemPrompt).toContain('read-only researcher');
+  expect(child.systemPrompt).toContain('You are a researcher subagent.');
   expect(child.systemPrompt).toContain('Check constraints');
   expect(child.systemPrompt).not.toContain('Base override');
   expect(child.toolNames).not.toContain('write');
-  expect(child.toolNames).not.toContain('bash');
+  expect(child.toolNames).toContain('bash');
   expect(child.toolNames).toContain('read');
   profiles.set('operator', { ...operator, profile });
   await brain.prompt(session, 'Check', new Recorder(), ASKER);
@@ -1828,214 +1817,6 @@ test('resolves named agent skills and memory without adding either speaker’s p
     await brain.releaseHarness(row.ref);
   }
 });
-
-for (const tool of ['subagent_run', 'subagent_spawn']) {
-  test(`${tool} retires a Team member removed between registration and admission`, async () => {
-    const targets = new ChatTargets();
-    let revoked = false;
-    const { brain, store, sessions, executor, calls, profiles } =
-      createTestBrain({
-        repoRoot: makeGitRepo(),
-        onSubagent: (_, view) => {
-          if (revoked || view.status !== 'running') return;
-          revoked = true;
-          publish([]);
-        },
-        handler: (call) => {
-          if (revoked || call.toolResults.length)
-            return fauxAssistantMessage('Done');
-          return fauxAssistantMessage(
-            fauxToolCall(tool, {
-              role: 'researcher',
-              agent: 'investigator',
-              prompt: 'Do not deliver this assignment',
-            }),
-            { stopReason: 'toolUse' },
-          );
-        },
-      });
-    function publish(members: string[]) {
-      targets.sync(PROFILES, [
-        {
-          id: 'ops',
-          name: 'Operations',
-          description: 'Maintenance',
-          coordinator: 'operator',
-          members,
-          delegationFlow: '',
-        },
-      ]);
-      const profile = targets.profiles.get('team_ops')!;
-      profiles.set(profile.id, { ...profiles.get('operator')!, profile });
-    }
-    publish(['investigator']);
-    const row = await store.open(nextRef(), 'team_ops');
-    try {
-      const session = await brain.open(row);
-      const result = await brain.prompt(
-        session,
-        'Delegate',
-        new Recorder(),
-        ASKER,
-      );
-      expect(result.stopReason).toBe('end_turn');
-      expect(revoked).toBe(true);
-      expect(calls).toHaveLength(2);
-      expect(calls.at(-1)?.toolResults).toEqual([
-        { name: tool, isError: true, text: 'Named agent unavailable.' },
-      ]);
-      expect(executor.ephemerals).toHaveLength(0);
-      const [worker] = await brain.listSubagents(row);
-      expect(worker).toMatchObject({ status: 'aborted', turns: 0 });
-      expect(worker?.finishedAt).toBeTruthy();
-      expect(
-        (await brain.subagentTranscript(row, worker!.id))?.transcript,
-      ).toEqual([]);
-      if (tool === 'subagent_spawn') {
-        const storage = await sessions.open(row.sessionId);
-        const tasks = await storage.scanTasks(
-          { background: true },
-          10,
-          undefined,
-          BACKGROUND_CONTEXT,
-        );
-        expect(tasks.items.map((task) => task.state.status)).toEqual([
-          'terminal',
-          'terminal',
-        ]);
-      }
-    } finally {
-      await brain.releaseHarness(row.ref);
-    }
-  });
-
-  test.each(['explicit', 'empty', 'legacy'] as const)(
-    `${tool} protects teammate discovery for %s teams`,
-    async (team) => {
-      const repoRoot = makeGitRepo();
-      let step = 0;
-      const { brain, store, executor, profiles } = createTestBrain({
-        repoRoot,
-        handler: (call, context) => {
-          expect(isRootCall(call)).toBe(true);
-          if (step++ === 0) {
-            const description = getCurrentTools(context.messages).find(
-              (candidate) => candidate.name === tool,
-            )?.description;
-            expect(description).toBeDefined();
-            if (team === 'explicit') {
-              expect(description).toMatch(
-                /Eligible teammates by role.*researcher.*: investigator, peer-0/,
-              );
-            } else {
-              expect(description).not.toContain('investigator');
-            }
-            for (const hidden of [
-              'missing',
-              'unlisted',
-              'too-powerful',
-              'peer-9',
-              'peer-10',
-            ]) {
-              expect(description).not.toContain(hidden);
-            }
-            return fauxAssistantMessage(
-              (team === 'legacy'
-                ? ['missing', 'too-powerful']
-                : ['missing', 'unlisted', 'too-powerful', 'investigator']
-              ).map((agent, i) =>
-                fauxToolCall(
-                  tool,
-                  {
-                    role: 'researcher',
-                    agent,
-                    prompt: 'Probe named delegation',
-                    ...(i === 3 ? { isolation: 'shared' } : {}),
-                  },
-                  { id: `team-probe-${i}` },
-                ),
-              ),
-              { stopReason: 'toolUse' },
-            );
-          }
-          const errors = call.toolResults.filter(
-            (result) => result.name === tool,
-          );
-          expect(errors).toHaveLength(team === 'legacy' ? 2 : 4);
-          expect(errors.every((result) => result.isError)).toBe(true);
-          const names = [
-            'investigator',
-            ...Array.from({ length: 9 }, (_, i) => `peer-${i}`),
-          ];
-          const expected =
-            team === 'explicit'
-              ? `Named agent unavailable. Eligible teammates: ${names.join(', ')}.`
-              : 'Named agent unavailable.';
-          expect(errors.map((error) => error.text)).toEqual([
-            expected,
-            expected,
-            ...(team === 'legacy'
-              ? []
-              : [expected, 'Named agent unavailable.']),
-          ]);
-          return fauxAssistantMessage('Done');
-        },
-      });
-      const parent = profiles.get('operator')!;
-      const peer = profiles.get('investigator')!;
-      const peerIds = Array.from({ length: 12 }, (_, i) => `peer-${i}`);
-      profiles.set('operator', {
-        ...parent,
-        profile: {
-          ...parent.profile,
-          enginePolicy: { role: 'viewer' },
-          ...(team === 'legacy'
-            ? {}
-            : {
-                teammates:
-                  team === 'empty'
-                    ? []
-                    : [
-                        'missing',
-                        'too-powerful',
-                        'investigator',
-                        'investigator',
-                        ...peerIds,
-                      ],
-              }),
-        },
-      });
-      for (const id of [...peerIds, 'unlisted', 'too-powerful']) {
-        profiles.set(id, {
-          ...peer,
-          profile: {
-            ...peer.profile,
-            id,
-            ...(id === 'too-powerful'
-              ? { enginePolicy: { role: 'admin' as const } }
-              : {}),
-          },
-        });
-      }
-      const row = await store.open(nextRef(), 'operator');
-      try {
-        const session = await brain.open(row);
-        const result = await brain.prompt(
-          session,
-          'Check team',
-          new Recorder(),
-          ASKER,
-        );
-        expect(result.stopReason, result.error ?? '').toBe('end_turn');
-        expect(step).toBe(2);
-        expect(await brain.listSubagents(row)).toEqual([]);
-        expect(executor.ephemerals).toHaveLength(0);
-      } finally {
-        await brain.releaseHarness(row.ref);
-      }
-    },
-  );
-}
 
 test('named same-profile delegation preserves the agent on an empty team', async () => {
   const repoRoot = makeGitRepo();
@@ -2097,74 +1878,6 @@ test('named same-profile delegation preserves the agent on an empty team', async
     await brain.releaseHarness(row.ref);
   }
 });
-
-test.each(['turn', 'automation'] as const)(
-  'a narrower %s engine scope blocks peer discovery and launch',
-  async (source) => {
-    const repoRoot = makeGitRepo();
-    let step = 0;
-    const { brain, store, profiles, executor } = createTestBrain({
-      repoRoot,
-      handler: (call, context) => {
-        expect(isRootCall(call)).toBe(true);
-        if (step++ === 0) {
-          const tool = getCurrentTools(context.messages).find(
-            (t) => t.name === 'subagent_run',
-          );
-          expect(tool).toBeDefined();
-          expect(tool?.description).not.toContain('investigator');
-          return fauxAssistantMessage(
-            fauxToolCall(
-              'subagent_run',
-              { role: 'researcher', agent: 'investigator', prompt: 'Check' },
-              { id: 'restricted-peer' },
-            ),
-            { stopReason: 'toolUse' },
-          );
-        }
-        expect(
-          call.toolResults.find((r) => r.name === 'subagent_run')?.text,
-        ).toBe('Named agent unavailable.');
-        return fauxAssistantMessage('Done');
-      },
-    });
-    const parent = profiles.get('operator')!;
-    profiles.set('operator', {
-      ...parent,
-      profile: { ...parent.profile, teammates: ['investigator'] },
-    });
-    const enginePolicy = { role: 'none' as const };
-    const row = {
-      ...(await store.open(nextRef(), 'operator')),
-      ...(source === 'automation'
-        ? { automationOrigin: { id: 'test', title: 'Test', enginePolicy } }
-        : {}),
-    };
-    try {
-      const session = await brain.open(row);
-      const result = await brain.prompt(session, 'Delegate', new Recorder(), {
-        ...ASKER,
-        ...(source === 'turn'
-          ? {
-              turnContext: {
-                identity: {
-                  kind: 'agent' as const,
-                  email: 'test@example.org',
-                  displayName: 'Test',
-                },
-                enginePolicy,
-              },
-            }
-          : {}),
-      });
-      expect(result.stopReason, result.error ?? '').toBe('end_turn');
-      expect(step).toBe(2);
-      expect(executor.ephemerals).toHaveLength(0);
-    } finally {
-      await brain.releaseHarness(row.ref);
-    }
-  },
-);
 
 test.each([
   { scenario: 'missing checker', steer: false, wait: false },
@@ -2366,7 +2079,7 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
   const session = await brain.open(row);
   try {
     await brain.prompt(session, 'First', new Recorder(), DIRECT_OWNER);
-    expect(calls.at(-1)?.toolNames).toContain('rex_run');
+    expect(calls.at(-1)?.toolNames).toContain('worktree');
     assigned = 'investigator';
     const peer = profiles.get(assigned)!;
     profiles.set(assigned, {
@@ -2384,7 +2097,7 @@ test('personal chat rebases tools on the current owner grant and refuses unknown
         outsideBaseList: ['write', 'edit', 'bash'],
       },
     });
-    expect(calls.at(-1)?.toolNames).not.toContain('rex_run');
+    expect(calls.at(-1)?.toolNames).not.toContain('worktree');
     expect(calls.at(-1)?.systemPrompt).toContain('user memory for u1');
     for (const asker of ['other', 'unknown']) {
       await expect(
@@ -2951,55 +2664,6 @@ test('Stop entire Turn still reaches background work after the Coordinator answe
       (await waitForWorker(() => brain.listSubagents(row), 'aborted')).id,
     ).toBe(rowView.id);
     expect(await brain.messageSubagent(row, rowView.id, 'Should not run')).toBe(
-      false,
-    );
-  } finally {
-    await brain.releaseHarness(row.ref);
-  }
-});
-
-test('a Team role cannot inherit different Coordinator permissions on a later follow-up', async () => {
-  let launched = false;
-  const { brain, profiles, store } = createTestBrain({
-    repoRoot: makeGitRepo(),
-    handler: async (call) => {
-      if (!isRootCall(call)) return fauxAssistantMessage('Complete');
-      if (launched) return fauxAssistantMessage('Finished');
-      launched = true;
-      return launchWorker(false);
-    },
-  });
-  const targets = new ChatTargets();
-  const publish = (coordinator: string) => {
-    targets.sync(PROFILES, [
-      {
-        id: 'ops',
-        name: 'Ops',
-        description: '',
-        coordinator,
-        members: [],
-        delegationFlow: '',
-      },
-    ]);
-    const profile = targets.profiles.get('team_ops')!;
-    profiles.set('team_ops', {
-      ...profiles.get(coordinator)!,
-      profile,
-      prompts: source.forProfile(profile),
-    });
-  };
-  publish('operator');
-  const row = await store.open(nextRef(), 'team_ops');
-  const session = await brain.open(row);
-  try {
-    expect(
-      (await brain.prompt(session, 'Start', new Recorder(), ASKER)).stopReason,
-    ).toBe('end_turn');
-    const worker = await waitForWorker(() => brain.listSubagents(row), 'idle');
-    expect(await brain.messageSubagent(row, worker.id, 'Allowed')).toBe(true);
-    await waitForWorker(() => brain.listSubagents(row), 'idle');
-    publish('investigator');
-    expect(await brain.messageSubagent(row, worker.id, 'Should not run')).toBe(
       false,
     );
   } finally {

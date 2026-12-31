@@ -17,15 +17,12 @@ test('members see a separate private memory editor without shared selectors', ()
   expect(page).toContain('disabled');
 });
 
-test('superadmins can choose shared scopes without a selector for other users', () => {
-  const page = renderToStaticMarkup(
-    <ScopedMemory sharedOnly superAdmin canManageTeams />,
-  );
-  expect(page).toContain('Agent memory');
-  expect(page).toContain('Workflow memory');
-  expect(page.match(/<option/g)).toHaveLength(2);
+test('superadmins can open agent notes without a selector for other users', () => {
+  const page = renderToStaticMarkup(<ScopedMemory sharedOnly superAdmin />);
+  expect(page).toContain('Agent notes');
+  expect(page).toContain('Agent ID');
+  expect(page).not.toContain('Workflow memory');
   expect(page).not.toContain('My private memory');
-  expect(page).toContain('href="/agents?section=teams"');
 });
 
 function nodes(n: FakeNode): FakeNode[] {

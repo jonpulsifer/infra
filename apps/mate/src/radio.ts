@@ -179,22 +179,16 @@ export class Radio {
     return { manifest, blobs, preview: sha(manifest) };
   }
 
-  async pending(studio: Studio) {
-    if (!studio.person) return null;
-    const [row] = await this.sql`
-      SELECT id, request::json->>'action' AS action, request::json->>'expected' AS expected, program
-      FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
-        AND session=${studio.sessionId} AND expires>now()`;
-    return row ?? null;
+  async pending(_studio: Studio) {
+    return null;
   }
 
-  async approve(studio: Studio, id: string, authorize: () => Promise<boolean>) {
-    check(studio.person && (await authorize()));
-    const [row] = await this.sql`
-      DELETE FROM mate_radio_proposals WHERE thread=${studio.key} AND owner=${studio.person}
-        AND session=${studio.sessionId} AND expires>now() AND id=${id} RETURNING request`;
-    check(row);
-    return this.command(JSON.parse(row.request), authorize);
+  async approve(
+    _studio: Studio,
+    _id: string,
+    _authorize: () => Promise<boolean>,
+  ) {
+    throw Error('Invalid or stale radio programming');
   }
 
   async command(
@@ -251,21 +245,6 @@ export class Radio {
       const [live] =
         await tx`SELECT revision::text AS id FROM mate_radio ORDER BY revision DESC LIMIT 1`;
       check((live?.id ?? '0') === revision && (await authorize()));
-      if (propose) {
-        check(propose.person);
-        const manifest = candidate ? candidate.manifest : previous.manifest;
-        await tx`INSERT INTO mate_radio_proposals (thread,owner,session,id,request,program,expires)
-          VALUES (${propose.key},${propose.person},${propose.sessionId},${crypto.randomUUID()},
-            ${JSON.stringify(input)},${manifest}::text::jsonb,now()+interval '30 minutes')
-          ON CONFLICT (thread) DO UPDATE SET owner=excluded.owner, session=excluded.session,
-            id=excluded.id, request=excluded.request, program=excluded.program, expires=excluded.expires`;
-        return {
-          revision,
-          pendingApproval: true,
-          message:
-            'No change made. Owner must review and approve in private chat audio panel within 30 minutes.',
-        };
-      }
       if (candidate) {
         await tx`DELETE FROM mate_radio WHERE revision < ${revision}`;
         const [next] =
@@ -288,7 +267,7 @@ export class Radio {
     return {
       name: RADIO_TOOL,
       description:
-        'Program Radio Folly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat without publishing. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the entire program; publish the same program with expected=revision and preview hash. Rollback with expected=revision. Publish and rollback require explicit owner approval in the private chat audio panel within 30 minutes. Status reads the feed, not the speaker.',
+        'Program Radio Folly directly. IDs name private radio-folly-inbox MP3s without extensions (2 MiB each, 32 MiB total). Listen with track=ID to attach one inbox MP3 in private chat. Three ordered station lists of music IDs prepend local songs; links map music IDs to DJ IDs. Preview the program, then publish with expected=revision and preview hash, or rollback with expected=revision. Status reads the feed.',
       parameters: z.toJSONSchema(request, {
         target: 'draft-7',
         io: 'input',

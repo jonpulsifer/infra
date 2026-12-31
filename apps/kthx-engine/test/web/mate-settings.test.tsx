@@ -1,24 +1,9 @@
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  test,
-} from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Principal } from '../../src/commands/types.ts';
 import { Screen } from '../../src/web/app.tsx';
-import type {
-  AdminOverview,
-  Me,
-  PersonalGithubSettings,
-} from '../../src/web/views/mate/lib/types.ts';
-import {
-  workspaceGrants,
-  workspacePatch,
-} from '../../src/web/views/mate/repository-grants.tsx';
+import type { AdminOverview, Me } from '../../src/web/views/mate/lib/types.ts';
 import { MateSettingsPanel } from '../../src/web/views/mate/settings.tsx';
 import { type DomShim, type FakeNode, installDomShim } from '../harness/dom.ts';
 
@@ -477,9 +462,8 @@ describe('MateSettingsPanel routed pages', () => {
     expect(visibleText(container)).toContain('#ops');
     expect(visibleText(container)).toContain('#household');
     await draw('/settings/workers');
-    expect(visibleText(container)).toContain('Workers & Rex hosts');
+    expect(visibleText(container)).toContain('Workers');
     expect(visibleText(container)).toContain('Worker shape');
-    expect(visibleText(container)).toContain('Example Rex');
     expect(visibleText(container)).not.toContain('Shared memory');
     expect(
       requests.filter((path) => path === 'GET /api/mate/admin/overview'),
@@ -519,7 +503,6 @@ describe('MateSettingsPanel routed pages', () => {
           await flush();
         });
         expect(visibleText(host).includes('Impersonate a member')).toBe(bound);
-        expect(requests.includes('/api/mate/admin/people')).toBe(true);
         expect(requests.includes('/api/mate/admin/overview')).toBe(false);
         expect(requests.includes('/api/mate/impersonations')).toBe(bound);
       } finally {
@@ -528,204 +511,6 @@ describe('MateSettingsPanel routed pages', () => {
       }
     },
   );
-
-  describe('Personal chat repository grants', () => {
-    const empty: PersonalGithubSettings = {
-      revision: 3,
-      checkout: 'Lab/Home',
-      repos: [],
-      actionsWriteAllowed: true,
-      checkoutActionsWrite: false,
-    };
-    let root: ReturnType<typeof createRoot>;
-    let container: FakeNode;
-    let writes: unknown[];
-
-    async function open(...responses: (PersonalGithubSettings | number)[]) {
-      writes = [];
-      container = dom.document.createElement('div');
-      root = createRoot(container as unknown as Element);
-      globalThis.fetch = (async (input, init) => {
-        switch (String(input)) {
-          case '/api/mate/me':
-            return Response.json(makeMe({ canManagePersonalGithub: true }));
-          case '/api/mate/admin/overview':
-            return Response.json(makeOverview());
-          case '/api/mate/admin/connectors':
-            return Response.json({ servers: [] });
-          case '/api/mate/admin/github/repositories':
-            return Response.json({
-              configured: true,
-              repositories: ['lab/home', 'lab/notes'].map((fullName) => ({
-                fullName,
-                private: true,
-                defaultBranch: 'main',
-              })),
-            });
-          case '/api/mate/admin/github/personal': {
-            if (init?.method === 'PUT')
-              writes.push(JSON.parse(String(init.body)));
-            const next = responses.shift();
-            return typeof next === 'number'
-              ? new Response(null, { status: next })
-              : Response.json(next);
-          }
-          default:
-            return new Response(null, { status: 404 });
-        }
-      }) as typeof fetch;
-      await act(async () => {
-        root.render(
-          <MateSettingsPanel path="/settings/channels" onNavigate={() => {}} />,
-        );
-      });
-    }
-
-    afterEach(async () => {
-      await act(async () => root.unmount());
-      globalThis.fetch = realFetch;
-    });
-
-    function props(node: FakeNode) {
-      const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'))!;
-      return Reflect.get(node, key) as {
-        checked?: boolean;
-        disabled?: boolean;
-        value?: string;
-        onClick(): void;
-        onChange(event: unknown): void;
-      };
-    }
-    const access = (name: string) =>
-      visibleNodes(container).find(
-        (node) =>
-          node.getAttribute('aria-label') === `GitHub access for ${name}`,
-      )!;
-    const select = (name: string, value: string) =>
-      act(() => props(access(name)).onChange({ target: { value } }));
-    const actions = () =>
-      props(
-        visibleNodes(container).find(
-          (node) =>
-            node.tagName === 'INPUT' &&
-            node.parentNode?.textContent.startsWith(
-              'Allow GitHub Actions writes',
-            ),
-        )!,
-      );
-    const button = (label: string) =>
-      props(
-        visibleNodes(container).find(
-          (node) => node.tagName === 'BUTTON' && node.textContent === label,
-        )!,
-      );
-    const click = (label: string) => act(async () => button(label).onClick());
-
-    test('shows only current grants and saves only allowed fields, with a separate checkout Actions opt-in', async () => {
-      const notes = { repo: 'lab/notes', preset: 'contribute' as const };
-      const home = { repo: 'lab/home', preset: 'contribute' as const };
-      await open(
-        { ...empty, repos: [{ ...notes, permissions: { contents: 'write' } }] },
-        {
-          ...empty,
-          revision: 4,
-          repos: [notes, home],
-          checkoutActionsWrite: true,
-        },
-        { ...empty, revision: 5, repos: [notes, home] },
-      );
-      expect(visibleText(container)).toContain('Personal chat repositories');
-      expect(visibleText(container)).toContain('1 of 100 selected');
-      expect(visibleText(container)).not.toContain('Maintain');
-      expect(access('lab/home').childNodes.map((n) => n.textContent)).toEqual([
-        'No access',
-        'Read',
-        'Triage',
-        'Contribute',
-      ]);
-      expect(props(access('lab/home')).value).toBe('');
-      expect(props(access('lab/notes')).value).toBe('contribute');
-      expect(actions().disabled).toBe(true);
-      expect(writes).toEqual([]);
-      select('lab/home', 'contribute');
-      expect(actions().disabled).toBe(false);
-      expect(actions().checked).toBe(false);
-      act(() => actions().onChange({ target: { checked: true } }));
-      await click('Save repository grants');
-      expect(actions().checked).toBe(true);
-      select('lab/home', 'triage');
-      expect(actions().disabled).toBe(true);
-      expect(actions().checked).toBe(false);
-      select('lab/home', 'contribute');
-      expect(actions().checked).toBe(false);
-      await click('Save repository grants');
-      expect(writes).toEqual([
-        {
-          expectedRevision: 3,
-          repos: [notes, home],
-          checkoutActionsWrite: true,
-        },
-        {
-          expectedRevision: 4,
-          repos: [notes, home],
-          checkoutActionsWrite: false,
-        },
-      ]);
-    });
-
-    test('a stale save blocks further writes until reload, then accepts an empty list', async () => {
-      await open(
-        empty,
-        409,
-        503,
-        {
-          ...empty,
-          revision: 7,
-          repos: [{ repo: 'lab/home', preset: 'contribute' }],
-          actionsWriteAllowed: false,
-        },
-        { ...empty, revision: 8 },
-      );
-      select('lab/notes', 'read');
-      await click('Save repository grants');
-      expect(visibleText(container)).toContain('changed elsewhere');
-      expect(button('Save repository grants').disabled).toBe(true);
-      expect(props(access('lab/notes')).value).toBe('read');
-      await click('Reload and discard draft');
-      expect(visibleText(container)).toContain('503');
-      expect(button('Save repository grants').disabled).toBe(true);
-      expect(props(access('lab/notes')).value).toBe('read');
-      await click('Reload and discard draft');
-      expect(props(access('lab/notes')).value).toBe('');
-      expect(props(access('lab/home')).value).toBe('contribute');
-      expect(actions().disabled).toBe(true);
-      select('lab/home', '');
-      await click('Save repository grants');
-      expect(writes).toEqual([
-        {
-          expectedRevision: 3,
-          repos: [{ repo: 'lab/notes', preset: 'read' }],
-          checkoutActionsWrite: false,
-        },
-        { expectedRevision: 7, repos: [], checkoutActionsWrite: false },
-      ]);
-      expect(visibleText(container)).toContain('Repository grants saved.');
-    });
-
-    test('100 grants prevent additions but still allow removal of unavailable repositories', async () => {
-      await open({
-        ...empty,
-        repos: Array.from({ length: 100 }, (_, i) => ({
-          repo: `lab/repo-${i}`,
-          preset: 'read',
-        })),
-      });
-      expect(props(access('lab/notes')).disabled).toBe(true);
-      expect(props(access('lab/repo-0')).disabled).toBe(false);
-      select('lab/repo-0', '');
-      expect(props(access('lab/notes')).disabled).toBe(false);
-    });
-  });
 
   test.each([
     [false, false, 200],
@@ -848,8 +633,6 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
       'Inherit default persona',
       'Instructions',
       'owner/repo',
-      'GitHub access for owner/repo',
-      'No access',
       'Engine role',
       'Site role ceiling',
       'Tools',
@@ -864,36 +647,6 @@ test('the Workspace Agents link opens the standalone agent editor', async () => 
     globalThis.fetch = realFetch;
     dom.restore();
   }
-});
-
-test('selecting another repository preserves custom permissions and removing the last grant denies access', () => {
-  const draft = {
-    prompt: '',
-    tools: null,
-    skills: null,
-    setup: '',
-    repositories: [{ name: 'owner/app', access: 'read' as const }],
-  };
-  const grants = workspaceGrants(draft);
-  expect(grants).toEqual([{ repo: 'owner/app', preset: 'read' }]);
-  const custom = {
-    repo: 'owner/app',
-    preset: 'custom' as const,
-    permissions: { metadata: 'read' as const },
-  };
-  const next = workspacePatch(draft, [
-    custom,
-    { repo: 'owner/more', preset: 'contribute' },
-  ]);
-  expect(next.githubPolicy?.repos[0]).toEqual(custom);
-  expect(next.repositories).toEqual([
-    ...draft.repositories,
-    { name: 'owner/more', access: 'read-write' },
-  ]);
-  expect(workspacePatch(draft, [])).toEqual({
-    githubPolicy: { mode: 'none', repos: [] },
-    repositories: [],
-  });
 });
 
 test.each([200, 403])(

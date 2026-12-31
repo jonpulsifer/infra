@@ -238,12 +238,6 @@ spec:
         web: 8081
       sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
       env:
-        - name: MATE_REX_HOST
-          value: ${REX_FQDN}
-        - name: MATE_REX_TALLBOY_HOST
-          value: tallboy-${REX_FQDN}
-        - name: MATE_REX_FLEET_HOSTS
-          value: spore,capsule,forge,homepi4,weatherpi4
         - name: MATE_WORKER_DASHBOARD_URL
           value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
         - name: DISCORD_TOKEN
@@ -287,6 +281,8 @@ spec:
           value: "8081"
         - name: MATE_OWNER_LOGIN
           value: ${KTHX_OWNER_LOGIN}
+        - name: MATE_MEMBER_DOMAINS
+          value: pulsifer.ca
         - name: MATE_PEOPLE_FILE
           value: /var/run/mate/people/people.json
         - name: MATE_PROXY_ISSUER
@@ -386,7 +382,7 @@ spec:
         - name: MATE_IDENTITY_DOMAIN
           value: kthx.dev
         - name: MATE_CREDENTIAL_TTL_SECONDS
-          value: "300"
+          value: "1800"
         - name: MATE_SWITCHBOARD_URL
           value: http://switchboard.elevenlabs.svc.cluster.local:8080
         - name: MATE_ELEVENLABS_KEY_FILE
@@ -614,25 +610,11 @@ spec:
               - matchLabels:
                   io.kubernetes.pod.namespace: tailscale
                   tailscale.com/managed: "true"
-                  tailscale.com/parent-resource-type: svc
-                  tailscale.com/parent-resource-ns: tailscale
-                matchExpressions:
-                  - key: tailscale.com/parent-resource
-                    operator: In
-                    values: [rex, tallboy-rex]
-            toPorts:
-              - ports:
-                  - port: "443"
-                    protocol: TCP
-          - toEndpoints:
-              - matchLabels:
-                  io.kubernetes.pod.namespace: tailscale
-                  tailscale.com/managed: "true"
                   tailscale.com/parent-resource-type: proxygroup
                 matchExpressions:
                   - key: tailscale.com/parent-resource
                     operator: In
-                    values: [rex-fleet, crew-aperture, crew-rex]
+                    values: [crew-aperture]
           - toEndpoints:
               - matchLabels:
                   io.kubernetes.pod.namespace: kube-system
