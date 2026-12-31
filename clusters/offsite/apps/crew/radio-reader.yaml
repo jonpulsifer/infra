@@ -16,7 +16,12 @@ spec:
       engineVersion: v2
       mergePolicy: Replace
       data:
-        sha256: '{{ if not (regexMatch "^[0-9a-f]{64}$" .password) }}{{ fail "invalid reader format" }}{{ end }}{{ .password | sha256sum }}'
+        sha256: |-
+          {{- if regexMatch "^[0-9a-f]{64}$" .password -}}
+          {{ .password | sha256sum }}
+          {{- else -}}
+          {{ .invalidReaderFormat }}
+          {{- end -}}
   data:
     - secretKey: password
       remoteRef: {key: radiopi0 radio reader, property: password}
