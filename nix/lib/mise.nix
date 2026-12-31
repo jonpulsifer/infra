@@ -16,19 +16,23 @@ let
       hash = "sha256-wR1tT887WexeNNcjheQyE/T2voimahHPVuiH0jsMJtI=";
     };
   };
+  releaseSources = lib.mapAttrs (
+    _: asset:
+    fetchurl {
+      url = "https://github.com/jdx/mise/releases/download/v${version}/mise-v${version}-linux-${asset.arch}-musl.tar.gz";
+      inherit (asset) hash;
+    }
+  ) assets;
   system = stdenvNoCC.hostPlatform.system;
-  asset =
-    assets.${system}
-      or (throw "mise ${version} has no pinned release for ${system}; set homelab.fleet.miseDotfiles = false");
 in
 stdenvNoCC.mkDerivation {
   pname = "mise";
   inherit version;
 
-  src = fetchurl {
-    url = "https://github.com/jdx/mise/releases/download/v${version}/mise-v${version}-linux-${asset.arch}-musl.tar.gz";
-    inherit (asset) hash;
-  };
+  src =
+    releaseSources.${system}
+      or (throw "mise ${version} has no pinned release for ${system}; set homelab.fleet.miseDotfiles = false");
+  passthru = { inherit releaseSources; };
 
   installPhase = ''
     runHook preInstall

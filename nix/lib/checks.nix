@@ -16,7 +16,10 @@ let
 
   namesWhere = pred: attrs: lib.attrNames (lib.filterAttrs (_: pred) attrs);
 in
-{
+# Verify both release tarballs without building or running the arm64 binary.
+lib.mapAttrs' (system: src: lib.nameValuePair "mise-release-${system}" src)
+  (pkgs.callPackage ./mise.nix { }).releaseSources
+// {
   fleet-hosts-evaluate = pkgs.runCommand "check-fleet-hosts-evaluate" {
     drvPaths = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
