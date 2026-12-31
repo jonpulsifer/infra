@@ -45,7 +45,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: sync
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e82db3528e74f78361b8fbae18360f1cd9d6f7bfa14680477174de80fd3ecb56
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
@@ -96,7 +96,7 @@ spec:
             limits:
               memory: 1Gi
         - name: http
-          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
+          image: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e82db3528e74f78361b8fbae18360f1cd9d6f7bfa14680477174de80fd3ecb56
           imagePullPolicy: IfNotPresent
           command:
             - /usr/bin/tini
