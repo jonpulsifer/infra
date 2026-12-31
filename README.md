@@ -9,7 +9,7 @@ and each merge to `main` publishes it.
 
 | Path | What lives here |
 | --- | --- |
-| [`nix/`](./nix) | NixOS configuration for every host, and image builds. [`flake.nix`](./flake.nix) declares the hosts. |
+| [`nix/`](./nix) | NixOS configuration for every host and image builds. [`flake.nix`](./flake.nix) declares the hosts. |
 | [`clusters/`](./clusters) | Kubernetes manifests for the `folly` (Folly Mountain Labs) and `offsite` (Old School) clusters. `base/` holds what both clusters run. |
 | [`terraform/`](./terraform) | OpenTofu root modules. The network is under `network/`, and reusable modules are in `modules/`. |
 | [`apps/`](./apps) | First-party services and tools. |
