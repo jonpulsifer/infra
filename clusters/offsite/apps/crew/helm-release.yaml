@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:6ebe619f0326d89d0193cb3b3f1bc73cfd9e968f90d96dd01aaac5a7a9432bbd
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:3a13d9d1b59504df3ec25861416fc41f83f37302d683dad6ff1e056bc606a23f
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
