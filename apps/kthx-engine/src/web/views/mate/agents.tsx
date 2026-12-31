@@ -1689,7 +1689,10 @@ function SubagentOptions({
   const available = (role: SubagentRole) =>
     access === 'full' ||
     (access === 'readonly' &&
-      specs?.some((spec) => spec.id === role && spec.readOnly));
+      specs?.some(
+        (spec) =>
+          spec.id === role && (spec.readOnly || spec.readOnlyInstructions),
+      ));
   const enabled =
     roles.filter((role) => available(role) && !disabled.includes(role)).length +
     entries.filter(([, item]) => available(item.baseRole) && !item.disabled)
@@ -1766,7 +1769,10 @@ function SubagentOptions({
             <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
               <span className="break-all text-sm">{name}</span>
               {!available(role) && <Badge variant="outline">Unavailable</Badge>}
-              {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
+              {(spec?.readOnly ||
+                (access === 'readonly' && available(role))) && (
+                <Badge variant="outline">Read-only</Badge>
+              )}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
                   ? `Fixed · ${modelDisplayName(model)}`
@@ -1853,7 +1859,9 @@ function SubagentOptions({
                 <div className="rounded-lg border bg-background p-3">
                   <h4 className="font-medium">Built-in prompt</h4>
                   <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-muted-foreground">
-                    {spec.instructions}
+                    {access === 'readonly'
+                      ? (spec.readOnlyInstructions ?? spec.instructions)
+                      : spec.instructions}
                   </p>
                 </div>
               </>
@@ -1994,7 +2002,11 @@ function SubagentOptions({
             </span>
           )}
           {access === 'readonly' && (
-            <span>This agent can only launch read-only roles.</span>
+            <span>
+              This agent can delegate file research, planning and review.
+              Implementing changes and running checks require write or shell
+              access.
+            </span>
           )}
           <span className="leading-relaxed text-muted-foreground">
             Suggest when to delegate and in what order. The coordinator can

@@ -585,12 +585,7 @@ describe('profiles', () => {
     'skill_resource',
     'write',
   ];
-  const INVESTIGATOR_ORCHESTRATION = [
-    HANDOFF_TOOL,
-    ...SUBAGENT_TOOLS.filter(
-      (name) => name !== 'subagent_run' && name !== 'subagent_spawn',
-    ),
-  ];
+  const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
   const OPERATOR_ORCHESTRATION = [
     HANDOFF_TOOL,
     ...SUBAGENT_TOOLS,
