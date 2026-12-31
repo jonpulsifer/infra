@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:e01c8f80f87b8a2681e947b62d6e64a919600286522aa165a0146bacb07549f5
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:a4409286fea4525bf5b256e7517db04ef2dcd61a5a7a8f317416aa64ac9ec944
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
@@ -236,7 +236,7 @@ spec:
       ports:
         http: 8080
         web: 8081
-      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e82db3528e74f78361b8fbae18360f1cd9d6f7bfa14680477174de80fd3ecb56
       env:
         - name: MATE_WORKER_DASHBOARD_URL
           value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
@@ -698,7 +698,7 @@ spec:
                     protocol: TCP
       voice:
         enabled: true
-        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:9f2ce1f8e1a905c1baa9b801918fa3228a43eca139a616d6e20e02283b38aea5
+        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:ed1e89d59eb9063c464c19243fd5781948f49422eb1fddb8c305186dab253677
         replicas: 1
         terminationGracePeriodSeconds: 10
         port: 8080
