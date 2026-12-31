@@ -26,7 +26,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: ${{ endsWith(inputs.host, 'pi4') && 120 || 30 }}
     permissions:
       contents: read
       id-token: write
