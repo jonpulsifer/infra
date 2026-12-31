@@ -1,6 +1,5 @@
 (function radioMeter() {
   const canvas = c.canvas;
-  // The rack keeps its three presets. Tap the meter for complete volumes.
   if (local && location.pathname === '/studio') {
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'button');

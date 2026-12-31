@@ -129,7 +129,6 @@ def active(root=ROOT):
 
 
 if __name__ == '__main__':
-    # Stream PCM WAV through the same mono pipe as mpg123 on Raspbian 3.7.
     import audioop
     import wave
     with wave.open(sys.argv[1], 'rb') as source:

@@ -851,7 +851,6 @@ async function readFiles(
       )
     : null;
 
-  // Only the station publisher needs one full recording per request.
   const recording =
     !textOnly &&
     wanted?.size === 1 &&
