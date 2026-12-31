@@ -69,6 +69,7 @@ in
           deviceTreeOverlays.pi4 = [ { vc4-fkms-v3d = { }; } ];
         };
       };
+      deviceTree.filter = "bcm2711-rpi-4-b.dtb";
       deviceTree.overlays = [
         {
           name = "kiosk-fkms";
