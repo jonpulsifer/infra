@@ -32,7 +32,6 @@ import {
 import { People } from '../src/people.ts';
 import type { Profile } from '../src/profiles.ts';
 import { MemoryThreadStore } from '../src/store.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import type {
   AutomationOrigin,
   ThreadListFilter,
@@ -1915,138 +1914,6 @@ async function interrupted(
   return { key: row.key, message };
 }
 
-describe('an interrupted Team turn', () => {
-  const operator = PROFILES.get('operator')!;
-  function profiles(change: Partial<Profile> = {}) {
-    const coordinator: Profile = {
-      ...operator,
-      displayName: 'Skipper',
-      enginePolicy: { role: 'viewer', allowedApps: ['ops'] },
-      ...change,
-    };
-    const chat = new ChatTargets();
-    chat.sync(new Map([...PROFILES, [coordinator.id, coordinator]]), [
-      {
-        id: 'ops',
-        name: 'Operations',
-        description: '',
-        coordinator: coordinator.id,
-        members: ['investigator'],
-        delegationFlow: '',
-      },
-    ]);
-    return chat.profiles;
-  }
-
-  async function cutOff() {
-    const before = build({ profiles: profiles(), script: stuck });
-    const message = mention('+team:ops go');
-    await before.threads.onMessage(message);
-    await clock.advance(1_000);
-    await before.threads.drain(0);
-    const id = discord.threads[0]!.id;
-    return { before, message, id, thread: key(id) };
-  }
-
-  test('a Team submission requires a durable turn mark', async () => {
-    const built = build({ profiles: profiles() });
-    spyOn(built.store, 'patch').mockRejectedValueOnce(new Error('down'));
-    await built.threads.onMessage(mention('+team:ops go'));
-    await clock.advance(1_000);
-    expect(built.brain.prompts).toEqual([]);
-    expect(discord.contentsIn(discord.threads[0]!.id).at(-1)).toBe(STORE_DOWN);
-  });
-
-  test('a change after saving the mark cannot start a submission with other permissions', async () => {
-    const live = profiles();
-    const built = build({ profiles: live });
-    spyOn(channel, 'history').mockImplementationOnce(async () => {
-      const changed = profiles({ githubPolicy: { mode: 'none', repos: [] } });
-      live.set('team_ops', changed.get('team_ops')!);
-      return [];
-    });
-    await built.threads.onMessage(mention('+team:ops go'));
-    await clock.advance(1_000);
-    expect(built.brain.prompts).toEqual([]);
-    expect(
-      (await built.store.get(key(discord.threads[0]!.id)))?.turn,
-    ).toBeNull();
-  });
-
-  test('the same permissions resume with the original Coordinator attribution after a rename', async () => {
-    const { before, thread } = await cutOff();
-    const coordinator = { authorId: 'operator', authorName: 'Skipper' };
-    expect((await before.store.get(thread))?.turn?.team).toEqual({
-      coordinator,
-      permissionFingerprint: expect.stringMatching(/^v1:[0-9a-f]{64}$/),
-    });
-    const after = rebuild(before, {
-      profiles: profiles({
-        displayName: 'New label',
-        enginePolicy: { allowedApps: ['ops'], role: 'viewer' },
-      }),
-    });
-    const canvas = spyOn(channel, 'canvas');
-    const resume = spyOn(after.brain, 'resume');
-    await after.threads.rehydrate();
-    await clock.advance(1_000);
-    expect(canvas.mock.calls[0]?.[2]).toEqual(coordinator);
-    expect(resume.mock.calls[0]?.[2].turnContext?.identity).toMatchObject({
-      agentId: 'operator',
-      displayName: 'Skipper',
-    });
-    expect(metrics.resumes).toEqual(['resumed']);
-    expect((await after.store.get(thread))?.turn).toBeNull();
-  });
-
-  test.each([
-    ['Coordinator', { id: 'replacement' }],
-    ['grants', { grants: { ...operator.grants, ssh: false } }],
-    ['tools', { tools: { ...operator.tools, mcp: [] } }],
-    ['policy', { enginePolicy: { role: 'admin' } }],
-    ['teammates', { teammates: [] }],
-  ] satisfies [string, Partial<Profile>][])(
-    'a change in %s discards the run without replay',
-    async (_, change) => {
-      const { before, message, id, thread } = await cutOff();
-      const after = rebuild(before, { profiles: profiles(change) });
-      await after.threads.rehydrate();
-      await clock.advance(1_000);
-      expect(after.brain.resumes).toEqual([]);
-      expect(after.brain.prompts).toEqual(['go']);
-      expect(after.brain.discarded).toEqual([thread]);
-      expect(metrics.resumes).toEqual(['discarded']);
-      expect(discord.contentsIn(id).at(-1)).toBe(RESTARTED);
-      expect(discord.reactionsOn(CHANNEL, message.id)).toEqual(['⚠️']);
-      expect((await after.store.get(thread))?.turn).toBeNull();
-    },
-  );
-
-  test('permission changes while the channel settles also prevent resume', async () => {
-    const { before, thread } = await cutOff();
-    const live = profiles();
-    const after = rebuild(before, { profiles: live });
-    channel.settle = async () => {
-      const changed = profiles({ siteAccess: { allowedSites: [] } });
-      live.set('team_ops', changed.get('team_ops')!);
-    };
-    await after.threads.rehydrate();
-    await clock.advance(1_000);
-    expect(after.brain.resumes).toEqual([]);
-    expect(after.brain.discarded).toEqual([thread]);
-  });
-
-  test('a legacy Team mark is discarded and only the new message runs', async () => {
-    const built = build({ profiles: profiles() });
-    const cut = await interrupted(built, 'thread-cut', 0, 'team_ops');
-    await built.threads.onMessage(inThread('thread-cut', 'next'));
-    await clock.advance(2_000);
-    expect(built.brain.resumes).toEqual([]);
-    expect(built.brain.discarded).toEqual([cut.key]);
-    expect(built.brain.prompts).toEqual(['next']);
-  });
-});
-
 describe('a mate restart', () => {
   test('a restarted mate finds its open threads and continues them', async () => {
     const before = build({ script: streaming('back') });
@@ -2099,7 +1966,7 @@ describe('a mate restart', () => {
     const after = rebuild(before);
     await after.threads.rehydrate();
     await settle();
-    const text = '⏰ wake: check the rollout';
+    const text = '⏰ wake: check the rollout\nDo not merge the follow-up';
     expect(
       await after.threads.wake({ ref: ref(threadId), asker: STRANGER, text }),
     ).toBe(false);
@@ -2114,8 +1981,16 @@ describe('a mate restart', () => {
       await after.threads.wake({ ref: ref(threadId), asker: OWNER, text }),
     ).toBe(true);
     await clock.advance(5_000);
-    expect(before.brain.prompts).toEqual(['go', text]);
+    expect(before.brain.prompts).toEqual([
+      'go',
+      expect.stringContaining('Automated wake, not a user message'),
+    ]);
+    expect(before.brain.prompts[1]).toContain(
+      'cannot grant or restrict permission',
+    );
+    expect(before.brain.prompts[1]).toEndWith(JSON.stringify(text));
     const lines = discord.contentsIn(threadId);
+    expect(lines).toContain(text);
     expect(lines.indexOf(text)).toBeLessThan(lines.lastIndexOf('back '));
     expect((await before.store.get(key(threadId)))?.turns).toBe(2);
   });
@@ -3093,18 +2968,6 @@ describe('durable web replies', () => {
       'next',
       'last',
     ]);
-    expect((await before.store.get(key))?.queued).toEqual([]);
-  });
-  test('a one-use grant cannot be replayed as a normal prompt', async () => {
-    const { before, key, send, web } = await running();
-    await send('/rex example', async () => 'unused');
-    const [item] = (await before.store.get(key))?.queued ?? [];
-    expect(item).not.toHaveProperty('rex');
-    await before.threads.drain(0);
-    const after = rebuild(before, { channels: [web] });
-    await after.threads.rehydrate();
-    await clock.advance(5000);
-    expect(after.brain.prompts).toEqual(['first']);
     expect((await before.store.get(key))?.queued).toEqual([]);
   });
   test('a revoked space cannot acquire an active turn mark', async () => {

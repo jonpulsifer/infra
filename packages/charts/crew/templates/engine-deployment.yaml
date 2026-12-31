@@ -48,6 +48,7 @@ spec:
       {{- end }}
       serviceAccountName: {{ include "crew.serviceAccountName" $top }}
       automountServiceAccountToken: false
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         seccompProfile:

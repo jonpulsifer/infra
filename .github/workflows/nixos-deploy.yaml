@@ -26,7 +26,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 30
+    timeout-minutes: ${{ endsWith(inputs.host, 'pi4') && 120 || 30 }}
     permissions:
       contents: read
       id-token: write
@@ -48,7 +48,7 @@ jobs:
           audience: ${{ vars.TS_OIDC_AUDIENCE }}
           tags: tag:ci
           # renovate: datasource=github-releases depName=tailscale/tailscale extractVersion=^v(?<version>.*)$
-          version: "1.106.7"
+          version: "1.106.6"
 
       - uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
         with:

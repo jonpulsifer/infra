@@ -75,6 +75,7 @@ export interface WebConfig {
   readonly workerDashboardUrl?: string;
   readonly port: number;
   readonly ownerLogin?: string;
+  readonly memberDomains?: readonly string[];
   readonly peopleFile: string | null;
   readonly deviceVoiceTokenFile?: string | null;
   readonly proxyAuth?: ProxyAuthConfig | null;
@@ -249,9 +250,19 @@ type Env = Record<string, string | undefined>;
 function normalizeCrewEnv(raw: Env): Env {
   const merged: Env = { ...raw };
   for (const [key, value] of Object.entries(raw)) {
-    if (key.startsWith('CREW_') && value !== undefined && value !== '') {
-      merged[`MATE_${key.slice(5)}`] = value;
+    if (!key.startsWith('CREW_') || value === undefined || value === '') {
+      continue;
     }
+    if (
+      key === 'CREW_SERVICE_HOST' ||
+      key === 'CREW_SERVICE_PORT' ||
+      key.startsWith('CREW_SERVICE_PORT_') ||
+      key.startsWith('CREW_PORT_') ||
+      (key === 'CREW_PORT' && /^(tcp|udp):\/\//.test(value))
+    ) {
+      continue;
+    }
+    merged[`MATE_${key.slice(5)}`] = value;
   }
   return merged;
 }
@@ -1060,41 +1071,22 @@ export function readWebConfig(rawEnv: Env): WebConfig {
   const primaryIssuers = httpUrls(env, 'MATE_PROXY_ISSUER');
   const issuer = primaryIssuers[0];
   const jwksFile = env.MATE_PROXY_JWKS_FILE?.trim() || null;
-  const rexHost = env.MATE_REX_HOST?.trim();
-  if (rexHost && !/^rex\.[a-z0-9-]+\.ts\.net$/.test(rexHost))
-    throw new ConfigError('MATE_REX_HOST must name the Rex tailnet device');
-  const rexTallboyHost = env.MATE_REX_TALLBOY_HOST?.trim();
-  if (rexTallboyHost && (!rexHost || rexTallboyHost !== `tallboy-${rexHost}`))
-    throw new ConfigError(
-      'MATE_REX_TALLBOY_HOST must name Tallboy Rex on the same tailnet',
-    );
-  const rexFleetHosts = [
+  const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
+  const memberDomains = [
     ...new Set(
-      (env.MATE_REX_FLEET_HOSTS ?? '')
+      (env.MATE_MEMBER_DOMAINS ?? 'pulsifer.ca')
         .split(',')
-        .map((entry) => entry.trim().toLowerCase())
+        .map((entry) => entry.trim().toLowerCase().replace(/^@/, ''))
         .filter(Boolean),
     ),
   ];
-  if (rexFleetHosts.length > 0 && !rexHost)
-    throw new ConfigError('MATE_REX_FLEET_HOSTS requires MATE_REX_HOST');
-  for (const host of rexFleetHosts) {
-    if (!REX_FLEET_LABEL.test(host) || host === 'rex' || host === 'tallboy') {
-      throw new ConfigError(
-        `MATE_REX_FLEET_HOSTS holds an invalid fleet host: ${host}`,
-      );
-    }
-  }
-  const workerDashboardUrl = httpUrl(env, 'MATE_WORKER_DASHBOARD_URL');
   return {
-    ...(rexHost ? { rexHost } : {}),
-    ...(rexTallboyHost ? { rexTallboyHost } : {}),
-    ...(rexFleetHosts.length > 0 ? { rexFleetHosts } : {}),
     ...(workerDashboardUrl ? { workerDashboardUrl } : {}),
     port: integer(env, 'MATE_WEB_PORT', 8081),
     ...(env.MATE_OWNER_LOGIN?.trim()
       ? { ownerLogin: env.MATE_OWNER_LOGIN.trim().toLowerCase() }
       : {}),
+    memberDomains,
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
     ...(env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim()
       ? { deviceVoiceTokenFile: env.MATE_DEVICE_VOICE_TOKEN_FILE.trim() }
@@ -1140,7 +1132,7 @@ function readIdentityDomain(env: Env): string {
 }
 
 function readCredentialTtlMs(env: Env): number {
-  const secs = integer(env, 'MATE_CREDENTIAL_TTL_SECONDS', 300, 30);
+  const secs = integer(env, 'MATE_CREDENTIAL_TTL_SECONDS', 1800, 30);
   return Math.min(secs, 3600) * 1000;
 }
 

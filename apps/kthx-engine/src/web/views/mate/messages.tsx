@@ -51,7 +51,6 @@ import { Timestamp } from '../../ui/timestamp.tsx';
 import { cn } from '../../ui/utils.ts';
 import { AgentActivity } from './activity.tsx';
 import { AgentMark } from './agent-mark.tsx';
-import { Decision, parseDecision } from './decision.tsx';
 import {
   actionTools,
   activityReport,
@@ -977,15 +976,6 @@ export function MessageList({
             </ConversationItem>
           );
         }
-        const handoff =
-          message.outcome === 'done' &&
-          /\r?\n\r?\nYour move\s*$/.exec(message.text);
-        const reply = handoff
-          ? message.text.slice(0, handoff.index)
-          : message.text;
-        const pending =
-          handoff && message === latest && !turn && !awaiting && !queued;
-        const decision = pending && onDecision ? parseDecision(reply) : null;
         return (
           <ConversationItem key={message.id} messageId={message.id}>
             <AssistantTurn
@@ -996,7 +986,7 @@ export function MessageList({
               text={
                 failureNotice(message, next)
                   ? [message.text, next?.text].filter(Boolean).join('\n\n')
-                  : (decision?.context ?? reply)
+                  : message.text
               }
               onRetry={
                 !turn && !awaiting && !queued && message === rows.at(-1)
@@ -1006,20 +996,6 @@ export function MessageList({
               artifacts={artifacts}
               onInspectSubagent={onInspectSubagent}
             />
-            {decision && onDecision ? (
-              <div className="mt-2">
-                <Decision decision={decision} send={onDecision} />
-              </div>
-            ) : (
-              pending && (
-                <div
-                  role="status"
-                  className="mt-2 text-sm font-medium text-primary"
-                >
-                  Your move
-                </div>
-              )
-            )}
           </ConversationItem>
         );
       })}

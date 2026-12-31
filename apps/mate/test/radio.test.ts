@@ -146,7 +146,7 @@ test('radio rejects out-of-contract data before reading any source', async () =>
   expect(reads).toBe(0);
 });
 
-async function studioRig() {
+async function studioRig(reader = async () => '') {
   const { sql } = database();
   const studio = await new PostgresThreadStore(sql).open(
     webRef(crypto.randomUUID()),
@@ -173,7 +173,7 @@ async function studioRig() {
         };
       },
     },
-    async () => '',
+    reader,
   );
   const tool = radio.tool(allow, studio);
   const run = async (args: Record<string, unknown>) => {
@@ -187,8 +187,68 @@ async function studioRig() {
   return { sql, studio, inbox, radio, run };
 }
 
-test('radio staging preserves link order for the preview hash and binds one approval to the same owner and session', async () => {
-  const { sql, studio, inbox, radio, run } = await studioRig();
+test('direct programming requires a live reader and pinned preview, never stages approvals or exposes private listening', async () => {
+  let verified = false;
+  const { radio, studio, inbox, run } = await studioRig(async () =>
+    verified ? 'a'.repeat(64) : '',
+  );
+  let remaining = Number.POSITIVE_INFINITY;
+  const tool = radio.publishingTool(() => async () => --remaining >= 0);
+  const invoke = (args: unknown) =>
+    tool.execute(args, {} as never, {} as never);
+  const preview = await run({ action: 'preview', program: plan });
+  const publish = {
+    action: 'publish',
+    program: plan,
+    expected: preview.revision,
+    preview: preview.preview,
+  };
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+  verified = true;
+  expect(await invoke({ action: 'listen', track: 'song' })).toMatchObject({
+    isError: true,
+  });
+  expect(inbox.reads).toHaveLength(1);
+  expect(await invoke({ ...publish, preview: '0'.repeat(64) })).toMatchObject({
+    isError: true,
+  });
+  remaining = 1;
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+  expect((await run({ action: 'status' })).revision).toBe(preview.revision);
+  remaining = Number.POSITIVE_INFINITY;
+  const published = await invoke(publish);
+  expect(published.isError).not.toBe(true);
+  expect(await radio.pending(studio)).toBeNull();
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+  expect(await invoke(publish)).toMatchObject({ isError: true });
+
+  const program = { ...plan, songsPerBreak: 5 };
+  const next = await run({ action: 'preview', program });
+  expect(
+    (
+      await invoke({
+        ...publish,
+        program,
+        expected: next.revision,
+        preview: next.preview,
+      })
+    ).isError,
+  ).not.toBe(true);
+  const live = await run({ action: 'status' });
+  expect(live.program).toEqual(next.program);
+  const rollback = { action: 'rollback', expected: live.revision };
+  verified = false;
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
+  expect((await run({ action: 'status' })).revision).toBe(live.revision);
+  verified = true;
+  expect((await invoke(rollback)).isError).not.toBe(true);
+  expect((await run({ action: 'status' })).program).toEqual(preview.program);
+  expect(await radio.pending(studio)).toBeNull();
+  expect(await invoke(rollback)).toMatchObject({ isError: true });
+});
+
+test('radio tool publishes and rolls back directly with pinned previews and no proposal staging', async () => {
+  const { studio, inbox, radio, run } = await studioRig();
   const program = {
     ...plan,
     assets: [...plan.assets, { id: 'a', kind: 'music', title: 'Second' }],
@@ -202,80 +262,28 @@ test('radio staging preserves link order for the preview hash and binds one appr
     expected: preview.revision,
     preview: preview.preview,
   };
-  const stage = async () => {
-    expect(await run(publish)).toMatchObject({
-      revision: preview.revision,
-      pendingApproval: true,
-    });
-    const proposal = await radio.pending(studio);
-    expect(proposal).toMatchObject({
-      action: 'publish',
-      expected: preview.revision,
-      program: preview.program,
-    });
-    return proposal.id;
-  };
-  const replaced = await stage();
-  const id = await stage();
-  expect(id).not.toBe(replaced);
-  await expect(radio.approve(studio, replaced, allow)).rejects.toThrow();
-  for (const other of [
-    { ...studio, person: 'other' },
-    { ...studio, sessionId: crypto.randomUUID() },
-    { ...studio, key: 'other' },
-  ]) {
-    expect(await radio.pending(other)).toBeNull();
-    await expect(radio.approve(other, id, allow)).rejects.toThrow();
-  }
-  await expect(radio.approve(studio, id, async () => false)).rejects.toThrow();
-  expect((await radio.pending(studio)).id).toBe(id);
-  await sql`UPDATE mate_radio_proposals SET expires=now() WHERE thread=${studio.key}`;
-  expect(await radio.pending(studio)).toBeNull();
-  await expect(radio.approve(studio, id, allow)).rejects.toThrow();
-
-  const changed = await stage();
   inbox.data = Buffer.concat([silent, silent]);
-  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
+  await expect(run(publish)).rejects.toThrow();
   inbox.data = silent;
-  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
-  const revoked = await stage();
-  let checks = 0;
-  await expect(
-    radio.approve(studio, revoked, async () => ++checks < 3),
-  ).rejects.toThrow();
-  expect((await run({ action: 'status' })).revision).toBe(preview.revision);
-
-  const valid = await stage();
-  const published = await radio.approve(studio, valid, allow);
+  const published = await run(publish);
   expect(published.revision).not.toBe(preview.revision);
   expect(await radio.pending(studio)).toBeNull();
-  await expect(radio.approve(studio, valid, allow)).rejects.toThrow();
+  await expect(
+    radio.approve(studio, crypto.randomUUID(), allow),
+  ).rejects.toThrow();
   expect((await run({ action: 'status' })).program).toEqual(preview.program);
 
   const second = { ...plan, songsPerBreak: 5 };
   const next = await run({ action: 'preview', program: second });
-  await run({
+  const live = await run({
     action: 'publish',
     program: second,
     preview: next.preview,
     expected: next.revision,
   });
-  const live = await radio.approve(
-    studio,
-    (await radio.pending(studio)).id,
-    allow,
-  );
-  expect(
-    await run({ action: 'rollback', expected: live.revision }),
-  ).toMatchObject({ pendingApproval: true });
-  const rollback = await radio.pending(studio);
-  expect(rollback).toMatchObject({
-    action: 'rollback',
-    expected: live.revision,
-    program: preview.program,
-  });
   expect((await run({ action: 'status' })).program).toEqual(next.program);
-  await radio.approve(studio, rollback.id, allow);
+  const rolled = await run({ action: 'rollback', expected: live.revision });
+  expect(rolled.revision).not.toBe(live.revision);
   expect((await run({ action: 'status' })).program).toEqual(preview.program);
 });
 
@@ -334,4 +342,106 @@ test('listen validates one inbox MP3 and rechecks access before attaching privat
   ]);
   expect(await radio.pending(studio)).toBeNull();
   expect(await run({ action: 'status' })).toEqual(before);
+});
+
+test('household publication pins private approval, full WAV and exact rotation', async () => {
+  const wav = Buffer.alloc(44 + 32000 * 4 * 24);
+  wav.write('RIFF');
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(32000, 24);
+  wav.writeUInt32LE(128000, 28);
+  wav.writeUInt16LE(4, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(wav.length - 44, 40);
+  const catalogue = {
+    version: 1,
+    timeZone: 'America/Halifax',
+    dayHours: [8, 21],
+    songsPerBreak: 4,
+    songsBetweenLinks: 2,
+    dayOnly: [],
+    links: {},
+    ads: ['ad'],
+    stations: ['Kettle & Keys', 'Porch Lights', 'Sleepy Circuits'].map(
+      (name, id) => ({ name, id, rotation: ['0'] }),
+    ),
+    volumes: ['mack', 'vol2'].map((id) => ({
+      id,
+      title: id,
+      order: ['ad', '0'],
+      pauseAfter: { ad: 2 },
+    })),
+    assets: {
+      '0': { title: 'A & B', kind: 'music', src: 'vol2/a.wav' },
+      ad: { title: 'Spot', kind: 'ad', src: 'audio/ad.mp3' },
+    },
+  };
+  let generation = '5';
+  const radio = new Radio(
+    database().sql,
+    {
+      readFiles: async (_, name, paths) => {
+        const path = paths![0]!;
+        const content =
+          path === 'household.json'
+            ? JSON.stringify({ generation: '5' })
+            : path === 'program.json'
+              ? JSON.stringify(catalogue)
+              : path === 'vol2/a.wav'
+                ? wav
+                : silent;
+        return {
+          name,
+          generation,
+          visibility: name === 'radio-folly' ? 'household' : 'private',
+          files: [
+            {
+              path,
+              encoding: typeof content === 'string' ? 'utf8' : 'base64',
+              content:
+                typeof content === 'string'
+                  ? content
+                  : content.toString('base64'),
+              size: content.length,
+              contentType: 'application/octet-stream',
+            },
+          ],
+        };
+      },
+    },
+    async () => createHash('sha256').update(token).digest('hex'),
+  );
+  const run = () =>
+    radio.command({ action: 'preview', household: true }, allow);
+  const preview = await run();
+  if (!('preview' in preview)) throw Error();
+  expect(preview.program).toMatchObject({
+    version: 2,
+    stations: [['0'], ['0'], ['0']],
+    volumes: catalogue.volumes,
+  });
+  await radio.command(
+    {
+      action: 'publish',
+      household: true,
+      preview: preview.preview,
+      expected: preview.revision,
+    },
+    allow,
+  );
+  const response = await radio.feed(
+    new Request(
+      `https://example.test/api/radio-folly/blobs/${createHash('sha256').update(wav).digest('hex')}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
+  );
+  expect(response.headers.get('Content-Type')).toBe('audio/wav');
+  expect(Buffer.from(await response.arrayBuffer()).equals(wav)).toBe(true);
+  generation = '6';
+  await expect(run()).rejects.toThrow();
 });

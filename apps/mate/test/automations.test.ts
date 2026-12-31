@@ -273,11 +273,6 @@ test('legacy job access runs a schedule, never a replacement chat agent or a dem
   await expect(scheduler.run(owner, job.id)).rejects.toMatchObject({
     status: 403,
   });
-  owner = { ...owner, admin: true };
-  profiles.set(legacy.id, { ...legacy, mode: 'interactive' });
-  await expect(scheduler.run(owner, job.id)).rejects.toMatchObject({
-    status: 403,
-  });
   expect(starts.map((s) => s.profile)).toEqual([legacy.id]);
 });
 

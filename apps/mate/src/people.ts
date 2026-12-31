@@ -1,14 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import type { ChannelName, Person } from './channel.ts';
+import type { AccessTier, ChannelName, Person } from './channel.ts';
 import { ConfigError } from './config.ts';
-import {
-  personalGithubEligible,
-  withPersonalGithub,
-} from './personal-github.ts';
 import {
   CHAT_ONLY,
   composePersonalChat,
+  MEMBER_PROFILE,
   type Profile,
   personalChatSlot,
   profileWithin,
@@ -59,9 +56,12 @@ export interface PersonEntry extends Person {
   readonly superAdmin?: boolean;
 }
 
+export const DEFAULT_MEMBER_DOMAINS: readonly string[] = ['pulsifer.ca'];
+
 export class People {
   private byId: ReadonlyMap<string, PersonEntry> = new Map();
   private byLogin: ReadonlyMap<string, PersonEntry> = new Map();
+  private readonly dynamicMembers = new Map<string, PersonEntry>();
   private readonly signals = new Map<string, AbortController>();
   accessSignal(id: string): AbortSignal {
     let controller = this.signals.get(id);
@@ -78,30 +78,49 @@ export class People {
   }
   private overrides: Readonly<Record<string, string>> = {};
 
-  constructor(private readonly base: readonly PersonEntry[]) {
+  constructor(
+    private readonly base: readonly PersonEntry[],
+    private readonly memberDomains: readonly string[] = DEFAULT_MEMBER_DOMAINS,
+    private readonly defaultMemberProfile = 'member',
+  ) {
     this.rebuild();
   }
 
-  private rebuild(): void {
-    const entries = this.base.map((person) => {
-      const profile = Object.hasOwn(this.overrides, person.id)
-        ? this.overrides[person.id]
-        : undefined;
-      const prior = this.byId.get(person.id);
-      const agentAccess = this.access.get(person.id);
-      if (
-        prior &&
-        prior.profile === (profile ?? person.profile) &&
-        JSON.stringify(prior.agentAccess) === JSON.stringify(agentAccess)
-      )
-        return prior;
-      if (agentAccess)
-        return { ...person, profile: profile ?? person.profile, agentAccess };
-
-      return profile && profile !== person.profile
-        ? { ...person, profile }
-        : person;
+  private tierOf(person: PersonEntry): AccessTier {
+    if (person.ownerLogin || person.admin || person.superAdmin) return 'owner';
+    if (person.tier) return person.tier;
+    const isMemberDomain = person.logins.some((login) => {
+      const domain = login.split('@')[1]?.toLowerCase();
+      return Boolean(domain && this.memberDomains.includes(domain));
     });
+    return isMemberDomain ? 'member' : 'guest';
+  }
+
+  private rebuild(): void {
+    const entries = [...this.base, ...this.dynamicMembers.values()].map(
+      (person) => {
+        const profile = Object.hasOwn(this.overrides, person.id)
+          ? this.overrides[person.id]
+          : undefined;
+        const prior = this.byId.get(person.id);
+        const agentAccess = this.access.get(person.id);
+        const tier = this.tierOf(person);
+        const nextProfile = profile ?? person.profile;
+        if (
+          prior &&
+          prior.profile === nextProfile &&
+          prior.tier === tier &&
+          JSON.stringify(prior.agentAccess) === JSON.stringify(agentAccess)
+        )
+          return prior;
+        return {
+          ...person,
+          tier,
+          profile: nextProfile,
+          ...(agentAccess ? { agentAccess } : {}),
+        };
+      },
+    );
     const previous = this.byId;
     this.byId = new Map(entries.map((person) => [person.id, person]));
     this.byLogin = new Map(
@@ -147,7 +166,36 @@ export class People {
   }
 
   signedIn(login: string): PersonEntry | undefined {
-    return this.byLogin.get(login.trim().toLowerCase());
+    const normalized = login.trim().toLowerCase();
+    const known = this.byLogin.get(normalized);
+    if (known) return known;
+    const at = normalized.indexOf('@');
+    if (at <= 0) return undefined;
+    const local = normalized.slice(0, at);
+    const domain = normalized.slice(at + 1);
+    if (!this.memberDomains.includes(domain)) return undefined;
+    const slug = local
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 30);
+    if (!slug || slug === WEB_ME || !ID.test(slug)) return undefined;
+    const id = this.byId.has(slug) ? `${slug.slice(0, 24)}-member` : slug;
+    const name = local
+      .split(/[._-]+/)
+      .filter(Boolean)
+      .map((part) => `${part[0]?.toUpperCase() ?? ''}${part.slice(1)}`)
+      .join(' ');
+    const member: PersonEntry = {
+      id,
+      name: name || slug,
+      logins: [normalized],
+      profile: this.defaultMemberProfile,
+      voiceId: null,
+      tier: 'member',
+    };
+    this.dynamicMembers.set(id, member);
+    this.rebuild();
+    return this.byId.get(id);
   }
 }
 
@@ -155,6 +203,7 @@ export function parsePeople(
   raw: unknown,
   profiles?: ReadonlyMap<string, Profile>,
   ownerLogin?: string,
+  memberDomains: readonly string[] = DEFAULT_MEMBER_DOMAINS,
 ): People {
   const parsed = RegistrySchema.safeParse(raw);
   if (!parsed.success) {
@@ -200,9 +249,10 @@ export function parsePeople(
   return new People(
     parsed.data.people.map((person) =>
       ownerLogin && person.logins.includes(ownerLogin)
-        ? { ...person, ownerLogin }
+        ? { ...person, ownerLogin, tier: 'owner' as const }
         : person,
     ),
+    memberDomains,
   );
 }
 
@@ -210,6 +260,7 @@ export function readPeople(
   path: string,
   profiles?: ReadonlyMap<string, Profile>,
   ownerLogin?: string,
+  memberDomains: readonly string[] = DEFAULT_MEMBER_DOMAINS,
 ): People {
   let text: string;
   try {
@@ -225,32 +276,13 @@ export function readPeople(
   } catch {
     throw new ConfigError(`MATE_PEOPLE_FILE ${path} is not JSON`);
   }
-  return parsePeople(raw, profiles, ownerLogin);
+  return parsePeople(raw, profiles, ownerLogin, memberDomains);
 }
 
 export function grantKey(profile: Profile): string {
-  if (profile.team) return `${profile.id}@${profile.team.coordinator}`;
   return profile.mode === 'interactive' && !profile.personalChat
     ? profile.id
     : `automation:${profile.id}`;
-}
-
-export function legacyGrants(
-  people: People,
-  profiles: ReadonlyMap<string, Profile>,
-): Record<string, string[]> {
-  return Object.fromEntries(
-    people.list().map((person) => {
-      const legacy = profiles.get(person.profile);
-      const allowed =
-        legacy?.mode === 'interactive'
-          ? [...profiles.values()]
-              .filter((p) => profileWithin(p, legacy))
-              .map(grantKey)
-          : [];
-      return [person.id, allowed];
-    }),
-  );
 }
 
 export function mayRun(
@@ -259,14 +291,22 @@ export function mayRun(
   legacy: Profile | undefined,
   automation = false,
 ): boolean {
+  if (person.tier === 'owner' || person.admin) return true;
   if (profile.personalChat && !automation)
     return !!person.agentAccess || legacy?.mode === 'interactive';
+  if (person.tier === 'member') {
+    if (automation) {
+      return (
+        !profile.grants.kube &&
+        !profile.grants.ssh &&
+        !profile.grants.talos &&
+        !profile.grants.github
+      );
+    }
+    return legacy?.mode === 'interactive' && profileWithin(profile, legacy);
+  }
   if (person.agentAccess) {
-    if (
-      automation &&
-      ((!person.agentAccess.all && !person.admin) || profile.team)
-    )
-      return false;
+    if (automation && !person.agentAccess.all && !person.admin) return false;
     if (profile.mode !== 'interactive' || profile.personalChat)
       return (
         automation &&
@@ -281,12 +321,28 @@ export function mayRun(
   }
   return legacy?.mode === 'interactive' && profileWithin(profile, legacy);
 }
+function ceilingFor(
+  person: Person | undefined,
+  profiles: ReadonlyMap<string, Profile>,
+): Profile | undefined {
+  if (!person) return undefined;
+  return (
+    profiles.get(person.profile) ??
+    (person.tier === 'member' ? MEMBER_PROFILE : undefined)
+  );
+}
+
 export function profilesFor(
   person: Person,
   profiles: ReadonlyMap<string, Profile>,
 ): string[] {
-  const ceiling = profiles.get(person.profile);
-  if (!person.agentAccess && ceiling?.mode !== 'interactive') return [];
+  const ceiling = ceilingFor(person, profiles);
+  if (
+    person.tier !== 'owner' &&
+    !person.agentAccess &&
+    ceiling?.mode !== 'interactive'
+  )
+    return [];
   const personal = personalChatSlot(profiles);
   const ids = [...profiles.values()]
     .filter(
@@ -308,7 +364,7 @@ export function personalChatFor(
   return personalChatForSlot(
     person,
     personalChatSlot(profiles),
-    person && profiles.get(person.profile),
+    ceilingFor(person, profiles),
   );
 }
 
@@ -317,23 +373,24 @@ export function personalChatForSlot(
   slot: Profile | undefined,
   ceiling: Profile | undefined,
 ): Profile | undefined {
+  if (!slot) return;
+  if (person?.tier === 'owner') {
+    return composePersonalChat(slot, ceiling ?? slot);
+  }
   if (
-    slot &&
     person?.agentAccess &&
-    (ceiling?.mode !== 'interactive' || !person.agentAccess.all)
+    (ceiling?.mode !== 'interactive' || !person.agentAccess.all) &&
+    person.tier !== 'member'
   )
     return composePersonalChat(slot, CHAT_ONLY);
-  if (!slot || ceiling?.mode !== 'interactive') return;
-  const profile = composePersonalChat(slot, ceiling);
-  const github = person?.agentAccess?.personalGithub;
-  return github && slot === ceiling && personalGithubEligible(profile)
-    ? withPersonalGithub(profile, github)
-    : profile;
+  if (ceiling?.mode !== 'interactive') return;
+  return composePersonalChat(slot, ceiling);
 }
 
 export function isAdmin(person: PersonEntry): boolean {
   return (
     !!person.ownerLogin ||
+    person.tier === 'owner' ||
     person.admin === true ||
     (person.agentAccess?.all ?? person.superAdmin === true)
   );

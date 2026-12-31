@@ -228,14 +228,23 @@ test.each([true, false])(
     models.setProvider(provider.provider);
     provider.setResponses([
       fauxAssistantMessage('First answer'),
-      (_context, options) => {
+      (context, options) => {
         expect(options?.sessionId).toStartWith('thread:compact:');
+        expect(JSON.stringify(context.messages[0])).toContain(
+          'Only report progress at real milestones or when genuinely blocked.',
+        );
+        expect(JSON.stringify(context.messages)).toContain(
+          'Merge and carry on',
+        );
         return fauxAssistantMessage('Incomplete summary', {
           stopReason: 'length',
         });
       },
       (context, options) => {
         expect(options?.reasoning).toBeUndefined();
+        expect(JSON.stringify(context.messages[0])).toContain(
+          'Only report progress at real milestones or when genuinely blocked.',
+        );
         expect(JSON.stringify(context.messages)).toContain(
           'Prioritize unfinished work',
         );
@@ -305,7 +314,7 @@ test.each([true, false])(
         },
       });
       const first = await root.submit(
-        { type: 'input', content: 'First question' },
+        { type: 'input', content: 'Merge and carry on' },
         ctx,
       );
       expect((await first.wait(ctx)).status).toBe('done');

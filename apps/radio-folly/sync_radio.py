@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from content import DIGEST, MAX_MANIFEST, ROOT, parse, present, read_state, require, validate
+from content import DIGEST, MAX_MANIFEST, ROOT, decoder, location, parse, present, read_state, require, validate
 
 HOST = 'crew.kthx.dev'
 PREFIX = '/api/mate/radio-folly/'
@@ -47,14 +47,14 @@ def verify(path, asset):
     require(digest.hexdigest() == asset['sha256'])
     pcm = 0
     limit = 600 if asset['kind'] == 'music' else 120
-    with subprocess.Popen(['mpg123', '-qy', '-s', '-m', '-r', '44100', str(path)],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as decoder:
-        for chunk in iter(lambda: decoder.stdout.read(65536), b''):
+    with subprocess.Popen(decoder(path, asset),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        for chunk in iter(lambda: proc.stdout.read(65536), b''):
             pcm += len(chunk)
             if pcm > limit * 88200:
-                decoder.kill()
+                proc.kill()
                 raise ValueError('track too long')
-        require(decoder.wait() == 0 and pcm >= 8820)
+        require(proc.wait() == 0 and pcm >= 8820)
 
 
 def save(path, fill):
@@ -78,7 +78,7 @@ def update(root=ROOT, rollback=False):
             return False
 
         keep = {a['sha256'] for p in (current, previous) if p for a in p['assets']}
-        for path in root.glob('*.mp3'):
+        for path in list(root.glob('*.mp3')) + list(root.glob('*.wav')):
             if DIGEST.fullmatch(path.stem) and path.stem not in keep:
                 path.unlink()
         pending = root / '.pending'
@@ -86,7 +86,7 @@ def update(root=ROOT, rollback=False):
             pending.unlink()
         for asset in candidate['assets'] if candidate else ():
             key = asset['sha256']
-            path = root / (key + '.mp3')
+            path = location(root, asset)
             if present(root, asset) or rollback:
                 verify(path, asset)
             else:

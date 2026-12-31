@@ -30,9 +30,6 @@ import { WorkspaceScreen } from './views/apps/workspace.tsx';
 import { Gate } from './views/auth/gate.tsx';
 import { MemberBanner } from './views/auth/impersonation.tsx';
 import { OperatorPasskeys } from './views/auth/operator-passkeys.tsx';
-import { CliScreen } from './views/developer/cli.tsx';
-import { McpScreen } from './views/developer/mcp.tsx';
-import { SdkScreen } from './views/developer/sdk.tsx';
 import { FunctionScreen } from './views/functions/editor.tsx';
 import { FunctionsScreen } from './views/functions/list.tsx';
 import { AgentsScreen } from './views/mate/agents-screen.tsx';
@@ -41,8 +38,6 @@ import { AutomationsScreen } from './views/mate/automations.tsx';
 import { MateScreen } from './views/mate/index.tsx';
 import { SessionsScreen } from './views/mate/inventory.tsx';
 import { resetSessionsStore } from './views/mate/lib/sessions-store.ts';
-import { TerminalScreen } from './views/mate/terminal.tsx';
-import { WorkflowConsole } from './views/mate/workflow-console.tsx';
 import { Capacity } from './views/operations/capacity.tsx';
 import { DatastoreScreen } from './views/operations/datastore-detail.tsx';
 import { DatastoresScreen } from './views/operations/datastores.tsx';
@@ -241,12 +236,6 @@ const DEFAULT_PRINCIPAL: Principal = {
   role: 'admin',
 };
 
-const DEVELOPER_TITLES: Readonly<Record<string, string>> = {
-  '/developer/cli': 'CLI',
-  '/developer/sdk': 'SDK',
-  '/developer/mcp': 'MCP',
-};
-
 function siteNameOf(path: string): string | null {
   return path.match(/^\/sites\/(.+)$/)?.[1] ?? null;
 }
@@ -263,10 +252,8 @@ export function splitPath(raw: string): { pathname: string; search: string } {
 
 export function titleOf(rawPath: string): string {
   const { pathname: path } = splitPath(canonicalAgentsPath(rawPath));
-  if (path === '/terminal') return pageTitle('Terminal');
   if (path === '/mate/analytics') return pageTitle('Analytics');
   if (path === '/mate/sessions') return pageTitle('Sessions');
-  if (path === '/mate/workflows') return pageTitle('Workflows');
   if (path === '/mate/automations/new') return pageTitle('New Automation');
   if (path.startsWith('/mate/automations/'))
     return pageTitle('Edit Automation');
@@ -291,8 +278,6 @@ export function titleOf(rawPath: string): string {
   }
   const site = siteNameOf(path);
   if (site !== null) return pageTitle(site);
-  const developer = DEVELOPER_TITLES[path];
-  if (developer !== undefined) return pageTitle(developer);
   if (path === '/' || path === '/overview' || path === '') return pageTitle();
   if (path === '/apps') return pageTitle('Apps');
   const appName = path.replace(/^\/apps\//, '').replace(/^\//, '');
@@ -311,21 +296,10 @@ export function Screen({
   onNavigate: (path: string) => void;
 }) {
   const { pathname: path, search } = splitPath(canonicalAgentsPath(rawPath));
-  if (path === '/terminal')
-    return <TerminalScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/analytics')
-    return (
-      <AnalyticsScreen
-        admin={isAdminPrincipal(principal)}
-        workflowOperator={isAdminPrincipal(principal) && !memberView}
-      />
-    );
+    return <AnalyticsScreen admin={isAdminPrincipal(principal)} />;
   if (path === '/mate/sessions')
     return <SessionsScreen onNavigate={onNavigate} />;
-  if (path === '/mate/workflows')
-    return (
-      <WorkflowConsole admin={isAdminPrincipal(principal) && !memberView} />
-    );
   if (path === '/mate/automations' || path.startsWith('/mate/automations/'))
     return (
       <AutomationsScreen
@@ -481,14 +455,6 @@ export function Screen({
       />
     );
   }
-  if (path === '/developer/cli') return <CliScreen />;
-  if (path === '/developer/sdk') return <SdkScreen />;
-  if (path === '/developer/mcp')
-    return (
-      <McpScreen
-        onNavigate={isSettingsOwner(principal) ? onNavigate : undefined}
-      />
-    );
   if (path === '/' || path === '/overview' || path === '')
     return isAdminPrincipal(principal) && !memberView ? (
       <Capacity />

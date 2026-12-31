@@ -3,7 +3,6 @@ import { command } from '../../../client.ts';
 import { isCrewHost } from '../../../crew.ts';
 import { consolePath } from '../../../impersonation.ts';
 import { reportSessionExpired } from '../../../session-events.ts';
-import type { DeliveryView, OutstandingDeliveries } from '../delivery.tsx';
 import type { AnalyticsReport } from './analytics.ts';
 import type { AudioListing } from './audio.ts';
 import { asMessage, asSubagent } from './events.ts';
@@ -166,29 +165,7 @@ const audioPath = (thread: string) =>
   `/api/mate/threads/${encodeURIComponent(thread)}/audio`;
 const takePath = (thread: string, id: string) =>
   `${audioPath(thread)}/${encodeURIComponent(id)}`;
-const teamsPath = '/api/mate/admin/teams';
-const teamPath = (id: string) => `${teamsPath}/${encodeURIComponent(id)}`;
-const repoSourcePath = '/api/mate/admin/connectors/github/repository-sources';
-const personalGithubPath = '/api/mate/admin/github/personal';
-export const personalGithubPresets = ['read', 'triage', 'contribute'] as const;
 export const api = {
-  outstandingDeliveries: (signal: AbortSignal, after?: number) =>
-    call<OutstandingDeliveries>('/api/mate/admin/delivery/outstanding', {
-      method: 'POST',
-      signal,
-      body: { after },
-    }),
-  delivery: (
-    repository: string,
-    issue: number,
-    signal: AbortSignal,
-    before?: number,
-  ) =>
-    call<DeliveryView>('/api/mate/admin/delivery/lookup', {
-      method: 'POST',
-      signal,
-      body: { repository, issue, before },
-    }),
   suggestMemory: (text: string) =>
     call<{ pending: true }>('/api/mate/memories', {
       method: 'POST',
@@ -201,12 +178,14 @@ export const api = {
         : '/api/mate/chat-identity',
       value ? { method: 'PUT', body: value } : undefined,
     ),
-  repoSources: () => call<RepoSourceSnapshot>(repoSourcePath),
-  saveRepoSources: (version: string | null, pins: RepoSourceInput[]) =>
-    call<RepoSourceSnapshot>(repoSourcePath, {
-      method: 'PUT',
-      body: { version, pins },
-    }),
+  setThreadMcpTools: (threadId: string, mcpTools: string[]) =>
+    call<{ thread: Thread }>(
+      `/api/mate/threads/${encodeURIComponent(threadId)}`,
+      {
+        method: 'PATCH',
+        body: { mcpTools },
+      },
+    ),
   connectors: () =>
     call<{
       servers: Connector[];
@@ -252,53 +231,6 @@ export const api = {
       '/api/mate/admin/site-principals',
     ),
   agents: () => call<AgentCatalogue>('/api/mate/admin/agents'),
-  teams: () => call<TeamCatalogue>(teamsPath),
-  previewTeam: (definition: TeamDefinition) =>
-    call<{ warnings: string[] } | { error: string }>(
-      `${teamPath(definition.id)}/preview`,
-      {
-        method: 'POST',
-        body: { definition },
-      },
-    ),
-  saveTeam: (
-    definition: TeamDefinition,
-    expectedRevision: number,
-    kind: TeamVersion['kind'],
-  ) =>
-    call<{ team: TeamRecord }>(teamPath(definition.id), {
-      method: 'PUT',
-      body: { definition, expectedRevision, kind },
-    }),
-  teamMemory: (teamId: string) =>
-    call<TeamMemory>(`${teamPath(teamId)}/memory`),
-  reviewTeamMemory: (
-    teamId: string,
-    id: string,
-    decision: 'approve' | 'reject',
-    expectedRevision: number,
-  ) =>
-    call<TeamMemory>(`${teamPath(teamId)}/memory`, {
-      method: 'POST',
-      body: { id, decision, expectedRevision },
-    }),
-  personalGithub: (signal?: AbortSignal) =>
-    call<PersonalGithubSettings>(personalGithubPath, { signal }),
-  savePersonalGithub: ({
-    revision,
-    repos,
-    checkoutActionsWrite,
-  }: PersonalGithubSettings) => {
-    const grants = repos.map(({ repo, preset }) => {
-      const allowed = personalGithubPresets.find((p) => p === preset);
-      if (!allowed) throw new Error(`Choose a supported preset for ${repo}.`);
-      return { repo, preset: allowed };
-    });
-    return call<PersonalGithubSettings>(personalGithubPath, {
-      method: 'PUT',
-      body: { expectedRevision: revision, repos: grants, checkoutActionsWrite },
-    });
-  },
   githubRepositories: (refresh = false) =>
     call<{
       repositories: DiscoveredRepository[];
@@ -422,16 +354,6 @@ export const api = {
         method: 'POST',
       })
     ).codex,
-  saveRexHosts: (rows: RexHost[]) =>
-    call<{ ok: boolean }>('/api/mate/admin/rex-hosts', {
-      method: 'PATCH',
-      body: rows,
-    }),
-  testRexHost: (host: string) =>
-    call<{ online: boolean }>('/api/mate/admin/rex-hosts/test', {
-      method: 'POST',
-      body: { host },
-    }),
   updateAdminSettings: (patch: EditableAdminSettings) =>
     call<AdminOverview>('/api/mate/admin/settings', {
       method: 'PATCH',

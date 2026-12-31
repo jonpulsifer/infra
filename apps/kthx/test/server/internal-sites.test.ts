@@ -1009,7 +1009,7 @@ function audioRequest(
 }
 
 test('only editors can import audio; a large household file is served intact', async () => {
-  const name = 'audio-house';
+  const name = 'radio-folly';
   const path = 'vol2/song.mp3';
   const bytes = Buffer.alloc(3 * 1024 * 1024, 0xa5);
   const { fetch, sites } = kthx();
@@ -1074,6 +1074,28 @@ test('only editors can import audio; a large household file is served intact', a
       ],
     });
   }
+  const studio = 'disco-studio-agent@kthx.dev';
+  const recording = () => {
+    const request = internalAsk(
+      `/api/internal/sites/${name}/files?paths=${path}`,
+      studio,
+    );
+    request.headers.set('x-kthx-principal-kind', 'agent');
+    return fetch(request);
+  };
+  expect((await recording()).status).toBe(403);
+  await fetch(
+    internalAsk(`/api/internal/sites/${name}/grants`, ALICE, {
+      method: 'PUT',
+      body: { subject: studio, role: 'viewer' },
+    }),
+  );
+  const result = (await (await recording()).json()) as {
+    files: { content: string }[];
+  };
+  expect(Buffer.from(result.files[0]!.content, 'base64').equals(bytes)).toBe(
+    true,
+  );
   const served = await read(path);
   expect(served.headers.get('content-type')).toBe('audio/mpeg');
   expect(Buffer.from(await served.arrayBuffer()).equals(bytes)).toBe(true);

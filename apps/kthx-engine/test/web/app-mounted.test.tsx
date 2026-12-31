@@ -184,7 +184,7 @@ describe('the installation decides which application is rendered', () => {
       expect(screen.text()).toContain('We couldn’t verify your session');
       expect(screen.text()).toContain('Try again');
       expect(screen.text()).not.toContain('Claim this installation');
-      expect(screen.text()).not.toContain('Overview');
+      expect(screen.text()).not.toContain('Operations');
       screen.unmount();
     },
   );
@@ -194,7 +194,7 @@ describe('the installation decides which application is rendered', () => {
 
     const screen = await mount();
 
-    expect(screen.text()).toContain('Overview');
+    expect(screen.text()).toContain('Operations');
     expect(screen.text()).not.toContain('Step 1 of 4');
 
     screen.unmount();
@@ -205,7 +205,7 @@ describe('the installation decides which application is rendered', () => {
 
     const screen = await mount();
 
-    expect(screen.text()).toContain('Overview');
+    expect(screen.text()).toContain('Operations');
 
     screen.unmount();
   });

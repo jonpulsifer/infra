@@ -8,7 +8,6 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Term | Meaning | Page |
 | --- | --- | --- |
 | Agent | A Crew identity with its own instructions and tool limits. Named agents have entries in the roster. | [Agents](../apps/mate.md#agents) |
-| Agent draft | A snapshot of a Crew agent’s settings. Saving a draft leaves the live agent unchanged until a manager publishes it. | [Agents](../apps/mate.md#agents) |
 | Agent token | A 90-day credential that lets an agent call the kthx MCP endpoint | [Connect an agent to kthx](../runbooks/connect-an-agent-to-kthx.md) |
 | Anchor network | The folly network for the anchors and other lab hosts | [Network](../platform/network.md#networks) |
 | App | In kthx, a source and the Components deployed from it | [Built apps](../apps/kthx/built-apps.md#concepts) |
@@ -66,7 +65,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Retry | In Crew, a new run with fresh instructions in the same background subagent conversation after a failure | [Subagents](../apps/mate.md#subagents) |
 | Root | An OpenTofu directory with its own state | [OpenTofu and Atlantis](../platform/opentofu.md) |
 | Run | One attempt by a Crew subagent to carry out an assignment. A retry starts a new run for the same assignment. | [Subagents](../apps/mate.md#subagents) |
-| Scoped memory | A Crew note for one person, agent or workflow. The note is separate from thread history and shared lab memory. | [Scoped memory](../apps/mate.md#scoped-memory) |
+| Scoped memory | A Crew note for one person or agent. The note is separate from thread history and shared lab memory. | [Scoped memory](../apps/mate.md#scoped-memory) |
 | Site Magic | UniFi's WireGuard tunnel between the Folly and Old School gateways | [Routing and firewall](../platform/network/routing-and-firewall.md) |
 | Skiff | A Bosun microVM that runs one GitHub Actions job and then halts | [Bosun](../apps/bosun.md#terms) |
 | Status | A page's state. `live` runs, `experiment` is a trial, `parked` is in the tree and runs nowhere, `unplugged` is powered off, `off-git` runs from config outside git, and `unverified` is unconfirmed. | [Style guide](style-guide.md#sections) |
@@ -77,9 +76,7 @@ This page defines the lab's own terms, and the tool terms that have a lab-specif
 | Subagent | A Crew agent that works on a coordinator’s assignment in a separate conversation | [Subagents and handoffs](../apps/mate/how-it-works.md#subagents-and-handoffs) |
 | Tailnet | The owner's Tailscale network | [Remote access](../platform/network/remote-access.md) |
 | Target | One runtime on a Vessel, where a kthx Component runs | [Built apps](../apps/kthx/built-apps.md#targets) |
-| Team | A Crew chat target with a stable ID, a named Coordinator, explicit members and delegation instructions. Membership grants no permissions. | [Teams](../apps/mate.md#teams) |
-| Team memory | A note for one Team. A Coordinator proposes changes and a superadmin reviews them. | [Teams](../apps/mate.md#teams) |
-| Thread | A Crew conversation with a stable ID and a history of turns. Its target is Personal chat, a named agent or a Team. | [How Crew works](../apps/mate/how-it-works.md#agents) |
+| Thread | A Crew conversation with a stable ID and a history of turns. Its target is Personal chat or a named agent. | [How Crew works](../apps/mate/how-it-works.md#agents) |
 | Token signer | The key that signs a cluster's ServiceAccount tokens | [PKI](../platform/pki.md#chain) |
 | Tronbyt | The self-hosted Tidbyt server on folly | [Tidbyt apps](../apps/tidbyt.md) |
 | trusted-builds | The GCP project that holds the kthx signing key and attestor | [Cloud accounts](../platform/cloud.md#google-cloud) |

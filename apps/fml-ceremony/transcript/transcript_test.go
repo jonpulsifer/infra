@@ -156,7 +156,7 @@ func buildRehearsal(t *testing.T) ([]byte, error) {
 		Hardware:             "rehearsal fixture, no hardware",
 		Witnesses:            2,
 		SignerIdentity:       "jonathan@pulsifer.ca",
-		SignerSSHFingerprint: "SHA256:irAaZjbawI58jsAh8EJToey1bV8EA6xIajW8LJWJMiI",
+		SignerSSHFingerprint: "SHA256:xxhkSemz5eueEzAorUyYD3hkc1k3KiwPGm+FSOosAR8",
 		SignatureNamespace:   "fml-ceremony-transcript",
 		AllowedSigners:       "apps/fml-ceremony/allowed_signers",
 		PinnedTime:           pinnedTime,

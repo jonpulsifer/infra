@@ -44,7 +44,6 @@ import {
   stamp,
   type Zoom,
 } from './analytics-visuals.tsx';
-import { WorkflowAnalytics } from './analytics-workflows.tsx';
 import {
   type AnalyticsReport,
   analyticsCSV,
@@ -1346,22 +1345,14 @@ export function AnalyticsDashboard({ report }: { report: AnalyticsReport }) {
   );
 }
 
-export function AnalyticsScreen({
-  admin,
-  workflowOperator = false,
-}: {
-  admin: boolean;
-  workflowOperator?: boolean;
-}) {
-  const [section, setSection] = useState('usage');
-  const workflows = admin && workflowOperator && section === 'workflows';
+export function AnalyticsScreen({ admin }: { admin: boolean }) {
   const [days, setDays] = useState(3);
   const [refresh, reload] = useState(0);
   const [report, setReport] = useState<AnalyticsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   usePoll(
     async (signal) => {
-      if (!admin || workflows) return;
+      if (!admin) return;
       try {
         const next = await api.analytics(days);
         if (signal.aborted) return;
@@ -1376,8 +1367,8 @@ export function AnalyticsScreen({
         }
       }
     },
-    admin && !workflows ? 60000 : null,
-    [admin, days, refresh, workflows],
+    admin ? 60000 : null,
+    [admin, days, refresh],
   );
   const retry = () => reload((t) => t + 1);
   return (
@@ -1385,7 +1376,7 @@ export function AnalyticsScreen({
       <PageHeader
         eyebrow="Crew"
         title="Analytics"
-        description="Agent usage and workflow performance · refreshes every minute"
+        description="Agent usage · refreshes every minute"
         actions={
           admin && (
             <>
@@ -1416,28 +1407,10 @@ export function AnalyticsScreen({
           )
         }
       />
-      {admin && workflowOperator && (
-        <Tabs
-          label="Analytics section"
-          current={section}
-          onSelect={setSection}
-          items={[
-            { id: 'usage', label: 'Agent usage' },
-            { id: 'workflows', label: 'Workflows' },
-          ]}
-        />
-      )}
       {!admin ? (
         <ErrorState
           title="Crew admin access required"
           message="Only admins can see swarm usage."
-        />
-      ) : workflows ? (
-        <WorkflowAnalytics
-          key={days}
-          days={days}
-          refresh={refresh}
-          retry={retry}
         />
       ) : error ? (
         <ErrorState

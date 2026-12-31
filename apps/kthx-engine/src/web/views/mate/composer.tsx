@@ -41,7 +41,6 @@ import type { ChatControls, Steering } from './lib/chat-controls.ts';
 import type { Drafts } from './lib/drafts.ts';
 import { classifyReference } from './lib/references.ts';
 import type { Attachment, UploadImage } from './lib/types.ts';
-import { useSlashPicker } from './slash-picker.tsx';
 
 export function Composer({
   drafts,
@@ -113,14 +112,10 @@ export function Composer({
     onTyping?.(next.trim().length > 0);
   };
 
-  const slash = useSlashPicker(controls, text, updateText, () =>
-    textarea.current?.focus(),
-  );
   const steering = controls?.steering;
   const wasSteering = useRef(false);
   useEffect(() => {
     if (steering || wasSteering.current) {
-      slash.close();
       textarea.current?.focus();
     }
     wasSteering.current = Boolean(steering);
@@ -176,16 +171,13 @@ export function Composer({
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = [...(event.clipboardData?.files ?? [])];
-    if (files.length === 0) {
-      slash.paste();
-      return;
-    }
+    if (files.length === 0) return;
     event.preventDefault();
     void addFiles(files);
   };
 
   const submit = async () => {
-    if (disabled || slash.submit() || sending || pendingRead.current) return;
+    if (disabled || sending || pendingRead.current) return;
     const trimmed = text.trim();
     const attachments = items
       .filter((item): item is Extract<DraftItem, { kind: 'text' }> => {
@@ -203,7 +195,6 @@ export function Composer({
       images,
     });
     if (sent) {
-      slash.close();
       drafts.sent(draftKey, text);
       setText((current) => (current === text ? '' : current));
       setItems([]);
@@ -223,7 +214,6 @@ export function Composer({
       return;
     }
     const next = text ? `${text}\n\n${reference.href}` : reference.href;
-    slash.close();
     updateText(next);
     setRefOpen(false);
     setRefUrl('');
@@ -252,7 +242,6 @@ export function Composer({
       onSubmit={handleSubmit}
       className={!disabled ? 'opacity-100!' : undefined}
     >
-      {slash.picker}
       {items.length > 0 && (
         <PromptInputHeader>
           <PromptInputAttachments>
@@ -353,15 +342,9 @@ export function Composer({
           placeholder={placeholder ?? 'Ask anything…'}
           aria-label="Message"
           onPaste={handlePaste}
-          onChange={slash.change}
-          onCompositionStart={slash.close}
+          onChange={(event) => updateText(event.currentTarget.value)}
           onKeyDown={(event) => {
-            if (
-              event.nativeEvent?.isComposing ||
-              event.keyCode === 229 ||
-              slash.keyDown(event)
-            )
-              return;
+            if (event.nativeEvent?.isComposing || event.keyCode === 229) return;
             if (
               event.key !== 'Enter' ||
               event.shiftKey ||

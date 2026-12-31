@@ -162,3 +162,38 @@ class ContentTest(unittest.TestCase):
                 patch('radio.subprocess.Popen'), patch('radio.decoder', decoder), patch('radio.Meter'):
             radio.stream(player, 'mock')
         self.assertEqual(tracks, ['studio-intro', 'studio-song', '0'])
+
+    def test_catalogue_wav_and_album(self):
+        import wave
+        buf = io.BytesIO()
+        with wave.open(buf, 'wb') as output:
+            output.setparams((2, 2, 32000, 0, 'NONE', ''))
+            output.writeframes(bytes(32000 * 4))
+        wav = buf.getvalue()
+        song = dict(asset('0', 'music', wav), format='wav', title='Keys & Kettle')
+        self.program.update(version=2, songsBetweenLinks=2, stations=[['0']] * 3,
+                            links={}, assets=[song, dict(asset('spot', 'ad'), format='mp3')],
+                            volumes=[dict(id=k, title=k, order=['spot', '0'], pauseAfter={'spot': 2})
+                                     for k in ('mack', 'vol2')])
+        def download(key, limit, write):
+            if key == song['sha256']:
+                write(wav)
+            else:
+                self.download(key, limit, write)
+        with patch('sync_radio.download', download):
+            self.assertTrue(sync_radio.update(self.root))
+        player = radio.Player()
+        tracks = []
+        def decoder(name, rotation):
+            tracks.append(name)
+            if len(tracks) == 3:
+                player.command('stop')
+            return Mock(stdout=io.BytesIO(bytes(radio.CHUNK)), wait=Mock(return_value=0))
+        with patch('content.active', return_value=content.active(self.root)), \
+                patch('radio.subprocess.Popen'), patch('radio.decoder', decoder), patch('radio.Meter'):
+            player.command('album/vol2')
+            radio.stream(player, 'mock')
+        self.assertEqual(tracks, ['studio-spot', 'studio-0', 'studio-0'])
+        self.assertEqual(player.rotation.ads, ['studio-spot'])
+        self.assertEqual(player.rotation.stations, [['studio-0']] * 3)
+        self.assertIsNone(player.meter)

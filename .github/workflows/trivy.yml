@@ -44,7 +44,7 @@ jobs:
           dirs=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" \
             | awk '/(\.tf$|(^|\/)Dockerfile$|^clusters\/.*\.ya?ml$)/ { sub(/\/[^\/]+$/, ""); if ($0 != "" && $0 != ".") print $0 }' \
             | sort -u \
-            | while IFS= read -r d; do [ -d "$d" ] && printf '%s\n' "$d"; done \
+            | while IFS= read -r d; do if [ -d "$d" ]; then printf '%s\n' "$d"; fi; done \
             | jq -R -s -c 'split("\n")[:-1]')
           echo "directories=$dirs" >> "$GITHUB_OUTPUT"
           if [[ "$dirs" == '[]' ]]; then

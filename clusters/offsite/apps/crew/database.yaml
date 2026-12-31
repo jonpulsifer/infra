@@ -11,6 +11,7 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
   postgresql:
     pg_hba:
       - hostssl mate mate_sessions all cert
@@ -34,17 +35,13 @@ spec:
   monitoring:
     enablePodMonitor: true
   bootstrap:
-    recovery:
-      source: origin
+    initdb:
       database: mate
       owner: mate
-  externalClusters:
-    - name: origin
-      plugin:
-        name: barman-cloud.cloudnative-pg.io
-        parameters:
-          barmanObjectName: garage-mate-origin
-          serverName: mate-db
+      encoding: UTF8
+      localeCollate: C
+      localeCType: C
+      dataChecksums: true
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: DatabaseRole

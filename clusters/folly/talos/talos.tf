@@ -7,7 +7,7 @@ terraform {
   required_providers {
     talos = {
       source  = "siderolabs/talos"
-      version = "~> 0.12"
+      version = "0.13.0-beta.1"
     }
     onepassword = {
       source  = "1Password/onepassword"
@@ -39,7 +39,7 @@ locals {
   op_vault_homelab = "ib23znjeikv74p37f6mbfk7uya"
 
   # renovate: datasource=github-releases depName=siderolabs/talos
-  talos_version = "v1.14.8"
+  talos_version = "v1.15.0"
 
   secureboot_installer = "ghcr.io/jonpulsifer/talos-installer-folly:${local.talos_version}"
 

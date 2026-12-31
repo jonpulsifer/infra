@@ -13,6 +13,9 @@ metadata:
   {{- end }}
 spec:
   instances: {{ .Values.engine.database.instances }}
+  {{- with .Values.engine.database.imageName }}
+  imageName: {{ . | quote }}
+  {{- end }}
   monitoring:
     enablePodMonitor: true
   {{- if .Values.engine.backup.endpointURL }}

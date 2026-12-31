@@ -19,6 +19,11 @@ import { openStorage, storageExists } from '@repo/pi-store-postgres';
 import { SQL } from 'bun';
 import { Type } from 'typebox';
 import {
+  AgentRegistry,
+  initialRoster,
+  scopedCapabilities,
+} from '../src/agents.ts';
+import {
   NO_TEXT,
   PiBrain,
   type PiBrainDeps,
@@ -61,7 +66,6 @@ import {
   POOL_OPTIONS,
   PostgresThreadStore,
 } from '../src/store.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
@@ -216,12 +220,15 @@ function brainProfile(
   ];
 }
 
-function profilesFor(setup: ModelSetup): ReadonlyMap<string, BrainProfile> {
+function profilesFor(
+  setup: ModelSetup,
+  shortTurnMs = 60_000,
+): ReadonlyMap<string, BrainProfile> {
   return new Map([
     brainProfile(setup, OPERATOR, 60_000),
     brainProfile(setup, INVESTIGATOR, 1_200_000),
     brainProfile(setup, DREAMER, 1_800_000),
-    brainProfile(setup, SHORT, 300),
+    brainProfile(setup, SHORT, shortTurnMs),
   ]);
 }
 
@@ -768,7 +775,10 @@ describe('the turn timeout', () => {
       tool('bash', { command: 'sleep 30' }),
       fauxAssistantMessage('never'),
     );
-    const built = build(model, { timeouts: { timeoutGrace: 2_000 } });
+    const built = build(model, {
+      profiles: profilesFor(model.setup, 300),
+      timeouts: { timeoutGrace: 2_000 },
+    });
     const { session } = await opened(built, thread(), SHORT.id);
     const result = await built.brain.prompt(
       session,
@@ -791,6 +801,7 @@ describe('the turn timeout', () => {
       ...Array.from({ length: 4 }, () => fauxAssistantMessage('answered')),
     );
     const built = build(model, {
+      profiles: profilesFor(model.setup, 300),
       sessions,
       executor: {
         root,
@@ -1860,6 +1871,9 @@ describe('profiles', () => {
       members: new MemoryMemberStore(),
       crewAccess: () => access,
       radio: {
+        publishingTool: () => {
+          throw Error('Unexpected direct publishing');
+        },
         tool: (authorize) => ({
           name: 'radio_folly',
           description: 'test',
@@ -1901,6 +1915,74 @@ describe('profiles', () => {
     scoped = false;
     await run('revoked');
     expect(count).toBe(1);
+  });
+  test('Disco can program from a shared chat only with the active publishing grant', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const registry = new AgentRegistry([], null);
+    const roster = initialRoster();
+    roster.entries[id] = {
+      capabilities: scopedCapabilities(),
+      definition: {
+        prompt: '',
+        setup: '',
+        skills: [],
+        tools: ['site_read_files', 'site_write_files'],
+        repositories: [{ name: 'example/studio', access: 'read-write' }],
+        radioPublishing: true,
+      },
+    };
+    registry.loadRoster(roster);
+    const profile = registry.profiles.get(id)!;
+    profiles.set(id, { ...profiles.get('short')!, profile });
+    const access = {
+      person: {
+        id: 'u2',
+        profile: 'operator',
+        agentAccess: { all: false, ids: [id] },
+      },
+      admin: {},
+    } as unknown as CrewAccess;
+    const checks: boolean[] = [];
+    const built = build(model, {
+      profiles,
+      activePerson: (_, id) => id,
+      resolvePerson: () => access.person,
+      crewAccess: () => access,
+      radio: {
+        tool: () => {
+          throw Error('Unexpected approval tool');
+        },
+        publishingTool: (guard) => ({
+          name: 'radio_folly',
+          description: 'test',
+          parameters: { type: 'object', properties: {} } as never,
+          execute: async (_, api) => {
+            const allowed = guard(api.conversationId);
+            checks.push(await allowed());
+            profiles.set(id, {
+              ...profiles.get(id)!,
+              profile: { ...profile, radioPublishing: undefined },
+            });
+            checks.push(await allowed());
+            return { output: [{ type: 'text', text: 'ok' }] };
+          },
+        }),
+      },
+    });
+    const ref = { ...thread(), channel: 'web' as const };
+    await built.store.create(ref, id, 'u1', null, { visibility: 'household' });
+    const { session } = await opened(built, ref, id);
+    model.script(tool('radio_folly', {}), fauxAssistantMessage('done'));
+    const result = await built.brain.prompt(
+      session,
+      'program',
+      new Recorder(),
+      { ...ASKER, asker: 'u2' },
+    );
+    expect(result.stopReason).toBe('end_turn');
+    expect(checks).toEqual([true, true]);
   });
   test('scoped file tools run as the agent only for a direct owner and recheck tool revocation', async () => {
     const model = faux();
@@ -1959,7 +2041,7 @@ describe('profiles', () => {
         ),
         fauxAssistantMessage('done'),
       );
-      await built.brain.prompt(session, 'read', new Recorder(), {
+      const result = await built.brain.prompt(session, 'read', new Recorder(), {
         ...ASKER,
         ...(id === 'alias' ? {} : { crewOwner: true }),
         ...(id === 'mismatch'
@@ -1975,11 +2057,20 @@ describe('profiles', () => {
             }
           : {}),
       });
+      expect(result.stopReason).toBe('end_turn');
     };
-    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    const initial = await built.brain.prompt(
+      session,
+      'check',
+      new Recorder(),
+      ASKER,
+    );
+    expect(initial.stopReason).toBe('end_turn');
     expect(asked[0]?.tools).toContain('site_read_files');
     expect(asked[0]?.tools).not.toContain('site_create');
     expect(asked[0]?.tools).toContain('site_write_files');
+    expect(asked[0]?.tools).not.toContain('site_export_wav');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
     await run('alias');
     await run('mismatch');
     expect(seenSites).toEqual([]);
@@ -1991,6 +2082,103 @@ describe('profiles', () => {
     });
     await run('two');
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
+  });
+  const workspaces = ['empty', 'repository'];
+  test.each(workspaces)('Disco: %s workspace', async (workspace) => {
+    const withRepo = workspace === 'repository';
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const tools = ['site_read_files', 'site_write_files'];
+    const registry = new AgentRegistry([], null);
+    const roster = initialRoster();
+    roster.entries[id] = {
+      capabilities: scopedCapabilities(),
+      definition: {
+        prompt: '',
+        setup: '',
+        skills: [],
+        tools,
+        repositories: withRepo
+          ? [{ name: 'example/studio', access: 'read-write' }]
+          : [],
+      },
+    };
+    registry.loadRoster(roster);
+    const profile = registry.profiles.get(id)!;
+    expect(profile.grants.github).toBe(false);
+    expect(profile.githubPolicy?.mode).toBe(withRepo ? 'selected' : 'none');
+    profiles.set(id, { ...profiles.get('short')!, profile });
+    const access = {
+      person: {
+        id: 'u1',
+        ownerLogin: 'owner@example.test',
+        profile: 'operator',
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        isScopedAgent: (agent: string) => agent === id && !withRepo,
+        scopedOptions: () => ({ tools }),
+      },
+    } as unknown as CrewAccess;
+    const members = new MemoryMemberStore();
+    let reads = 0;
+    const built = build(model, {
+      profiles,
+      members,
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      kthxSites: {
+        readFiles: async () => {
+          reads++;
+          return {
+            name: 'radio-folly',
+            generation: '1',
+            canWrite: true,
+            visibility: 'household',
+            files: [{}],
+          };
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, id, 'u1');
+    const { session } = await opened(built, ref, id);
+    const asked = seen(model);
+    await built.brain.prompt(session, 'check', new Recorder(), ASKER);
+    expect(asked[0]?.tools).toContain('site_export_wav');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
+    expect(asked[0]?.tools).not.toContain('rex_run');
+    expect(asked[0]?.tools).not.toContain('bash');
+    for (const step of ['alias', 'owner', 'shared', 'revoked']) {
+      if (step === 'shared')
+        await members.upsert({
+          threadKey: threadKey(ref),
+          personId: 'u2',
+          role: 'viewer',
+          addedBy: 'u1',
+        });
+      if (step === 'revoked') await members.remove(threadKey(ref), 'u2');
+      if (step === 'revoked')
+        profiles.set(id, {
+          ...profiles.get(id)!,
+          profile: { ...profile, privateSiteTools: [] },
+        });
+      model.script(
+        tool(
+          'site_export_wav',
+          { source: 'preview', worker: 'mix.js', filename: 'vol2/name.wav' },
+          `export-${step}`,
+        ),
+        fauxAssistantMessage('done'),
+      );
+      await built.brain.prompt(session, 'check', new Recorder(), {
+        ...ASKER,
+        ...(step === 'alias' ? {} : { crewOwner: true }),
+      });
+      expect(reads).toBe(step === 'alias' ? 0 : 1);
+    }
   });
   test('audio import composes the scoped write and status grants and rechecks both before lookup', async () => {
     const model = faux();
@@ -2054,6 +2242,8 @@ describe('profiles', () => {
     const asked = seen(model);
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
     expect(asked[0]?.tools).toContain('site_import_audio');
+    expect(asked[0]?.tools).not.toContain('site_export_wav');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
     for (const step of ['alias', 'ok', 'connector', 'write']) {
       connected = true;
       revoke = step;
@@ -2221,7 +2411,13 @@ describe('profiles', () => {
         },
       });
       const ref: ThreadRef = { ...thread(), channel: 'web' };
-      await built.store.create(ref, id, 'u1');
+      await built.store.create(
+        ref,
+        id,
+        'u1',
+        null,
+        scoped ? undefined : { mcpTools: [name] },
+      );
       const { session } = await opened(built, ref, id);
       model.script(tool(name, {}), fauxAssistantMessage('done'));
       await built.brain.prompt(session, 'run', new Recorder(), {
@@ -2406,7 +2602,6 @@ describe('profiles', () => {
         'weather_y',
         'recall_thread',
         'recall_threads',
-        'rex_run',
       ].sort(),
     );
     expect(read).toEqual(['slack:C1:p-1']);
@@ -2777,76 +2972,6 @@ describe('providerErrorKind', () => {
   ])('%p is %s', (message, kind) => {
     expect(providerErrorKind(message)).toBe(kind as never);
   });
-});
-
-test('A Team Turn reads only the Team note, proposes against its revision and changes Coordinator on the next Turn', async () => {
-  const model = faux();
-  const profiles = new Map(profilesFor(model.setup));
-  const chat = new ChatTargets();
-  const publish = (coordinator: string) => {
-    chat.sync(PROFILES, [
-      {
-        id: 'ops',
-        name: 'Lab',
-        description: 'Maintenance',
-        coordinator,
-        members: [],
-        delegationFlow: '',
-      },
-    ]);
-    const profile = chat.profiles.get('team_ops')!;
-    profiles.set(profile.id, { ...profiles.get(coordinator)!, profile });
-  };
-  publish('operator');
-  const calls: unknown[] = [];
-  const built = build(model, {
-    profiles,
-    scopedMemory: {
-      async read(key) {
-        calls.push(key);
-        return 'unexpected';
-      },
-    },
-    teams: {
-      async readMemory(id) {
-        calls.push(id);
-        return { text: 'a shared decision', revision: 3 };
-      },
-      async proposeMemory(...args) {
-        calls.push(args);
-      },
-    },
-  });
-  const { session } = await opened(built, thread(), 'team_ops');
-  model.script(
-    tool('team_memory_propose', { text: 'first note' }),
-    () => {
-      publish('investigator');
-      return fauxAssistantMessage(fauxText('first'));
-    },
-    tool('team_memory_propose', { text: 'second note' }, 'call-second'),
-    fauxAssistantMessage(fauxText('second')),
-  );
-  const first = await built.brain.prompt(
-    session,
-    'first',
-    new Recorder(),
-    ASKER,
-  );
-  expect(first.stopReason).toBe('end_turn');
-  const second = await built.brain.prompt(
-    session,
-    'second',
-    new Recorder(),
-    ASKER,
-  );
-  expect(second.stopReason).toBe('end_turn');
-  expect(calls).toEqual([
-    'ops',
-    ['ops', 'first note', 3, 'operator'],
-    'ops',
-    ['ops', 'second note', 3, 'investigator'],
-  ]);
 });
 
 test('a retired web thread pin inherits without rewriting the stored selection', async () => {

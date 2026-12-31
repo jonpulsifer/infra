@@ -27,34 +27,16 @@ import type { Clock } from './clock.ts';
 import { systemClock } from './clock.ts';
 import type { Config } from './config.ts';
 import type { DiscoveredRepo } from './github-app.ts';
-import { isPermissionsWithin, permissionsForEntry } from './github-policy.ts';
 import { agentEmail } from './identity.ts';
 import type { TokenSource } from './lease.ts';
-import { isDefaultSuperAdmin, resolvePrincipalLimits } from './limits.ts';
+import { resolvePrincipalLimits } from './limits.ts';
 import { CHATGPT_PROVIDER } from './model.ts';
-import { grantKey, type People, type PersonEntry } from './people.ts';
-import {
-  type AccessChange,
-  AccessChangeSchema,
-  accessHistory,
-  chatGrants,
-  type PeopleDirectory,
-} from './people-access.ts';
-import {
-  checkoutName,
-  contributes,
-  type PersonalGithubChange,
-  type PersonalGithubView,
-  personalGithubEligible,
-  personalGithubView,
-} from './personal-github.ts';
-import type { createPlayground, PlaygroundInput } from './playground.ts';
+import type { People, PersonEntry } from './people.ts';
 import type { PromptSection } from './profile.ts';
 import { lists, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS, policyDefaults } from './prompt-defaults.ts';
 import type { ProviderHealth } from './provider-health.ts';
 import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
-import type { RexRows } from './rex-hosts.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -230,6 +212,7 @@ type GuardrailsView = GuardrailsState & {
 };
 
 type AgentChange = {
+  directOwner?: boolean;
   linksRevision?: string;
   person: PersonEntry;
   expected?: number;
@@ -238,24 +221,10 @@ type AgentChange = {
   createOnly?: boolean;
 };
 
-type Playground = ReturnType<typeof createPlayground>;
 export interface AdminControl {
-  playgroundOptions?(person: PersonEntry): Playground['options'] | undefined;
-  runPlayground?(
-    person: PersonEntry,
-    id: string,
-    input: PlaygroundInput,
-    signal: AbortSignal,
-  ): ReturnType<Playground['run']>;
   isAdmin(person: PersonEntry): boolean;
   isSuperAdmin?(person: PersonEntry): boolean;
   overview(): Promise<AdminOverview>;
-  people?(actor: PersonEntry, directOwner: boolean): Promise<PeopleDirectory>;
-  changeAccess?(
-    actor: PersonEntry,
-    id: string,
-    change: AccessChange,
-  ): Promise<PeopleDirectory>;
   guardrails?(person: PersonEntry): Promise<GuardrailsView>;
   changeGuardrails?(
     person: PersonEntry,
@@ -304,11 +273,6 @@ export interface AdminControl {
     recipient: string,
   ): Promise<AgentRemoval>;
   deleteAgent?(id: string, person: PersonEntry): Promise<AgentCatalogue>;
-  personalGithub?(person: PersonEntry): PersonalGithubView | undefined;
-  savePersonalGithub?(
-    person: PersonEntry,
-    change: PersonalGithubChange,
-  ): Promise<PersonalGithubView>;
   githubRepositories?(options?: { readonly refresh?: boolean }): Promise<{
     readonly repositories: readonly DiscoveredRepo[];
     readonly fallback?: boolean;
@@ -321,8 +285,6 @@ export interface AdminControl {
   testCodex(): Promise<ChatgptSnapshot>;
   pauseRouting(minutes: number): Promise<ChatgptSnapshot>;
   resumeRouting(): Promise<ChatgptSnapshot>;
-  rexHosts?(): RexRows | null;
-  saveRexHosts?(rows: RexRows): Promise<void>;
   updateSettings(patch: EditableSettings): Promise<AdminOverview>;
 }
 
@@ -342,7 +304,6 @@ export function disabledCodexSnapshot(model: string): ChatgptSnapshot {
 export interface AdminControlDeps {
   readonly elevenLabsAgentTools?: () => readonly string[] | undefined;
   readonly radio?: boolean;
-  readonly playground?: Playground | undefined;
   readonly config: Config;
   readonly people: People;
   readonly settings: RuntimeSettings;
@@ -436,29 +397,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
   const canManageAgents = (person: PersonEntry) =>
     access(person).canManageAgents;
 
-  const personalGithub = (person: PersonEntry) => {
-    const saved = deps.settings.get().personalGithub;
-    if (
-      !saved ||
-      !person.ownerLogin ||
-      !access(person).superAdmin ||
-      !deps.githubConfigured ||
-      !deps.storeUp() ||
-      person.id !== saved.owner ||
-      person.profile !== saved.agent ||
-      !personalGithubEligible(agentProfiles.get(person.profile)) ||
-      saved.checkout !== checkoutName(deps.config)
-    )
-      return;
-    return personalGithubView(saved, deps.config);
-  };
-
-  const activePlayground = new Set<string>();
-  const recentPlayground = new Map<string, number[]>();
-  const allowPlayground = (person: PersonEntry) => {
-    const grants = access(person);
-    return grants.superAdmin && grants.canManageAgents;
-  };
   const rosterForWrite = () => {
     const roster = deps.settings.get().agentRoster;
     if (!roster || !deps.storeUp()) {
@@ -526,6 +464,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       return false;
     const d = entry.definition;
     return (
+      !d.radioPublishing &&
+      !d.terminalHosts?.length &&
       !d.setup &&
       !d.repositories.length &&
       !d.githubPolicy &&
@@ -616,65 +556,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
         });
     }
     return { owner, blockers, sites, recipients: [...recipients.values()] };
-  };
-
-  const people = async (
-    actor: PersonEntry,
-    directOwner: boolean,
-  ): Promise<PeopleDirectory> => {
-    if (!access(actor).admin)
-      throw new AdminError(403, 'Administrator required.');
-    if (!deps.storeUp())
-      throw new AdminError(503, 'Settings store unavailable.');
-    const current = deps.settings.get();
-    const day = utcDay(clock.now());
-    const catalogue = targets().map((profile) => ({
-      key: grantKey(profile),
-      name: profile.displayName ?? profile.id,
-      ...(profile.team ? { coordinator: profile.team.coordinatorName } : {}),
-    }));
-    const keys = new Set(catalogue.map(({ key }) => key));
-    const entries = await Promise.all(
-      deps.people
-        .list()
-        .map(async (person): Promise<PeopleDirectory['people'][number]> => {
-          const { id, name, logins, profile } = person;
-          const history = accessHistory(current, id);
-          const role = access(person);
-          const [turnsToday, lastChat] = await Promise.all([
-            deps.rows?.personTurns(id, day).catch(() => null),
-            deps.rows?.latestWebChatStatus?.(id).catch(() => null),
-          ]);
-          return {
-            id,
-            name,
-            logins,
-            profile,
-            owner: !!person.ownerLogin,
-            ...role,
-            registryAdmin: person.admin === true,
-            registryAgentManager: registryAgentManager(person),
-            superAdminSource: person.ownerLogin
-              ? 'owner'
-              : current.principalLimits[id]?.superAdmin !== undefined
-                ? 'override'
-                : person.superAdmin
-                  ? 'registry'
-                  : 'default',
-            agentGrants: chatGrants(current, id, keys),
-            turnsToday: turnsToday ?? null,
-            lastChatAt: lastChat?.at ?? null,
-            revision: history[0]?.revision ?? 0,
-            history,
-          };
-        }),
-    );
-    if (!access(actor).admin) throw new AdminError(403, 'Access changed.');
-    return {
-      canEdit: directOwner && !!actor.ownerLogin && access(actor).superAdmin,
-      targets: catalogue,
-      people: entries,
-    };
   };
 
   const overview = async (): Promise<AdminOverview> => {
@@ -811,41 +692,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
     isAdmin: (person) => access(person).admin,
     isSuperAdmin: (person) => access(person).superAdmin,
     overview,
-    people,
-    async changeAccess(actor, id, input) {
-      if (!actor.ownerLogin || !access(actor).superAdmin)
-        throw new AdminError(
-          403,
-          'Only the installation owner can change access.',
-        );
-      if (!deps.storeUp())
-        throw new AdminError(503, 'Settings store unavailable.');
-      const person = deps.people.get(id);
-      if (!person) throw new AdminError(404, 'Unknown person.');
-      if (person.ownerLogin)
-        throw new AdminError(403, 'Owner access is fixed.');
-      const parsed = AccessChangeSchema.safeParse(input);
-      if (!parsed.success) throw new AdminError(400, 'Invalid access change.');
-      const keys = new Set(targets().map(grantKey));
-      if (parsed.data.agentGrants.some((key) => !keys.has(key)))
-        throw new AdminError(
-          400,
-          'Unknown agent or team. Reload and review the available targets.',
-        );
-      const saved = await deps.settings.commitAccess({
-        actor: actor.id,
-        person: id,
-        defaultSuperAdmin: isDefaultSuperAdmin(person),
-        targets: keys,
-        change: parsed.data,
-      });
-      if (!saved)
-        throw new AdminError(
-          409,
-          'Access changed. Reload and review before saving.',
-        );
-      return people(actor, true);
-    },
     async guardrails(person) {
       if (!access(person).superAdmin)
         throw new AdminError(403, 'Superadmin required');
@@ -884,70 +730,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             registry.profiles.get(registry.defaultAgent())?.personalChat
               ? agentEmail(registry.defaultAgent(), deps.config.identityDomain)
               : undefined,
-          playgroundOptions(person: PersonEntry) {
-            return allowPlayground(person) &&
-              deps.playground?.options.models.length
-              ? deps.playground.options
-              : undefined;
-          },
-          async runPlayground(
-            person: PersonEntry,
-            id: string,
-            input: PlaygroundInput,
-            signal: AbortSignal,
-          ) {
-            if (!allowPlayground(person))
-              throw new AdminError(
-                403,
-                'Superadmin and agent management required.',
-              );
-            if (id === registry.defaultAgent())
-              throw new AdminError(404, 'Agent unavailable.');
-            const runner = deps.playground;
-            if (!runner || !deps.storeUp() || signal.aborted)
-              throw new AdminError(503, 'Playground unavailable.');
-            if (!runner.options.models.includes(input.model))
-              throw new AdminError(400, 'Choose an available model.');
-            const error = registry.validate(
-              id,
-              input.definition,
-              !!person.ownerLogin,
-            );
-            if (error) throw new AdminError(400, error);
-            const now = clock.now();
-            if (
-              input.model.startsWith(`${CHATGPT_PROVIDER}/`) &&
-              ((deps.settings.get().chatgptPausedUntil ?? 0) > now ||
-                deps.chatgpt?.snapshot().route?.now.route === 'fallback')
-            )
-              throw new AdminError(
-                503,
-                'ChatGPT is unavailable. Choose another model.',
-              );
-            const recent = (recentPlayground.get(person.id) ?? []).filter(
-              (at) => now - at < 60000,
-            );
-            if (activePlayground.has(person.id) || recent.length >= 12)
-              throw new AdminError(
-                429,
-                'Wait for the current request or try again in a minute.',
-              );
-            recentPlayground.set(person.id, [...recent, now]);
-            activePlayground.add(person.id);
-            try {
-              const answer = await runner.run(input, signal);
-              if (signal.aborted || !deps.storeUp() || !allowPlayground(person))
-                throw new Error();
-              return answer;
-            } catch {
-              throw new AdminError(
-                503,
-                'The playground could not return a reply.',
-              );
-            } finally {
-              activePlayground.delete(person.id);
-            }
-          },
           async agentVersions(id: string, person: PersonEntry) {
             if (!canManageAgents(person))
               throw new AdminError(403, 'Qualified administrator required.');
@@ -1141,7 +923,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               const operator = agentProfiles.get(person.profile)!;
               if (
                 Object.values(fields.specialists ?? {}).some(
-                  (role) => !SUBAGENT_ROLES[role.baseRole].readOnly,
+                  (role) => role.baseRole === 'implementer',
                 ) ||
                 selected.some((n) => !options.tools.includes(n)) ||
                 (pool && !options.sandboxPools.includes(pool)) ||
@@ -1234,6 +1016,22 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               )
                 throw new AdminError(404, 'Agent unavailable.');
               if (roster !== rosterForWrite()) throw conflict();
+              if (
+                (definition.terminalHosts?.length ||
+                  definition.radioPublishing ||
+                  roster.entries[id]?.definition.radioPublishing ||
+                  roster.entries[id]?.definition.terminalHosts?.length) &&
+                !change?.directOwner
+              )
+                throw new AdminError(
+                  403,
+                  'Use the installation owner’s versioned editor for terminal or radio access.',
+                );
+              if (definition.radioPublishing && !deps.radio)
+                throw new AdminError(
+                  400,
+                  'Configure the physical radio reader before enabling publishing.',
+                );
               const error = registry.validate(
                 id,
                 definition,
@@ -1304,81 +1102,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             });
             agentWrites = write.catch(() => {});
             return write;
-          },
-          personalGithub,
-          async savePersonalGithub(
-            person: PersonEntry,
-            change: PersonalGithubChange,
-          ) {
-            const current = personalGithub(person);
-            if (!current) throw new AdminError(403, 'Owner access required.');
-            const stale = () =>
-              new AdminError(
-                409,
-                'GitHub grants changed. Reload before saving.',
-              );
-            if (change.expectedRevision !== current.revision) throw stale();
-            if (
-              change.checkoutActionsWrite &&
-              (!current.actionsWriteAllowed ||
-                !contributes(change.repos, current.checkout))
-            )
-              throw new AdminError(
-                400,
-                'Actions write requires Contribute on the checkout and installation approval.',
-              );
-            const added = change.repos.filter((entry) => {
-              const prior = current.repos.find(
-                ({ repo }) => repo === entry.repo,
-              );
-              return (
-                !prior ||
-                !isPermissionsWithin(
-                  permissionsForEntry(entry),
-                  permissionsForEntry(prior),
-                ) ||
-                (entry.repo === current.checkout &&
-                  change.checkoutActionsWrite &&
-                  !current.checkoutActionsWrite)
-              );
-            });
-            if (added.length) {
-              const installed = await deps.githubApp
-                ?.listRepositories?.({ refresh: true })
-                .catch(() => undefined);
-              if (!installed)
-                throw new AdminError(
-                  503,
-                  'Cannot verify GitHub installations. Retry or remove access only.',
-                );
-              const available = new Set(
-                installed.map(({ fullName }) => fullName.toLowerCase()),
-              );
-              const allowed = deps.config.githubAllowedRepos;
-              if (
-                added.some(
-                  ({ repo }) =>
-                    !available.has(repo) ||
-                    (allowed?.length && !allowed.includes(repo)),
-                )
-              )
-                throw new AdminError(
-                  400,
-                  'Choose an installed repository within the deployment allowlist.',
-                );
-            }
-            if (personalGithub(person)?.revision !== current.revision)
-              throw stale();
-            const next = {
-              owner: person.id,
-              agent: person.profile,
-              revision: current.revision + 1,
-              checkout: current.checkout,
-              repos: change.repos,
-              checkoutActionsWrite: change.checkoutActionsWrite,
-            };
-            if (!(await deps.settings.savePersonalGithub(next))) throw stale();
-            return personalGithubView(next, deps.config);
           },
           async githubRepositories(options) {
             const ceiling = deps.config.githubAllowedRepos ?? [];
@@ -1467,11 +1190,6 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       } catch (error) {
         return wrapCodexError(error);
       }
-    },
-    rexHosts: () => deps.settings.get().rexHosts,
-    async saveRexHosts(rows) {
-      if (!deps.storeUp()) throw new AdminError(503, 'Settings unavailable');
-      await deps.settings.set('rexHosts', rows);
     },
     async updateSettings(patch: EditableSettings) {
       if (!EditableSettingsSchema.safeParse(patch).success)

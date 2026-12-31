@@ -12,10 +12,10 @@ class FakeStyle {
 }
 
 export class FakeNode {
-  readonly nodeType: number;
+  private readonly typeId: number;
   readonly ownerDocument: FakeDocument;
   readonly namespaceURI?: string;
-  parentNode: FakeNode | null = null;
+  private parent: FakeNode | null = null;
   childNodes: FakeNode[] = [];
   readonly style = new FakeStyle();
   scrollTop = 0;
@@ -61,7 +61,7 @@ export class FakeNode {
     namespaceURI?: string,
     tag = '',
   ) {
-    this.nodeType = nodeType;
+    this.typeId = nodeType;
     this.ownerDocument = ownerDocument;
     this.text = text;
     this.namespaceURI = namespaceURI;
@@ -82,14 +82,14 @@ export class FakeNode {
     } else {
       this.childNodes.push(child);
     }
-    child.parentNode = this;
+    child.parent = this;
     return child;
   }
 
   removeChild(child: FakeNode): FakeNode {
     const index = this.childNodes.indexOf(child);
     if (index !== -1) this.childNodes.splice(index, 1);
-    child.parentNode = null;
+    child.parent = null;
     return child;
   }
 
@@ -174,6 +174,48 @@ export class FakeNode {
     return 768;
   }
 
+  get nodeType(): number {
+    return this.typeId;
+  }
+  get parentNode(): FakeNode | null {
+    return this.parent;
+  }
+  get parentElement(): FakeNode | null {
+    return this.parentNode?.nodeType === ELEMENT_NODE ? this.parentNode : null;
+  }
+  get isConnected(): boolean {
+    return this.ownerDocument.documentElement.contains(this);
+  }
+  get localName(): string {
+    return this.tagName.toLowerCase();
+  }
+  private elementSibling(delta: 1 | -1): FakeNode | null {
+    const siblings = this.parentNode?.childNodes;
+    if (!siblings) return null;
+    for (
+      let i = siblings.indexOf(this) + delta;
+      i >= 0 && i < siblings.length;
+      i += delta
+    ) {
+      const node = siblings[i];
+      if (node?.nodeType === ELEMENT_NODE) return node;
+    }
+    return null;
+  }
+  get nextElementSibling(): FakeNode | null {
+    return this.elementSibling(1);
+  }
+  get previousElementSibling(): FakeNode | null {
+    return this.elementSibling(-1);
+  }
+  querySelector(tag: string): FakeNode | null {
+    for (const child of this.children) {
+      if (child.localName === tag.toLowerCase()) return child;
+      const match = child.querySelector(tag);
+      if (match) return match;
+    }
+    return null;
+  }
   get children(): FakeNode[] {
     return this.childNodes.filter((child) => child.nodeType === ELEMENT_NODE);
   }
@@ -326,6 +368,7 @@ export function installDomShim(extras: Record<string, unknown> = {}): DomShim {
     HTMLElement: FakeNode,
     Element: FakeNode,
     Node: FakeNode,
+    EventTarget: FakeNode,
     innerWidth: 1024,
     innerHeight: 768,
     MutationObserver: FakeMutationObserver,

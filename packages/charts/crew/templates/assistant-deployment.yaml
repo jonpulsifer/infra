@@ -38,6 +38,7 @@ spec:
       terminationGracePeriodSeconds: {{ .Values.assistant.terminationGracePeriodSeconds }}
       serviceAccountName: {{ include "crew.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.assistant.automountServiceAccountToken }}
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532

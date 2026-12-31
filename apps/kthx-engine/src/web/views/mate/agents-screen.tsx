@@ -7,7 +7,6 @@ import { AgentsTab, useUnsavedBuilderDraft } from './agents.tsx';
 import { AgentSurfaces } from './automations.tsx';
 import { ApiError, api } from './lib/api.ts';
 import type { Me } from './lib/types.ts';
-import { TeamBuilder } from './team-builder.tsx';
 import { VoiceEditor } from './voice-editor.tsx';
 
 export function AgentsScreen({
@@ -44,9 +43,10 @@ export function AgentsScreen({
     };
   }, [attempt]);
 
-  const canSchedule = me?.person.admin === true && isAdminPrincipal(principal);
+  const canSchedule =
+    me?.canManageAutomations === true ||
+    (me?.person.admin === true && isAdminPrincipal(principal));
   const query = new URLSearchParams(search);
-  const teams = query.get('section') === 'teams';
   const [dirty, setDirty] = useState(false);
   const confirmed = useRef<string | null>(null);
   useEffect(() => {
@@ -94,7 +94,7 @@ export function AgentsScreen({
       ) : me.canManageAgents === true ? (
         <>
           <AgentSurfaces
-            current={teams ? 'teams' : 'roster'}
+            current="roster"
             canSchedule={canSchedule}
             onNavigate={(path) => {
               if (path === (search ? `/agents?${search}` : '/agents')) return;
@@ -103,27 +103,23 @@ export function AgentsScreen({
               onNavigate(path);
             }}
           />
-          {teams ? (
-            <TeamBuilder onDirtyChange={setDirty} />
-          ) : (
-            <AgentsTab
-              voiceAccount={me}
-              showVoice={me.person.admin === true}
-              showDefault={me.person.superAdmin === true}
-              key={search}
-              onDirtyChange={setDirty}
-              openSubagents={query.get('section') === 'subagents'}
-              initialAgent={query.get('agent')}
-              onSchedule={
-                canSchedule
-                  ? (agent) =>
-                      onNavigate(
-                        `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
-                      )
-                  : undefined
-              }
-            />
-          )}
+          <AgentsTab
+            voiceAccount={me}
+            showVoice={me.person.admin === true}
+            showDefault={me.person.superAdmin === true}
+            key={search}
+            onDirtyChange={setDirty}
+            openSubagents={query.get('section') === 'subagents'}
+            initialAgent={query.get('agent')}
+            onSchedule={
+              canSchedule
+                ? (agent) =>
+                    onNavigate(
+                      `/mate/automations/new?agent=${encodeURIComponent(agent)}`,
+                    )
+                : undefined
+            }
+          />
         </>
       ) : me.person.admin === true ? (
         <VoiceEditor

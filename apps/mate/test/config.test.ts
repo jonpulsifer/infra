@@ -816,6 +816,7 @@ describe('web and optional services', () => {
     expect(off.web).toEqual({
       port: 8081,
       peopleFile: null,
+      memberDomains: ['pulsifer.ca'],
     });
     const on = readConfig({
       ...minimal,
@@ -829,6 +830,7 @@ describe('web and optional services', () => {
       ownerLogin: 'owner@example.test',
       port: 9091,
       peopleFile: '/var/run/mate/people/people.json',
+      memberDomains: ['pulsifer.ca'],
       proxyAuth: {
         issuer: 'https://oidc.example.test/offsite',
         audience: 'mate',
@@ -886,5 +888,16 @@ describe('web and optional services', () => {
     });
     expect(mixed.port).toBe(9092);
     expect(mixed.web.ownerLogin).toBe('fallback@example.test');
+
+    const withServiceLinks = readConfig({
+      ...minimal,
+      MATE_PORT: '8080',
+      CREW_PORT: 'tcp://10.11.239.140:3000',
+      CREW_SERVICE_HOST: '10.11.239.140',
+      CREW_SERVICE_PORT: '3000',
+      CREW_SERVICE_PORT_HTTP: '3000',
+      CREW_PORT_3000_TCP: 'tcp://10.11.239.140:3000',
+    });
+    expect(withServiceLinks.port).toBe(8080);
   });
 });

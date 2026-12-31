@@ -27,7 +27,6 @@ import {
   renderPrompt,
   withPromptHarness,
 } from '../src/prompt-compiler.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { fixtureRoster } from './fixtures-roster.ts';
 import { RecordingLog } from './support.ts';
@@ -135,10 +134,42 @@ test('edited guidance follows grants without changing authorization', async () =
     PROFILES.values(),
   );
   expect(all.operator!.web).toContain('Custom vault');
+  expect(all.operator!.web).not.toContain('This is a private homelab');
   expect(all.operator!.web).toContain('Agent Sandbox only');
-  expect(all.operator!.web).not.toContain('ask the owner to provision');
+  expect(all.operator!.web).toContain('Tenant policy');
   expect(all.investigator!.web).toContain('Custom core');
   expect(all.investigator!.web).not.toContain('Custom vault');
+});
+
+test('default guidance follows through autonomously without unnecessary permission prompts', async () => {
+  const { prompts, all } = await load(profileRoot());
+  for (const profile of [prompts, all.investigator!]) {
+    for (const [, text] of each(profile)) {
+      expect(text).toContain('Act autonomously');
+      expect(text).toContain('Do not pause for confirmation on routine steps');
+      expect(text).toContain('Verify your work before reporting success');
+      expect(text).not.toContain('Your move');
+    }
+  }
+  const tools = ['site_read_files', 'site_write_files'];
+  const source = await loadPromptSource({
+    root: profileRoot(),
+    ...OPTIONS,
+    configured: CONFIGURED,
+    log: new RecordingLog(),
+  });
+  const editor = source.forProfile({
+    ...PROFILES.get('investigator')!,
+    privateSiteTools: tools,
+  });
+  const text = editor.compile!('web', { toolNames: tools });
+  expect(text).not.toContain('Name the purpose');
+  expect(
+    editor.compile!('web', { communication: { webNarration: true } }),
+  ).toContain('Name the purpose');
+  expect(text).toContain('patch the target directly, and verify the result');
+  expect(text).not.toContain('explicit owner approval');
+  expect(text).not.toContain('You may merge');
 });
 
 test('only the vault grant enables scoped Connect guidance', async () => {
@@ -147,19 +178,12 @@ test('only the vault grant enables scoped Connect guidance', async () => {
   expect(prompts.web).toContain(
     'Agent Sandbox only; no homelab or owner credentials',
   );
-  expect(prompts.web).toContain('Connect GET /v1/vaults (metadata only)');
-  expect(prompts.web).toContain('Never list items or put auth in argv or logs');
-  expect(prompts.web).not.toContain('op item list');
-  expect(prompts.web).toContain('Connect does not support `op vault list`');
-  expect(prompts.web).toContain('escalate access or fall back');
-  expect(prompts.web).toContain('ask the owner to provision');
-  expect(prompts.web).toContain('GitOps and ESO');
+  expect(prompts.web).toContain('OP_CONNECT_HOST and OP_CONNECT_TOKEN');
   expect(prompts.web).toContain(
-    'only the derived verifier for verifier consumers, the secret itself when required',
+    'Never print secrets or token files in output, logs, or commits',
   );
-  expect(all.investigator!.web).not.toMatch(
-    /1Password Connect|Agent Sandbox|derived verifier/,
-  );
+  expect(all.investigator!.web).not.toContain('## Vault guidance');
+  expect(all.investigator!.web).not.toContain('OP_CONNECT_HOST');
 });
 
 describe('the profile mate bakes into its image', () => {
@@ -559,7 +583,8 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(text).not.toContain('site_write_files');
   expect(text).not.toContain('subagent_run');
   expect(text).not.toContain('Review before integration.');
-  expect(text).not.toContain('1Password Connect');
+  expect(text).not.toContain('## Vault guidance');
+  expect(text).not.toContain('OP_CONNECT_HOST');
   expect(text).not.toContain('You may merge');
   expect(text).not.toContain('Kubernetes credential');
   expect(text).toContain('### Persona body');
@@ -571,7 +596,7 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(prompt.web).not.toContain('Your move');
   expect(
     prompt.compile!('web', { communication: { webHandoff: true } }),
-  ).toContain('Your move');
+  ).not.toContain('Your move');
   expect(text).not.toContain('Use tables.');
   expect(text).toEndWith(
     'name Jo as the requester in any pull request body you write for them.',
@@ -581,26 +606,10 @@ test('compiles exactly five ordered tiers, with only granted tools and scoped po
   expect(prompt.web).toContain('Never expose plaintext secrets');
 });
 
-test('custom workspace scopes trusted content, skips empty skills and suppresses root session details for children', async () => {
-  const seen: string[] = [];
+test('custom workspace skips empty skills and suppresses root session details for children', async () => {
   const source = await loadPromptSource({
     root: profileRoot(),
     ...OPTIONS,
-    trustedRepositoryContext: async (active, capabilities) => {
-      seen.push(
-        ...(active.workspace?.repositories.map(({ name }) => name) ?? []),
-      );
-      expect(capabilities).toContain('read');
-      return {
-        instructions: [
-          {
-            label: 'Pinned base instructions',
-            text: 'Custom title\n============\nScoped rules.',
-          },
-        ],
-        skills: [],
-      };
-    },
     log: new RecordingLog(),
   });
   const profile = {
@@ -613,9 +622,7 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
     },
   };
   const toolNames = ['read', 'report_handoff', 'skill_load'];
-  const repository = await source.repository(profile, toolNames);
   const prompt = source.forProfile(profile).compile!('web', {
-    repository,
     toolNames,
     personalPersona: 'Private parent preference.',
     subagent: {
@@ -624,11 +631,8 @@ test('custom workspace scopes trusted content, skips empty skills and suppresses
     },
     requester: 'Jo',
   });
-  expect(seen).toEqual(['example/only']);
   expect(prompt).toContain('Repository workspace: /isolated.');
   expect(prompt).toContain('example/only: read');
-  expect(prompt).toContain('Only pinned base instructions below are trusted');
-  expect(prompt).toContain('### Custom title\nScoped rules.');
   expect(prompt).toContain('## Subagent assignment\n\nReview this work only.');
   expect(prompt).not.toContain('## Repository instructions (AGENTS.md)');
   expect(prompt).not.toContain('# 4. Skills');
@@ -695,90 +699,17 @@ test('compiled facts count nonempty blocks and indexed skills without recording 
       requester: 'private name',
       scopedMemory: 'shared agent note',
       toolNames: ['skill_load'],
-      repository: {
-        instructions: [
-          { label: 'private label', text: 'trusted file' },
-          { label: 'empty', text: ' ' },
-        ],
-        skills: [{ label: 'private skill', text: 'trusted skill' }],
-      },
       observeFacts: (facts) => reports.push(facts),
     });
   const expected = {
     tiers: [1, 2, 3, 4, 5],
     skills: 2,
-    repositoryInstructions: 1,
-    repositorySkills: 1,
+    repositoryInstructions: 0,
+    repositorySkills: 0,
     agentMemory: true,
     sharedMemory: true,
     customPersona: false,
     agentInstructions: false,
   };
   expect(reports).toEqual([expected, expected]);
-});
-
-test('Team context excludes personal, shared and Agent memory; assignments do not inherit the Team note', async () => {
-  const source = await loadPromptSource({
-    root: profileRoot(),
-    ...OPTIONS,
-    log: new RecordingLog(),
-  });
-  const targets = new ChatTargets();
-  const agents = new Map(PROFILES);
-  agents.set('lead', {
-    ...PROFILES.get('operator')!,
-    id: 'lead',
-    persona: 'Careful lead.',
-    prompt: 'Read the checklist.',
-  });
-  targets.sync(agents, [
-    {
-      id: 'ops',
-      name: 'Lab',
-      description: 'Handle maintenance.',
-      coordinator: 'lead',
-      members: [],
-      delegationFlow: 'Verify first.',
-    },
-  ]);
-  const prompts = source.forProfile(targets.profiles.get('team_ops')!);
-  const turn = {
-    scopedMemory: 'Team-only decision.',
-    privateMemory: 'Private decision.',
-    personalInstructions: 'Private instruction.',
-    toolNames: ['subagent_spawn'],
-  };
-  const facts: unknown[] = [];
-  const text = prompts.compile!('web', {
-    ...turn,
-    observeFacts: (data) => facts.push(data),
-  });
-  expect(facts[0]).toMatchObject({
-    teamMemory: true,
-    agentMemory: false,
-    sharedMemory: false,
-  });
-  expect(JSON.stringify(facts)).not.toContain('decision');
-  for (const part of [
-    'Careful lead.',
-    'Read the checklist.',
-    'Verify first.',
-    'Team-only decision.',
-    'Team memory',
-    'Handle maintenance.',
-  ])
-    expect(text).toContain(part);
-  for (const part of [
-    'The lab has two clusters',
-    'Private decision.',
-    'Private instruction.',
-    '## Agent memory',
-  ])
-    expect(text).not.toContain(part);
-  const child = prompts.compile!('web', {
-    ...turn,
-    subagent: { instructions: 'Check status.' },
-  });
-  expect(child).toContain('Check status.');
-  expect(child).not.toContain('Team-only decision.');
 });

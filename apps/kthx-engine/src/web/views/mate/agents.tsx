@@ -43,14 +43,9 @@ import {
   PublishedPermissions,
   sections,
 } from './agent-inspector.tsx';
-import { AgentLinkedBlocks } from './agent-linked-blocks.tsx';
 import { AgentMark } from './agent-mark.tsx';
-import { AgentTeam } from './agent-team.tsx';
-import { AgentVersionsPanel } from './agent-versions.tsx';
 import { Options, PromptField } from './crew-studio.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
-import { linksForReview } from './lib/agent-link-status.ts';
-import { blockImpacts } from './lib/agent-links.ts';
 import { api } from './lib/api.ts';
 import { modelDisplayName } from './lib/models.ts';
 import type {
@@ -64,12 +59,6 @@ import type {
   SubagentSettings,
 } from './lib/types.ts';
 import { McpGrants, mcpPrefix } from './mcp-grants.tsx';
-import { engineRoles } from './permission-options.tsx';
-import {
-  RepositoryGrants,
-  workspaceGrants,
-  workspacePatch,
-} from './repository-grants.tsx';
 import { SpritePicker } from './sprite-picker.tsx';
 import { VoiceEditor } from './voice-editor.tsx';
 
@@ -452,10 +441,6 @@ function Roster({
     onSelect(next);
   }
   useUnsavedBuilderDraft(dirty, onDirtyChange);
-  const pendingLinks = useMemo(
-    () => linksForReview(catalogue.agents),
-    [catalogue.agents],
-  );
   const entries = catalogue.agents.map((entry) => ({
     value: entry.id,
     label: entry.definition.displayName ?? entry.id,
@@ -507,9 +492,6 @@ function Roster({
             value={activeId ?? ''}
             options={entries.map((entry) => ({
               ...entry,
-              meta: pendingLinks.has(entry.value)
-                ? 'Review linked blocks'
-                : entry.meta,
               icon: <AgentMark sprite={entry.sprite} className="size-6" />,
             }))}
             onValueChange={select}
@@ -536,9 +518,6 @@ function Roster({
                 </span>
                 <span className="block text-xs text-muted-foreground">
                   {entry.meta}
-                  {pendingLinks.has(entry.value) && (
-                    <span className="block text-primary">Review links</span>
-                  )}
                 </span>
               </span>
             </button>
@@ -615,10 +594,6 @@ function AgentEditor({
   const [label, setLabel] = useState('');
   const [snapshot, setSnapshot] = useState<AgentDefinition>();
   const versioning = catalogue.versioning === true;
-  const pendingLinks = useMemo(
-    () => linksForReview(catalogue.agents),
-    [catalogue.agents],
-  );
   useEffect(() => {
     if (!versioning || !agent) return;
     let active = true;
@@ -684,7 +659,7 @@ function AgentEditor({
       deploymentWorkspace ? 'deployment' : 'repositories'
     ] ?? '';
   const skills = draft.skills ?? (deploymentWorkspace ? catalogue.skills : []);
-  const assigned = workspaceGrants(draft);
+  const assigned = draft.repositories;
   function change(patch: Partial<AgentDefinition>) {
     setDraft((current) => ({ ...current, ...patch }));
     setError('');
@@ -707,30 +682,12 @@ function AgentEditor({
         : { persona: text, prompt: '' },
     );
   }
-  const impacts =
-    agent && dirty && catalogue.linksRevision
-      ? blockImpacts(id, { ...draft, persona }, catalogue.agents)
-      : [];
-  const impactSummary = impacts
-    .map((item) => `${item.id} · ${item.kind} (${item.fields.join(', ')})`)
-    .join('\n');
   async function save(asDraft = false) {
     if (busy || (versioning && agent && !versions)) return;
     if (instructionError) {
       setError(instructionError);
       return;
     }
-    if (
-      versioning &&
-      agent &&
-      !asDraft &&
-      !window.confirm(
-        impactSummary
-          ? `Publish this agent? These links will have changes available for review. No other agent will be updated.\n\n${impactSummary}`
-          : 'Publish this definition to the live agent?',
-      )
-    )
-      return;
     if (!agent && catalogue.agents.some((other) => other.id === id)) {
       setError('An agent with that ID already exists.');
       return;
@@ -902,45 +859,6 @@ function AgentEditor({
                 settings={settings}
               />
             )}
-            {agent &&
-              versioning &&
-              catalogue.linksRevision &&
-              pendingLinks.has(id) &&
-              area !== 'Review' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mb-3"
-                  onClick={() => setArea('Review')}
-                >
-                  Review linked changes
-                </Button>
-              )}
-            {impacts.length > 0 && (
-              <section
-                aria-label="Publication impact"
-                className="mb-4 space-y-2 rounded-lg border bg-muted p-3 text-sm"
-              >
-                <h3 className="font-medium">
-                  Linked agents · {new Set(impacts.map((item) => item.id)).size}
-                </h3>
-                <p>
-                  Publishing makes these fields available for review. Each agent
-                  keeps its current values until you publish its own update.
-                </p>
-                <ul className="max-h-40 overflow-auto text-xs">
-                  {impacts.map((item) => (
-                    <li
-                      key={`${item.id}:${item.kind}`}
-                      className="py-1 break-words"
-                    >
-                      <strong>{item.id}</strong> · {item.kind} ·{' '}
-                      {item.fields.join(', ')}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
             {versioning && agent && !versions && (
               <div className="mb-4 space-y-2 text-sm">
                 {historyError ? (
@@ -1013,39 +931,17 @@ function AgentEditor({
                   </pre>
                 </details>
                 {versioning && agent && (
-                  <>
-                    {catalogue.linksRevision && !busy && (
-                      <AgentLinkedBlocks
-                        agentId={agent.id}
-                        draft={draft}
-                        change={change}
-                        agents={catalogue.agents}
-                      />
-                    )}
-                    <label className="grid gap-1">
-                      Version label
-                      <input
-                        value={label}
-                        disabled={busy}
-                        maxLength={80}
-                        placeholder="Optional · visible to agent managers"
-                        className="rounded-md border bg-background p-2"
-                        onChange={(e) => setLabel(e.target.value)}
-                      />
-                    </label>
-                    {versions && (
-                      <AgentVersionsPanel
-                        versions={versions}
-                        draft={draft}
-                        disabled={busy}
-                        restore={(definition) => {
-                          setDraft(definition);
-                          setSnapshot(undefined);
-                          setError('');
-                        }}
-                      />
-                    )}
-                  </>
+                  <label className="grid gap-1">
+                    Version label
+                    <input
+                      value={label}
+                      disabled={busy}
+                      maxLength={80}
+                      placeholder="Optional · visible to agent managers"
+                      className="rounded-md border bg-background p-2"
+                      onChange={(e) => setLabel(e.target.value)}
+                    />
+                  </label>
                 )}
               </div>
             )}
@@ -1272,6 +1168,58 @@ function AgentEditor({
                       change={change}
                     />
                   </Options>
+                  {id === 'disco-studio' &&
+                    scopedSites &&
+                    (catalogue.radioConfigured !== undefined ||
+                      draft.radioPublishing) && (
+                      <Options
+                        icon={ShieldCheck}
+                        title={
+                          settings?.radioPublishing?.label ?? 'Radio publishing'
+                        }
+                        settings="radioPublishing"
+                        hint={draft.radioPublishing ? 'On' : 'Off'}
+                      >
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={!!draft.radioPublishing}
+                            disabled={
+                              busy ||
+                              catalogue.radioConfigured === undefined ||
+                              (!draft.radioPublishing &&
+                                (!catalogue.radioConfigured ||
+                                  selected.includes('radio_folly')))
+                            }
+                            onChange={({ target }) =>
+                              change({
+                                radioPublishing: target.checked
+                                  ? true
+                                  : undefined,
+                              })
+                            }
+                          />
+                          Publish and roll back the physical radio feed
+                        </label>
+                        <p className="text-sm text-muted-foreground">
+                          Anyone who can run Disco Studio in chat can request
+                          changes without further approval, including in shared
+                          chats. Give Disco Viewer access to the private radio
+                          inbox for approved MP3s. This does not grant a shell
+                          or change playback controls.
+                        </p>
+                        {catalogue.radioConfigured === false && (
+                          <p className="text-sm">
+                            Configure the radio reader first.
+                          </p>
+                        )}
+                        {selected.includes('radio_folly') && (
+                          <p className="text-sm">
+                            Disable the private approval tool first.
+                          </p>
+                        )}
+                      </Options>
+                    )}
                   <Options
                     icon={ShieldCheck}
                     title="Permissions"
@@ -1325,7 +1273,12 @@ function AgentEditor({
                         <SettingSelect
                           label="Engine role"
                           value={engineRole}
-                          options={engineRoles}
+                          options={[
+                            { value: 'none', title: 'None' },
+                            { value: 'viewer', title: 'Viewer' },
+                            { value: 'deployer', title: 'Deployer' },
+                            { value: 'admin', title: 'Admin' },
+                          ]}
                           disabled={busy}
                           onChange={(role) =>
                             change({
@@ -1458,15 +1411,6 @@ function AgentEditor({
                   hidden={area !== 'Delegation'}
                   className="space-y-4"
                 >
-                  {settings?.teammates && (
-                    <AgentTeam
-                      draft={draft}
-                      agent={agent}
-                      agents={catalogue.agents}
-                      change={change}
-                      limit={settings.teammates.max}
-                    />
-                  )}
                   <SubagentOptions
                     open={area === 'Delegation'}
                     settings={settings}
@@ -1544,10 +1488,7 @@ function AgentEditor({
 
 function Workspace({
   deploymentWorkspace,
-  inheritedGithubPolicy,
-  catalogue,
   draft,
-  busy,
   change,
 }: {
   deploymentWorkspace: boolean;
@@ -1562,76 +1503,34 @@ function Workspace({
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">Repositories</legend>
         {deploymentWorkspace ? (
-          <>
-            <p className="text-sm text-muted-foreground">
-              GitHub access does not change the template checkout or setup
-              script. Maintain allows workflow and check writes.
-            </p>
-            {inheritedGithubPolicy ? (
-              <>
-                {draft.githubPolicy ? (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => change({ githubPolicy: undefined })}
-                  >
-                    Restore inherited access
-                  </Button>
-                ) : (
-                  <p className="text-sm">
-                    Access is inherited. Editing a grant saves the full
-                    selection for this agent.
-                  </p>
-                )}
-                <RepositoryGrants
-                  fallback={catalogue.repositories}
-                  value={
-                    draft.githubPolicy?.mode === 'none'
-                      ? []
-                      : (draft.githubPolicy ?? inheritedGithubPolicy).repos
-                  }
-                  busy={busy}
-                  onChange={(repos) =>
-                    change({
-                      githubPolicy: {
-                        mode: repos.length ? 'selected' : 'none',
-                        repos,
-                      },
-                    })
-                  }
-                />
-              </>
-            ) : (
-              <p className="text-sm">
-                GitHub grants are unavailable for this template.
-              </p>
-            )}
-          </>
+          <p className="text-sm text-muted-foreground">
+            Uses the full GitHub App installation across installed repositories.
+          </p>
         ) : (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Installed GitHub repositories clone into
-              /workspace/owner/repository. Read means no upstream writes; local
-              files remain editable. Workspace edits replace the worker on its
-              next use.
-            </p>
-            <RepositoryGrants
-              limit={12}
-              fallback={catalogue.repositories}
-              value={workspaceGrants(draft)}
-              busy={busy}
-              onChange={(repos) => change(workspacePatch(draft, repos))}
+          <label className="block space-y-1 text-sm font-medium">
+            <span>Repositories (one owner/repo per line)</span>
+            <textarea
+              className={`${inputClass} font-mono`}
+              rows={3}
+              value={draft.repositories.map((r) => r.name).join('\n')}
+              onChange={(event) => {
+                const repos = event.target.value
+                  .split('\n')
+                  .map((line) => line.trim())
+                  .filter(Boolean)
+                  .slice(0, 12)
+                  .map((name) => ({ name, access: 'read-write' as const }));
+                change({ repositories: repos });
+              }}
             />
-          </>
+          </label>
         )}
       </fieldset>
       {!deploymentWorkspace && (
         <label className="block space-y-1 text-sm font-medium">
           <span>Setup script</span>
           <span className="block text-muted-foreground font-normal">
-            Bash runs once per worker after checkout, with the agent’s
-            repository credentials. Use trusted code and keep secrets out.
+            Bash runs once per worker after checkout.
           </span>
           <textarea
             className={`${inputClass} font-mono`}
@@ -1790,7 +1689,10 @@ function SubagentOptions({
   const available = (role: SubagentRole) =>
     access === 'full' ||
     (access === 'readonly' &&
-      specs?.some((spec) => spec.id === role && spec.readOnly));
+      specs?.some(
+        (spec) =>
+          spec.id === role && (spec.readOnly || spec.readOnlyInstructions),
+      ));
   const enabled =
     roles.filter((role) => available(role) && !disabled.includes(role)).length +
     entries.filter(([, item]) => available(item.baseRole) && !item.disabled)
@@ -1867,7 +1769,10 @@ function SubagentOptions({
             <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
               <span className="break-all text-sm">{name}</span>
               {!available(role) && <Badge variant="outline">Unavailable</Badge>}
-              {spec?.readOnly && <Badge variant="outline">Read-only</Badge>}
+              {(spec?.readOnly ||
+                (access === 'readonly' && available(role))) && (
+                <Badge variant="outline">Read-only</Badge>
+              )}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
                   ? `Fixed · ${modelDisplayName(model)}`
@@ -1954,7 +1859,9 @@ function SubagentOptions({
                 <div className="rounded-lg border bg-background p-3">
                   <h4 className="font-medium">Built-in prompt</h4>
                   <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-muted-foreground">
-                    {spec.instructions}
+                    {access === 'readonly'
+                      ? (spec.readOnlyInstructions ?? spec.instructions)
+                      : spec.instructions}
                   </p>
                 </div>
               </>
@@ -2095,7 +2002,11 @@ function SubagentOptions({
             </span>
           )}
           {access === 'readonly' && (
-            <span>This agent can only launch read-only roles.</span>
+            <span>
+              This agent can delegate file research, planning and review.
+              Implementing changes and running checks require write or shell
+              access.
+            </span>
           )}
           <span className="leading-relaxed text-muted-foreground">
             Suggest when to delegate and in what order. The coordinator can

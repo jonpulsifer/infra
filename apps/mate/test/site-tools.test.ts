@@ -533,7 +533,7 @@ describe('siteToolsForThread', () => {
       },
     );
     expect(blockedWrite.isError).toBe(true);
-    expect(textOf(blockedWrite)).toContain('not bound to this thread');
+    expect(textOf(blockedWrite)).toContain('bound to this thread');
 
     const blockedDbWrite = await runTool(
       otherThreadTools.get('site_db_write')!,

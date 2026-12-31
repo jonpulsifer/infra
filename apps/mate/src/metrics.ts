@@ -307,8 +307,6 @@ export function getInstruments(): Instruments {
     githubAppReady: (ready) => {
       appReady = ready;
     },
-    crewBrokerDecision: ({ provider, actual, shadow }) =>
-      crewDecisions.add(1, { provider, actual, shadow }),
     githubTokenMinted: (result) => tokenMints.add(1, { result }),
     githubTokenStamped: (result) => tokenStamps.add(1, { result }),
     minted: (result: MintResult, sample?: MintSample) => {
@@ -452,8 +450,6 @@ export function lazyInstruments(): Instruments {
       getInstruments().executorCall(method, result, ms),
     executorDropped: (reason) => getInstruments().executorDropped(reason),
     githubAppReady: (ready) => getInstruments().githubAppReady(ready),
-    crewBrokerDecision: (sample) =>
-      getInstruments().crewBrokerDecision?.(sample),
     githubTokenMinted: (result) => getInstruments().githubTokenMinted(result),
     githubTokenStamped: (result) => getInstruments().githubTokenStamped(result),
     teardown: (reason) => getInstruments().teardown(reason),

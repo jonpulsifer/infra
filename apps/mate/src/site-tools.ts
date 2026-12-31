@@ -778,7 +778,7 @@ export function siteToolsForThread(
   const ensureThreadAccess = async (site: string): Promise<string | null> => {
     if (!allowsSite(site)) return siteDenied;
     if (deps.allowUnboundSites && principalKind === 'human') return null;
-    if (principalKind === 'agent' && deps.client.listGrants) {
+    if (deps.client.listGrants) {
       const grants = await deps.client
         .listGrants(caller, site)
         .catch(() => null);
@@ -794,7 +794,7 @@ export function siteToolsForThread(
     }
     const bound = await deps.artifacts.get(deps.threadKey, site);
     if (!bound) {
-      return `Site "${site}" is not bound to this thread. Restricted turns can only modify artifacts created or bound in the active thread.`;
+      return `Site "${site}" is not owned by you or bound to this thread.`;
     }
     return null;
   };
@@ -1335,7 +1335,7 @@ export function scopedSiteTools(
     },
     {
       name: 'site_write_files',
-      description: `Patch files as ${agent} on sites where Site Access grants Editor, or edit the latest private preview. Get explicit owner approval for live changes. Other files are preserved.`,
+      description: `Patch files as ${agent} on sites where Site Access grants Editor, or edit the latest private preview. Read before editing and verify the result. Other files are preserved.`,
       parameters: Type.Object({
         site: Type.String(),
         files: Type.Array(FileSchema),

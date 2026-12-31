@@ -22,8 +22,6 @@ import type {
   AutomationInput,
   ScheduledAutomation,
 } from './lib/types.ts';
-import { engineRoles } from './permission-options.tsx';
-import { RepositoryGrants } from './repository-grants.tsx';
 
 const zones = [
   ...new Set(['UTC', ...(Intl.supportedValuesOf?.('timeZone') ?? [])]),
@@ -289,112 +287,6 @@ function ScheduleForm({
                 </label>
               )}
             </div>
-            <Options
-              icon={ShieldCheck}
-              title="Permissions"
-              hint={
-                githubPolicy || engineRole || siteAccess
-                  ? 'Custom limits'
-                  : 'Inherit from agent'
-              }
-            >
-              <fieldset className="min-w-0 space-y-2">
-                <legend className="sr-only">
-                  Permission narrowing (optional)
-                </legend>
-                <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-                  <SettingSelect
-                    label="GitHub repositories"
-                    value={githubPolicy?.mode ?? 'inherit'}
-                    disabled={busy}
-                    options={
-                      [
-                        { value: 'inherit', title: 'Inherit from agent' },
-                        { value: 'none', title: 'No access' },
-                        { value: 'selected', title: 'Selected repositories' },
-                      ] as const
-                    }
-                    onChange={(mode) =>
-                      setGithubPolicy(
-                        mode === 'inherit'
-                          ? undefined
-                          : {
-                              mode,
-                              repos: [],
-                            },
-                      )
-                    }
-                  />
-                  <SettingSelect
-                    label="Engine role"
-                    value={engineRole}
-                    disabled={busy}
-                    options={[
-                      { value: '' as const, title: 'Inherit from agent' },
-                      ...engineRoles,
-                    ]}
-                    onChange={setEngineRole}
-                  />
-                  <SettingSelect
-                    label="Site role ceiling"
-                    disabled={busy}
-                    value={siteAccess?.maxRole ?? ''}
-                    options={
-                      [
-                        { value: '', title: 'Inherit from agent' },
-                        { value: 'viewer', title: 'Viewer' },
-                        { value: 'editor', title: 'Editor' },
-                        { value: 'admin', title: 'Admin' },
-                      ] as const
-                    }
-                    onChange={(role) =>
-                      setSiteAccess(
-                        role
-                          ? { ...siteAccess, maxRole: role }
-                          : siteAccess?.allowedSites
-                            ? { allowedSites: siteAccess.allowedSites }
-                            : undefined,
-                      )
-                    }
-                  />
-                  <ScopePicker
-                    label="sites"
-                    options={catalog?.sites ?? []}
-                    value={siteAccess?.allowedSites ?? null}
-                    allowNone
-                    disabled={busy}
-                    onChange={(allowedSites) =>
-                      setSiteAccess({ ...siteAccess, allowedSites })
-                    }
-                  />
-                  {engineRole && engineRole !== 'none' && (
-                    <ScopePicker
-                      label="apps"
-                      options={catalog?.apps ?? []}
-                      value={apps ?? null}
-                      disabled={busy}
-                      onChange={setApps}
-                    />
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    {catalogError ||
-                      catalog?.error ||
-                      (!catalog
-                        ? 'Loading choices…'
-                        : 'These limits cannot grant access. Add this automation in the site’s Access grants.')}
-                  </p>
-                </div>
-                {githubPolicy?.mode === 'selected' && (
-                  <RepositoryGrants
-                    value={repos}
-                    busy={busy}
-                    onChange={(repos) =>
-                      setGithubPolicy({ mode: 'selected', repos })
-                    }
-                  />
-                )}
-              </fieldset>
-            </Options>
           </CardContent>
         </Card>
         <Card className="min-w-0 pt-0 lg:sticky lg:top-20">

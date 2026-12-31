@@ -30,9 +30,6 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: mate
-            app.kubernetes.io/name: mate
-        - matchLabels:
             io.kubernetes.pod.namespace: crew
             app.kubernetes.io/name: crew
         - matchLabels:
@@ -67,10 +64,6 @@ spec:
             - port: "8080"
               protocol: TCP
     - toEndpoints:
-        - matchLabels:
-            io.kubernetes.pod.namespace: kthx-engine
-            app.kubernetes.io/name: kthx-engine
-            app.kubernetes.io/component: web
         - matchLabels:
             io.kubernetes.pod.namespace: crew
             app.kubernetes.io/name: crew

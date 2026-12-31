@@ -129,6 +129,20 @@ export const SpriteRecipeSchema = z.strictObject({
 });
 
 const AgentFields = z.strictObject({
+  radioPublishing: z.literal(true).optional(),
+  terminalHosts: z
+    .array(
+      z.strictObject({
+        host: z
+          .string()
+          .max(253)
+          .regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9-]+\.ts\.net$/),
+        access: z.enum(['diagnostics', 'shell', 'kiosk', 'radio']),
+      }),
+    )
+    .max(64)
+    .refine((rows) => distinct(rows.map((r) => r.host)))
+    .optional(),
   sprite: SpriteRecipeSchema.or(z.enum(inkys)).optional(),
   description: z.string().trim().min(1).max(160).nullable().optional(),
   displayName: z.string().trim().min(1).max(60).nullable().optional(),
@@ -344,6 +358,41 @@ const DEFAULT_CEILING = {
   },
 } as const;
 
+export function memberRosterEntry(): AgentRoster['entries'][string] {
+  return {
+    capabilities: {
+      ...CUSTOM,
+      workspace: 'repositories',
+      defaultGithubAccess: null,
+      tools: {
+        ...CUSTOM.tools,
+        base: [...BASE_TOOLS],
+        mcp: ['weather_*'],
+        wake: true,
+        recall: true,
+        subagents: 'full',
+        handoff: true,
+        worktree: false,
+      },
+      grants: {
+        kube: null,
+        github: false,
+        ssh: false,
+        talos: false,
+        kthxSites: true,
+        switchboard: false,
+        vault: true,
+      },
+      sandbox: { network: 'mate-sandbox', spares: false },
+    },
+    definition: {
+      ...EMPTY,
+      displayName: 'Member',
+      description: 'Build kthx websites and inspect UniFi networks.',
+    },
+  };
+}
+
 export function initialRoster(): AgentRoster {
   const defaultEntry: AgentRoster['entries'][string] = {
     capabilities: {
@@ -364,7 +413,7 @@ export function initialRoster(): AgentRoster {
     definition: { ...EMPTY, displayName: 'Default' },
   };
   return AgentRosterSchema.parse({
-    entries: { primary: defaultEntry },
+    entries: { primary: defaultEntry, member: memberRosterEntry() },
     defaultAgent: 'primary',
     retired: [],
   });
@@ -505,6 +554,16 @@ function settingOptions<T extends string>(
 }
 
 const AGENT_SETTINGS = {
+  radioPublishing: {
+    label: 'Radio Folly publishing',
+    description:
+      'Allow Disco Studio to publish or roll back the physical radio feed from the approved MP3 inbox without per-release approval. Off by default.',
+  },
+  terminalHosts: {
+    label: 'Terminal access',
+    description:
+      'Grant fixed diagnostics or shell commands on individual fleet hosts. Shell runs as rowbutt with passwordless sudo. Off by default.',
+  },
   links: {
     label: 'Linked blocks',
     description:
@@ -709,7 +768,8 @@ const AGENT_SETTINGS = {
   'communication.toolLabels': {
     label: 'Tool labels',
     description:
-      'Explain the purpose of related tool calls in web chat before they run. Disable for less narration, or leave unset to inherit the web narration setting unless the session overrides it.',
+      'Label related tool calls in web chat. Leave unset to inherit web narration. Session overrides take precedence.',
+    defaultValue: String(COMMUNICATION_DEFAULTS.toolLabels),
   },
   'communication.decisionMarker': {
     label: 'Decision marker',
@@ -978,6 +1038,27 @@ export class AgentRegistry {
       (scopedCreate ? scopedCapabilities() : undefined);
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
+    const terminal = value.terminalHosts ?? [];
+    if (
+      terminal.length ||
+      this.roster?.entries[id]?.definition.terminalHosts?.length
+    ) {
+      if (
+        terminal.some(
+          (t) =>
+            (t.access === 'kiosk' || t.access === 'radio') &&
+            (id !== RADIO_PROFILE || !t.host.startsWith('homepi4.')),
+        )
+      )
+        return 'Radio and kiosk access are only available to Disco Studio on homepi4.';
+      if (!owner || scopedCreate)
+        return 'Only the installation owner can edit an agent with terminal access.';
+      if (
+        terminal.some((t) => t.access === 'shell') &&
+        capabilities?.sandbox.network === 'mate-sandbox-reader'
+      )
+        return 'Reader profiles cannot run shell commands on fleet hosts.';
+    }
     const email = agentEmail(id, this.identityDomain);
     if (
       this.roster?.retired.some(
@@ -1025,6 +1106,20 @@ export class AgentRegistry {
     );
     const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
+    if (
+      (value.radioPublishing ||
+        this.roster?.entries[id]?.definition.radioPublishing) &&
+      (!owner || scopedCreate)
+    )
+      return 'Only the installation owner can edit the radio publisher.';
+    if (
+      value.radioPublishing &&
+      (id !== RADIO_PROFILE ||
+        email !== RADIO_PRINCIPAL ||
+        !isScopedCeiling(ceiling) ||
+        selected.has(RADIO_TOOL))
+    )
+      return 'Choose the scoped Disco Studio identity without the private approval tool.';
     if (
       selected.has(RADIO_TOOL) &&
       (!owner ||
@@ -1226,6 +1321,7 @@ export class AgentRegistry {
             Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
           handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
         },
+        terminalHosts: definition.terminalHosts,
         privateMcp: [...enabled].filter(
           (name) =>
             privateTool(privatePrefixes, name) ||
@@ -1233,6 +1329,11 @@ export class AgentRegistry {
         ),
         ...(scoped
           ? {
+              ...(id === RADIO_PROFILE &&
+              definition.radioPublishing &&
+              !enabled.has(RADIO_TOOL)
+                ? { radioPublishing: true }
+                : {}),
               ...(id === RADIO_PROFILE && enabled.has(RADIO_TOOL)
                 ? { radio: true }
                 : {}),

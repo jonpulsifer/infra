@@ -1,19 +1,8 @@
 import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
-import { authenticateAgent } from './agent-tls.ts';
 import type { AgentWorkspace } from './agents.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { repoSlug, type SandboxConfig } from './config.ts';
-import {
-  type CrewAssignment,
-  crewShadowStream,
-  matchesAssignment,
-  measureCrewShadow,
-} from './crew-shadow.ts';
-import {
-  EXECUTOR_BINARY,
-  ExecutorClient,
-  HARNESS_CONTAINER,
-} from './executor.ts';
+import { type ExecutorClient, HARNESS_CONTAINER } from './executor.ts';
 import type { ExecutorTarget } from './executor-env.ts';
 import { GithubAppError } from './github-app.ts';
 import {
@@ -37,7 +26,7 @@ import type { KthxSitesClient, SiteGrantRole } from './site-tools.ts';
 export const STAMP_TIMEOUT_MS = 15_000;
 const FILE_MODE = 0o600;
 const DIR_MODE = 0o700;
-const DEFAULT_CREDENTIAL_TTL_MS = 300_000;
+const DEFAULT_CREDENTIAL_TTL_MS = 1_800_000;
 
 export const TOKEN_PATH = '.github-token';
 export const REPOSITORY_CREDENTIALS_PATH = '.mate-git-credentials';
@@ -309,8 +298,6 @@ export class TurnCredentials {
     current: () => boolean;
   };
   private sealed = false;
-  private probeStarted = false;
-  private cancelProbe?: () => void;
 
   constructor(
     private readonly creds: Credentials,
@@ -327,7 +314,6 @@ export class TurnCredentials {
 
   seal(): void {
     this.sealed = true;
-    this.cancelProbe?.();
     this.detachBroker();
   }
 
@@ -336,145 +322,11 @@ export class TurnCredentials {
     this.broker = undefined;
   }
 
-  private observer(
-    target: ExecutorTarget,
-    checkout: boolean,
-    current: () => boolean,
-  ): import('./crew-shadow.ts').CrewObserver | undefined {
-    const { config, metrics } = this.creds.deps;
-    if (!config.crewBrokerShadow || !metrics?.crewBrokerDecision) return;
-    const { sandbox, pod } = target;
-    const { agentId, createdByHuman } = this.turnContext?.identity ?? {};
-    return {
-      checkout,
-      owns: (a) =>
-        !this.sealed &&
-        current() &&
-        this.broker?.current() === true &&
-        a.turn === this &&
-        a.sandbox === sandbox &&
-        a.pod === pod &&
-        a.agent === agentId &&
-        a.human === createdByHuman &&
-        this.turnContext?.identity.kind === 'agent' &&
-        this.turnContext.identity.agentId === agentId &&
-        this.turnContext.identity.createdByHuman === createdByHuman,
-      record: (sample) => metrics.crewBrokerDecision?.(sample),
-    };
-  }
-
-  async probeCrewShadow(opts: {
-    timeoutMs?: number;
-    epoch: number;
-    container: string;
-    bundle: () => string;
-    readAssignment(): Promise<CrewAssignment | undefined>;
-    current(): CrewAssignment | undefined;
-  }) {
-    const { config, kube, namespace, log } = this.creds.deps;
-    const { epoch, timeoutMs = 10000 } = opts;
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000)
-      throw new Error('invalid Crew probe timeout');
-    const available = () =>
-      config.crewBrokerShadow === true && !this.sealed && !this.broker;
-    if (
-      this.probeStarted ||
-      !available() ||
-      !Number.isSafeInteger(epoch) ||
-      epoch < 1
-    )
-      throw new Error('Crew shadow unavailable');
-    this.probeStarted = true;
-    const run = async () => {
-      const before = await opts.readAssignment();
-      const owns = (a: CrewAssignment) => {
-        const identity = this.turnContext?.identity;
-        return (
-          available() &&
-          a.turn === this &&
-          identity?.kind === 'agent' &&
-          a.agent === identity.agentId &&
-          a.human === identity.createdByHuman
-        );
-      };
-      if (
-        finished ||
-        !before ||
-        !owns(before) ||
-        !matchesAssignment(before, before)
-      )
-        throw new Error('invalid Crew assignment');
-      const bound = Object.freeze({ ...before });
-      const raw = await kube.exec({
-        namespace,
-        pod: bound.pod,
-        container: opts.container,
-        command: [EXECUTOR_BINARY, '--epoch', String(epoch), '--tls-stdio'],
-        timeoutMs,
-      });
-      if (finished) {
-        raw.close();
-        throw new Error('Crew probe expired');
-      }
-      transport = raw;
-      let cachedBundle = opts.bundle();
-      const stream = await authenticateAgent(raw, () => cachedBundle);
-      transport = stream;
-      if (finished) {
-        stream.close();
-        throw new Error('Crew probe expired');
-      }
-      const recheck = (now: CrewAssignment | undefined) => {
-        cachedBundle = opts.bundle();
-        if (
-          finished ||
-          !matchesAssignment(bound, now) ||
-          !owns(bound) ||
-          !stream.isCurrent()
-        )
-          throw new Error('Crew assignment changed');
-      };
-      recheck(await opts.readAssignment());
-      const client = await ExecutorClient.connect(stream, {
-        epoch,
-        log,
-        helloTimeoutMs: 5000,
-      });
-      if (client.hello.credSocket !== undefined)
-        throw new Error('unexpected credential socket');
-      recheck(await opts.readAssignment());
-      crewShadowStream(stream, bound, () => opts.current());
-      return {
-        epoch,
-        protocol: client.hello.protocol,
-        shadow: measureCrewShadow(stream, { owns }),
-      };
-    };
-    let finished = false;
-    let transport: ExecStream | undefined;
-    const deadline = Promise.withResolvers<never>();
-    this.cancelProbe = () => {
-      finished = true;
-      deadline.reject(new Error('Crew probe expired'));
-    };
-    const timer = setTimeout(this.cancelProbe, timeoutMs);
-    try {
-      return await Promise.race([run(), deadline.promise]);
-    } finally {
-      finished = true;
-      this.cancelProbe = undefined;
-      clearTimeout(timer);
-      transport?.close();
-    }
-  }
-
   private attachBroker(client: ExecutorClient, target: ExecutorTarget): void {
     if (this.sealed) return;
-    this.cancelProbe?.();
     this.detachBroker();
-    const current: () => boolean = client.setHostRequestHandler(
-      (req) => this.handleBrokerRequest(req, current),
-      this.observer(target, false, () => current()),
+    const current: () => boolean = client.setHostRequestHandler((req) =>
+      this.handleBrokerRequest(req, current),
     );
     this.broker = { client, current, target };
   }
@@ -569,17 +421,14 @@ export class TurnCredentials {
       throw new Error('credential lease has ended');
     const { target } = this.broker;
     let failure: string | undefined;
-    const current: () => boolean = client.setHostRequestHandler(
-      async (req) => {
-        if (!current() || req.kind !== 'git' || req.repo !== repo) {
-          return { ok: false, error: 'credential unavailable during checkout' };
-        }
-        const result = await this.brokerGithubToken(current, repo, true);
-        if (!result.ok) failure = result.error;
-        return result;
-      },
-      this.observer(target, true, () => current()),
-    );
+    const current: () => boolean = client.setHostRequestHandler(async (req) => {
+      if (!current() || req.kind !== 'git' || req.repo !== repo) {
+        return { ok: false, error: 'credential unavailable during checkout' };
+      }
+      const result = await this.brokerGithubToken(current, repo, true);
+      if (!result.ok) failure = result.error;
+      return result;
+    });
     this.broker = { client, current, target };
     try {
       await clone();
@@ -598,37 +447,59 @@ export class TurnCredentials {
   ): Promise<CredResponse> {
     const app = this.creds.deps.githubApp;
     if (!app) return { ok: false, error: 'GitHub App is not configured' };
-
-    if (this.profile?.personalCheckout && !app.scopedToken)
-      return { ok: false, error: 'Scoped GitHub credentials unavailable' };
-    const policy = this.effectiveGithubPolicy();
-    const resolved = resolveRepoTokenRequest(
-      policy,
-      requestedRepo,
-      this.creds.deps.githubAllowedRepos,
-    );
-    if ('error' in resolved) {
-      return { ok: false, error: resolved.error };
+    if (!this.grants.github) {
+      return {
+        ok: false,
+        error: 'GitHub access is not granted to this principal',
+      };
     }
 
-    if (checkout && !resolved.permissions.contents) {
-      return { ok: false, error: 'repository contents access is not granted' };
-    }
-    const permissions: Record<string, string> = checkout
-      ? { contents: 'read' }
-      : resolved.permissions;
     const ttlMs = this.creds.deps.credentialTtlMs ?? DEFAULT_CREDENTIAL_TTL_MS;
+    const ownerFullAccess =
+      this.profile?.installationAuthority === true ||
+      (!this.turnContext?.githubPolicy &&
+        !this.profile?.githubPolicy &&
+        !this.workspace);
+    let resolved: { repo: string; permissions: Record<string, string> } | null =
+      null;
+    if (!ownerFullAccess) {
+      const policy = this.effectiveGithubPolicy();
+      const checked = resolveRepoTokenRequest(
+        policy,
+        requestedRepo,
+        this.creds.deps.githubAllowedRepos,
+      );
+      if ('error' in checked) {
+        return { ok: false, error: checked.error };
+      }
+      if (checkout && !checked.permissions.contents) {
+        return {
+          ok: false,
+          error: 'repository contents access is not granted',
+        };
+      }
+      resolved = checked;
+    }
     try {
       let token: string;
       let expiresAtMs: number | undefined;
-      if (app.scopedToken) {
+      if (ownerFullAccess) {
+        const minted = await app.token();
+        token = minted.token;
+      } else if (resolved && app.scopedToken) {
+        const permissions: Record<string, string> = checkout
+          ? { contents: 'read' }
+          : resolved.permissions;
         const minted = await app.scopedToken(
           resolved.repo,
           this.githubPermissions(resolved.repo, permissions),
         );
         token = minted.token;
         expiresAtMs = minted.expiresAt;
-      } else if (app.repositoryToken) {
+      } else if (resolved && app.repositoryToken) {
+        const permissions: Record<string, string> = checkout
+          ? { contents: 'read' }
+          : resolved.permissions;
         const writeScopes = [
           'contents',
           'issues',

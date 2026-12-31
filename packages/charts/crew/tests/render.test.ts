@@ -125,6 +125,7 @@ describe('crew chart modes', () => {
       'app.kubernetes.io/component': 'assistant',
     });
     const web = one(objects, 'Deployment', 'crew-web');
+    expect(web.spec.template.spec.enableServiceLinks).toBe(false);
     expect(web.spec.selector.matchLabels).toEqual({
       'app.kubernetes.io/name': 'crew',
       'app.kubernetes.io/component': 'web',
@@ -150,9 +151,16 @@ describe('crew chart modes', () => {
     one(objects, 'ServiceAccount', 'crew');
     one(objects, 'Service', 'crew');
     one(objects, 'Service', 'crew-assistant');
-    one(objects, 'Cluster', 'crew-db');
+    const db = one(objects, 'Cluster', 'crew-db');
+    expect(db.spec.imageName).toBe(
+      'ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie',
+    );
     one(objects, 'ObjectStore', 'garage');
-    one(objects, 'ObjectStore', 'garage-origin');
+    expect(
+      objects.some(
+        (o) => o.kind === 'ObjectStore' && o.metadata.name === 'garage-origin',
+      ),
+    ).toBe(false);
     one(objects, 'ScheduledBackup', 'crew-db');
     one(objects, 'ConfigMap', 'crew-installation');
     one(objects, 'ConfigMap', 'crew-federated-identity');
@@ -162,6 +170,7 @@ describe('crew chart modes', () => {
     expect(migration.metadata.name).toMatch(/^crew-migrate-[a-f0-9]{20}$/);
 
     const web = one(objects, 'Deployment', 'crew-web');
+    expect(web.spec.template.spec.enableServiceLinks).toBe(false);
     expect(web.spec.selector.matchLabels).toEqual({
       'app.kubernetes.io/name': 'crew',
       'app.kubernetes.io/component': 'web',
@@ -172,6 +181,7 @@ describe('crew chart modes', () => {
       'app.kubernetes.io/component': 'reconciler',
     });
     const assistant = one(objects, 'Deployment', 'crew');
+    expect(assistant.spec.template.spec.enableServiceLinks).toBe(false);
     expect(assistant.spec.strategy.type).toBe('Recreate');
     expect(assistant.spec.selector.matchLabels).toEqual({
       'app.kubernetes.io/name': 'crew',
@@ -196,6 +206,7 @@ describe('crew chart modes', () => {
     ).toBe(false);
 
     const voice = one(objects, 'Deployment', 'crew-voice');
+    expect(voice.spec.template.spec.enableServiceLinks).toBe(false);
     expect(voice.spec.strategy.type).toBe('Recreate');
     expect(voice.spec.selector.matchLabels).toEqual({
       'app.kubernetes.io/name': 'crew-voice',

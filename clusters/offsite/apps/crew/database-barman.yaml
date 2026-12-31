@@ -1,31 +1,4 @@
 ---
-apiVersion: barmancloud.cnpg.io/v1
-kind: ObjectStore
-metadata:
-  name: garage-mate-origin
-  namespace: crew
-  labels:
-    app.kubernetes.io/name: crew-assistant-db
-    app.kubernetes.io/part-of: crew
-spec:
-  configuration:
-    destinationPath: s3://cnpg/mate/
-    endpointURL: ${GARAGE_S3_ENDPOINT}
-    s3Credentials:
-      accessKeyId:
-        name: garage-cnpg
-        key: ACCESS_KEY_ID
-      secretAccessKey:
-        name: garage-cnpg
-        key: ACCESS_SECRET_KEY
-      region:
-        name: garage-cnpg
-        key: REGION
-    wal:
-      compression: gzip
-    data:
-      compression: gzip
----
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
 metadata:

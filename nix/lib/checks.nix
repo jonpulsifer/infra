@@ -16,10 +16,13 @@ let
 
   namesWhere = pred: attrs: lib.attrNames (lib.filterAttrs (_: pred) attrs);
 in
-# Verify both release tarballs without building or running the arm64 binary.
-lib.mapAttrs' (system: src: lib.nameValuePair "mise-release-${system}" src)
-  (pkgs.callPackage ./mise.nix { }).releaseSources
-// {
+{
+  mise-x86_64 = (pkgs.callPackage ./mise.nix { }).src;
+  mise-aarch64 =
+    (nixosConfigurations.homepi4.pkgs.callPackage ./mise.nix {
+      inherit (pkgs) fetchurl;
+    }).src;
+
   fleet-hosts-evaluate = pkgs.runCommand "check-fleet-hosts-evaluate" {
     drvPaths = lib.concatStringsSep "\n" (
       lib.mapAttrsToList (
@@ -33,20 +36,47 @@ lib.mapAttrs' (system: src: lib.nameValuePair "mise-release-${system}" src)
       hasDisplay =
         c:
         let
-          pi = c.hardware.raspberry-pi;
-          overlays = pi.configtxt.deviceTreeOverlays.pi4;
+          overlays = map (overlay: overlay.name) c.hardware.deviceTree.overlays;
         in
-        pi.firmware.uboot.enable
-        && !c.boot.loader.generic-extlinux-compatible.useGenerationDeviceTree
-        && lib.any (overlay: overlay ? vc4-fkms-v3d) overlays
-        && lib.any (overlay: overlay ? rpi-ft5406) overlays;
+        c.hardware.raspberry-pi.firmware.uboot.enable
+        && c.boot.loader.generic-extlinux-compatible.useGenerationDeviceTree
+        && c.hardware.deviceTree.filter == "bcm2711-rpi-4-b.dtb"
+        && lib.elem "kiosk-fkms" overlays
+        && lib.elem "rpi-ft5406-overlay" overlays;
     in
-    require "kiosk-display" (
-      lib.all hasDisplay [
-        configs.homepi4
+    require "kiosk-display" (lib.all hasDisplay [
+      configs.homepi4
+      configs.weatherpi4
+    ]) "Pi 4 kiosk generations must carry both display and touchscreen overlays through U-Boot";
+
+  kiosk-boot = pkgs.runCommand "check-kiosk-boot" { } ''
+    bash ${../services/kiosk-boot_test.sh} ${../services/kiosk-boot.sh}
+    touch "$out"
+  '';
+
+  kiosk-startup =
+    let
+      home = configs.homepi4;
+      wpa = home.environment.etc."wpa_supplicant/nixos.conf".text;
+      recovers =
+        c:
+        let
+          cage = c.systemd.services.cage-tty1;
+        in
+        cage.environment.WLR_LIBINPUT_NO_DEVICES == "1"
+        && cage.serviceConfig.Restart == "always"
+        && cage.serviceConfig.RestartSec == "10s";
+    in
+    require "kiosk-startup" (
+      lib.all recovers [
+        home
         configs.weatherpi4
       ]
-    ) "Pi 4 kiosks must retain both firmware display and touchscreen overlays through U-Boot";
+      && home.systemd.network.wait-online.timeout <= 15
+      && lib.count (line: line == "network={") (lib.splitString "\n" wpa) == 1
+      && lib.hasInfix ''ssid="lab"'' wpa
+      && lib.hasInfix "scan_ssid=1" wpa
+    ) "Kiosks must recover without input devices and homepi4 must boot with one hidden lab network";
 
   spore-reliability =
     let
@@ -144,7 +174,9 @@ lib.mapAttrs' (system: src: lib.nameValuePair "mise-release-${system}" src)
             && fleetd.restartIfChanged
             && !(fleetd.environment ? FLEET_KUBE_SERVER)
             && !(lib.elem "tinkerbell.service" (fleetd.wants ++ fleetd.after))
-            && !(lib.any (credential: lib.hasInfix "/tinkerbell/" credential) fleetd.serviceConfig.LoadCredential)
+            && !(lib.any (
+              credential: lib.hasInfix "/tinkerbell/" credential
+            ) fleetd.serviceConfig.LoadCredential)
           then
             null
           else

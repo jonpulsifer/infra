@@ -61,6 +61,7 @@ import { type Person, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { inspectInput, type PromptObservation } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
+import { siteExportWav } from './disco.ts';
 import { narrowSitePolicy } from './github-policy.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -103,6 +104,7 @@ import {
   runProfile,
   sweepable,
 } from './profiles.ts';
+import { CHECKPOINT_GUIDANCE } from './prompt-defaults.ts';
 import {
   RADIO_PRINCIPAL,
   RADIO_PROFILE,
@@ -116,7 +118,6 @@ import {
   recallTools,
 } from './recall.ts';
 import { redact } from './redact.ts';
-import { rexTool } from './rex-tool.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import { readTurnMemory, type ScopedMemoryReader } from './scoped-memory.ts';
@@ -165,9 +166,6 @@ import {
   subagentTools,
   subagentUsage,
 } from './subagents.ts';
-import { currentTeamLimits } from './team-chat.ts';
-import { teamMemoryTool } from './team-memory-tool.ts';
-import type { TeamRegistry } from './teams.ts';
 import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
@@ -227,7 +225,6 @@ export interface BrainTimeouts {
 
 export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
-  teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
   accessSignal?: (id: string) => AbortSignal;
   activePerson?: (
@@ -255,7 +252,7 @@ export interface PiBrainDeps {
   kthxPublicZone?: string;
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
-  radio?: Pick<Radio, 'tool'>;
+  radio?: Pick<Radio, 'tool' | 'publishingTool'>;
   audio?: Pick<AudioTakes, 'add'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
@@ -284,7 +281,6 @@ interface Turn {
   resuming?: boolean;
   readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
-  rex?: TurnContext['rex'];
   personalPersona: string | null;
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
@@ -434,7 +430,18 @@ export function withSession(
         ...options,
         sessionId: `${sessionId}:compact:${options?.sessionId ?? ''}`,
       };
-      const first = await models.completeSimple(model, context, request);
+      const checkpoint = (retry = ''): ModelContext => ({
+        ...context,
+        messages: context.messages.map((message, index) =>
+          index === 0 && message.role === 'system'
+            ? {
+                ...message,
+                content: `${message.content}\n\n${CHECKPOINT_GUIDANCE}${retry}`,
+              }
+            : message,
+        ),
+      });
+      const first = await models.completeSimple(model, checkpoint(), request);
       const incomplete =
         first.stopReason === 'length' ||
         first.stopReason === 'toolUse' ||
@@ -446,17 +453,9 @@ export function withSession(
       if (!incomplete || options?.signal?.aborted) return first;
       return models.completeSimple(
         model,
-        {
-          ...context,
-          messages: context.messages.map((message, index) =>
-            index === 0 && message.role === 'system'
-              ? {
-                  ...message,
-                  content: `${message.content}\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.`,
-                }
-              : message,
-          ),
-        },
+        checkpoint(
+          '\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.',
+        ),
         { ...request, reasoning: undefined },
       );
     }) satisfies Models['completeSimple'],
@@ -836,6 +835,7 @@ export class PiBrain implements Brain {
         turn,
         images.length ? [{ type: 'text', text: input }, ...images] : input,
         profile,
+        context.wake ? 'mate.wake' : undefined,
       );
       if (typeof admitted !== 'number') return admitted;
       if (tb.workspaceReset) {
@@ -887,7 +887,13 @@ export class PiBrain implements Brain {
         const input = `${resetNote(reset)}
 
 Continue only the interrupted request from the saved conversation. Check the actual state and results of any interrupted actions before making changes. Never repeat an action with uncertain effects. If the request or outcome cannot be verified, pause and ask for clarification.`;
-        const admitted = await this.admit(tb, turn, input, tb.profile);
+        const admitted = await this.admit(
+          tb,
+          turn,
+          input,
+          tb.profile,
+          'mate.resume',
+        );
         if (typeof admitted !== 'number') return admitted;
         tb.workspaceReset = null;
         this.write(tb.key, { workspaceReset: null });
@@ -1104,8 +1110,7 @@ Continue only the interrupted request from the saved conversation. Check the act
     }
     const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
-    turn.rex = context.rex;
-    if (!context.rex) turn.steer = context.steer;
+    turn.steer = context.steer;
     const actor = this.deps.activePerson?.(tb.ref.channel, context.asker);
     const access = actor ? this.deps.accessSignal?.(actor) : undefined;
     const revoke = () => {
@@ -1134,11 +1139,7 @@ Continue only the interrupted request from the saved conversation. Check the act
             context.asker,
           )) ?? null;
       }
-      if (active.team) {
-        if (!this.deps.teams)
-          throw new BrainUnavailable('Team memory unavailable');
-        turn.teamMemory = await this.deps.teams.readMemory(active.team.id);
-      } else if (this.deps.scopedMemory) {
+      if (this.deps.scopedMemory) {
         const personId = direct ? actor : undefined;
         try {
           const memory = await readTurnMemory(
@@ -1344,13 +1345,19 @@ Continue only the interrupted request from the saved conversation. Check the act
     turn: Turn,
     input: UserInput,
     profile: BrainProfile,
+    kind?: 'mate.wake' | 'mate.resume',
   ): Promise<SubmissionId | PromptResult> {
     for (let attempt = 0; ; attempt++) {
       turn.live = true;
       try {
         const submission = await this.pi(() =>
           tb.root.submit(
-            { type: 'input', content: input, whenBusy: 'reject' },
+            {
+              type: 'input',
+              content: input,
+              whenBusy: 'reject',
+              ...(kind && { entry: { kind } }),
+            },
             CTX,
           ),
         );
@@ -2022,7 +2029,11 @@ Continue only the interrupted request from the saved conversation. Check the act
         createdAt: 0,
         updatedAt: 0,
       },
-    ).flatMap((ext) => ext.tools?.map((tool) => tool.name) ?? []);
+    ).flatMap(
+      (ext) =>
+        ext.tools?.filter((tool) => !tool.deferred).map((tool) => tool.name) ??
+        [],
+    );
   }
 
   private installExtensions(
@@ -2290,10 +2301,6 @@ Continue only the interrupted request from the saved conversation. Check the act
                   : child;
               return promptForTurn(childProfile, ref.channel, {
                 toolNames,
-                repository: await this.deps.promptSource?.repository(
-                  child.profile,
-                  toolNames,
-                ),
                 subagent: {
                   instructions:
                     meta?.instructions ||
@@ -2385,33 +2392,6 @@ Continue only the interrupted request from the saved conversation. Check the act
       name: ORCHESTRATION_EXTENSION,
       sections: [interventionSection],
       tools: [
-        ...(profile.profile.team && this.deps.teams
-          ? [
-              teamMemoryTool(async (text) => {
-                const thread = this.threads.get(key);
-                const turn = thread?.turn;
-                const team = profile.profile.team;
-                if (
-                  !team ||
-                  !turn?.teamMemory ||
-                  turn.stopped ||
-                  turn.abandoned ||
-                  !this.deps.teams ||
-                  thread?.row.sessionId !== row.sessionId ||
-                  this.declaredProfile(row)?.profile.team?.coordinator !==
-                    team.coordinator
-                )
-                  return false;
-                await this.deps.teams.proposeMemory(
-                  team.id,
-                  text,
-                  turn.teamMemory.revision,
-                  team.coordinator,
-                );
-                return true;
-              }),
-            ]
-          : []),
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
         ...(ref.channel === 'web' &&
@@ -2419,7 +2399,6 @@ Continue only the interrupted request from the saved conversation. Check the act
         authorizationId(profile.profile) === profile.profile.id &&
         !row.automationId &&
         row.person &&
-        !profile.profile.team &&
         (row.visibility ?? 'private') === 'private' &&
         !row.automationOrigin &&
         this.deps.crewAccess
@@ -2454,7 +2433,6 @@ Continue only the interrupted request from the saved conversation. Check the act
                 current.automationId ||
                 current.automationOrigin ||
                 current.archived ||
-                current.turn?.team ||
                 current.spaceId ||
                 (current.visibility ?? 'private') !== 'private' ||
                 !members ||
@@ -2465,7 +2443,6 @@ Continue only the interrupted request from the saved conversation. Check the act
               const access = this.deps.crewAccess?.(asker);
               if (
                 !live ||
-                live.team ||
                 !live.personalChat ||
                 live.id !== access?.person.profile ||
                 authorizationId(live) !== live.id ||
@@ -2480,18 +2457,6 @@ Continue only the interrupted request from the saved conversation. Check the act
               };
             }).filter((tool) => lists(profile.profile, tool.name))
           : []),
-        ...(ref.channel === 'web' &&
-        profile.profile.installationAuthority === true &&
-        !row.automationId
-          ? [
-              rexTool(() => {
-                const turn = this.threads.get(key)?.turn;
-                return turn && !turn.stopped && turn.asker === row.person
-                  ? turn.rex
-                  : undefined;
-              }),
-            ]
-          : []),
         ...(profile.profile.tools.subagents
           ? subagentTools({
               installedProfile: profile.profile,
@@ -2502,13 +2467,7 @@ Continue only the interrupted request from the saved conversation. Check the act
                   thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
                 return {
                   ...active,
-                  profile: this.delegationProfile(
-                    row,
-                    currentTeamLimits(
-                      active.profile,
-                      this.deps.profiles.get(row.profile)?.profile,
-                    ),
-                  ),
+                  profile: this.delegationProfile(row, active.profile),
                 };
               },
               profiles: this.deps.profiles,
@@ -2547,6 +2506,25 @@ Continue only the interrupted request from the saved conversation. Check the act
             human,
           )
         : [];
+    const scoped = profile.privateSiteTools !== undefined;
+    const connectorAccess = (person: string, name: string) => {
+      const access = this.deps.crewAccess?.(person);
+      if (
+        !access ||
+        access.person.id !== person ||
+        !managesConnectors(access.admin, access.person)
+      )
+        return;
+      const { admin } = access;
+      if (
+        (scoped || name === RADIO_TOOL) &&
+        ((admin.crewOperator &&
+          admin.crewOperator() !== access.person.profile) ||
+          !admin.scopedOptions?.(access.person).tools.includes(name))
+      )
+        return;
+      return access;
+    };
     const studio = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
@@ -2573,14 +2551,10 @@ Continue only the interrupted request from the saved conversation. Check the act
         this.identityEmailForRow(agent, current) !== RADIO_PRINCIPAL
       )
         return false;
-      const access = this.deps.crewAccess?.(current.person);
-      return !!(
-        access &&
-        access.person.id === current.person &&
-        managesConnectors(access.admin, access.person) &&
-        access.admin.isScopedAgent?.(RADIO_PROFILE) &&
-        access.admin.scopedOptions?.(access.person).tools.includes(RADIO_TOOL)
-      );
+      return !!connectorAccess(
+        current.person,
+        RADIO_TOOL,
+      )?.admin.isScopedAgent?.(RADIO_PROFILE);
     };
     const radio = profile.radio
       ? this.deps.radio?.tool(
@@ -2634,34 +2608,28 @@ Continue only the interrupted request from the saved conversation. Check the act
         (current.visibility ?? 'private') !== 'private'
       )
         return false;
-      const access = this.deps.crewAccess?.(current.person);
+      const access = connectorAccess(current.person, name);
+      if (!access) return false;
+      if (siteTools.includes(tool)) {
+        return (
+          agent.privateSiteTools?.includes(name) &&
+          !agent.personalChat &&
+          authorizationId(agent) === agent.id &&
+          human === this.deps.personLogin?.(current.person) &&
+          this.identityEmailForRow(agent, current) ===
+            this.identityEmailForRow(profile, row)
+        );
+      }
+      if (name.startsWith('elevenlabs_')) {
+        return Boolean(
+          current.mcpTools?.includes(name) || agent.privateMcp?.includes(name),
+        );
+      }
       return (
-        access &&
-        access.person.id === current.person &&
-        managesConnectors(access.admin, access.person) &&
-        (siteTools.includes(tool)
-          ? agent.privateSiteTools?.includes(name) &&
-            !agent.team &&
-            !agent.personalChat &&
-            authorizationId(agent) === agent.id &&
-            human === this.deps.personLogin?.(current.person) &&
-            this.identityEmailForRow(agent, current) ===
-              this.identityEmailForRow(profile, row)
-          : (authorizationId(agent) === access.person.profile &&
-              lists(agent, name)) ||
-            agent.privateMcp?.includes(name))
-      );
-    };
-    const scoped = profile.privateSiteTools !== undefined;
-    const scopeAllows = (name: string) => {
-      if (!scoped) return true;
-      const owner = row.person ? this.deps.crewAccess?.(row.person) : undefined;
-      return !!(
-        owner &&
-        owner.person.id === row.person &&
-        (!owner.admin.crewOperator ||
-          owner.admin.crewOperator() === owner.person.profile) &&
-        owner.admin.scopedOptions?.(owner.person).tools.includes(name)
+        Boolean(current.mcpTools?.includes(name)) ||
+        (authorizationId(agent) === access.person.profile &&
+          lists(agent, name)) ||
+        Boolean(agent.privateMcp?.includes(name))
       );
     };
     const tools = [
@@ -2674,9 +2642,7 @@ Continue only the interrupted request from the saved conversation. Check the act
           profile.privateMcp?.includes(tool.name),
       ),
     ];
-    const selected = tools.filter(
-      (tool) => allowed(row, profile, tool) && scopeAllows(tool.name),
-    );
+    const selected = tools.filter((tool) => allowed(row, profile, tool));
     const write = siteTools.find(
       (t) => t.name === 'site_write_files' && selected.includes(t),
     );
@@ -2700,8 +2666,7 @@ Continue only the interrupted request from the saved conversation. Check the act
               current?.sessionId !== row.sessionId ||
               current.automationOrigin ||
               current.archived ||
-              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool)) ||
-              !scopeAllows(tool.name))
+              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool)))
           )
             throw Error('Private owner grant required');
           if (
@@ -2780,7 +2745,63 @@ Continue only the interrupted request from the saved conversation. Check the act
         ),
       );
     }
-    return registrations;
+    const read = siteTools.find(
+      (t) => t.name === 'site_read_files' && selected.includes(t),
+    );
+    if (
+      sites &&
+      read &&
+      write &&
+      profile.id === RADIO_PROFILE &&
+      this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
+      !row.automationOrigin &&
+      !row.spaceId
+    ) {
+      registrations.push(
+        siteExportWav(
+          sites,
+          () => this.threads.get(row.key)?.executor.env,
+          (api, context) => {
+            const authorize = guard([read, write], api.conversationId, context);
+            return async () => {
+              const live = await authorize();
+              if (
+                !live ||
+                live.spaceId ||
+                this.identityEmailForRow(profile, live) !== RADIO_PRINCIPAL
+              )
+                throw Error('Private studio required');
+            };
+          },
+        ),
+      );
+    }
+    return [...registrations, ...this.agentActions(row, profile)];
+  }
+
+  private agentActions(row: ThreadRow, profile: Profile): BridgedTool[] {
+    if (
+      !profile.radioPublishing ||
+      profile.radio ||
+      profile.id !== RADIO_PROFILE ||
+      row.automationId ||
+      row.automationOrigin ||
+      this.identityEmailForRow(profile, row) !== RADIO_PRINCIPAL ||
+      !this.deps.radio
+    )
+      return [];
+    return [
+      this.deps.radio.publishingTool((conversation) => async () => {
+        const turn = this.threads.get(row.key)?.turn;
+        return Boolean(
+          turn &&
+            conversation === ROOT_CONVERSATION_ID &&
+            !turn.stopped &&
+            !turn.cancelRequested &&
+            !turn.abandoned,
+        );
+      }),
+    ];
   }
 
   private asker(key: string): string | null {
@@ -3037,11 +3058,7 @@ Continue only the interrupted request from the saved conversation. Check the act
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const installedParent = this.activeTeamProfile(row);
-    const live = this.declaredProfile(row)?.profile;
-    const parent = installedParent
-      ? currentTeamLimits(installedParent, live)
-      : live;
+    const parent = this.declaredProfile(row)?.profile;
     const peer = local
       ? parent
       : meta.agent

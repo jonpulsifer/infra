@@ -13,7 +13,7 @@ Crew is the household's coding and operations assistant. A thread keeps the conv
 | Web | `https://crew.kthx.dev/mate` (`10.89.0.69`) | Enrolled household members with a passkey on LAN, Site Magic or the tailnet |
 | Discord | `#general` in `homelab` | `MATE_ALLOWED_USER_IDS` |
 
-Choose Personal chat, a named [agent](#agents) or a [Team](#teams). In Discord, mention Crew to start a thread. Put `+agent-id` or `+team:team-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
+Choose Personal chat or a named [agent](#agents). In Discord, mention Crew to start a thread. Put `+agent-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
 
 - Search All sessions by repository or PR number. If a shared chat is read-only, choose Fork chat to continue privately.
 - Paste or attach PNG, JPEG or WebP images on the web, up to 4 MiB combined. The model receives them and the thread retains them.
@@ -28,32 +28,18 @@ Seek, compare two takes with A/B or download a take. Saved takes appear in your 
 
 Crew accepts up to four embedded MP3 blocks per ElevenLabs result and never fetches audio URLs. In an authorized studio chat, ask to listen by radio inbox ID. A pending proposal replaces the Audio icon with a radio icon. Select Review radio programming to inspect the proposal. Publishing or rolling back requires explicit owner confirmation. Each proposal expires after 30 minutes.
 
-## Open a Rex terminal
-
-The owner needs agent management access. Open Terminal, choose a host and start or resume a session. Auto tries a direct Tailscale connection for Rex and Tallboy and uses the server for fleet hosts. Detach leaves the shell running.
-
-Open `https://crew.kthx.dev` on a device signed in to Tailscale as the owner. Select Direct to test without fallback. On fleet hosts, [Tailscale Serve](../platform/network/remote-access.md#grants) passes the connection to the login server. The owner's Rex user service checks the browser origin.
-
-WSL keeps the running Rex service across upgrades. After an origin change in `nix/images/wsl.nix`, save your work before `systemctl --user restart rex`. A restart ends active sessions. [Windows](../hosts/tallboy.md#quirks) has separate service flags.
-
-Set the default under Settings → Workers & Rex hosts. Disabling a host here leaves network permissions intact.
-
-In a private owner chat, `/rex <command>` or `/rex @<host> <command>` submits one line to a fresh shell. Check Terminal for output. Crew receives none. Keep secrets out of the command because it stays in chat history.
-
 ## Schedule a session
 
 Admins open Agents → Automations → New Automation. Choose a named agent, prompt, schedule and time zone. A model override applies to scheduled and manual runs. Run now opens a separate private session.
 
-Superadmins can [run workflows](../runbooks/run-crew-workflows.md). Publishing a version does not start it. The owner can [follow and verify a delivery](../runbooks/verify-a-crew-delivery.md) across runs.
-
 ## Settings and administration
 
-- In People & Access, the [installation owner](kthx/security.md#household-console) selects one person to review grants, change access or check recent changes. Reload after a conflict and review the current grants before saving. Superadmins can use all agents. Removing that role restores the person’s individual grants.
+- Access tiers map `MATE_OWNER_LOGIN` and registered admins to `owner`, `*@pulsifer.ca` passkey logins (`MATE_MEMBER_DOMAINS`) to `member`, and other enrolled logins to `guest`. See [Access tiers](mate/how-it-works.md#access-tiers).
 - Models & routing shows provider health, fallback controls and title generation. Policies & guardrails contains standing instructions and links to the template for new assistants. Changes to the template do not overwrite anyone’s personal copy.
 - Voice & channels shows channel status and tool connections. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
-Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount.
+Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount. Toggle MCP tools per custom agent or per chat thread within those grants.
 
 For [ElevenLabs](elevenlabs.md), the owner connects on `crew.kthx.dev` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
 
@@ -65,17 +51,9 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 ## Agents
 
-Personal chat uses your authorization, instructions and private memory. Choose a named agent for shared editing. Access shows whether you can chat with it. Editing an agent does not assign it to you.
+Personal chat uses your access tier, instructions and private memory. Choose a named custom agent for focused prompts, model defaults and tool toggles.
 
-The installation owner manages Personal chat repositories under Settings → Voice & channels. Sign in with the owner login, refresh the GitHub App list, choose Read, Triage or Contribute, then save. Discovery grants nothing. Choose No access to revoke a grant. Changes apply on the next turn, including in open chats, without changing the checkout. Actions write requires Contribute on the checkout and [deployment approval](mate/how-it-works.md#agents).
-
-In Agents → Agent Builder, choose the model, instructions and communication preferences under General. Access groups repositories, permissions, tools and [skills](mate/how-it-works.md#scoped-skills-and-repository-trust).
-
-- Under Delegation → Other agents, choose who can receive named assignments. This does not change built-in roles or grant access.
-- Use Review to preview instructions, review existing links or restore a version. A new agent goes live immediately. For existing agents, drafts and restores take effect only after Publish.
-- Choose GitHub permissions per repository. Discovery grants nothing. Save work before changing repositories, skills or setup scripts. These changes can replace the checkout.
-- Select all tools includes hidden search results, but excludes future tools. All including future tracks changes. Individual owner grants for kthx and ElevenLabs require private owner web chats.
-- Before deletion, reassign sites and remove dependencies. Deletion clears version history but reserves the ID and preserves chats.
+In Agents → Agent Builder, configure a lightweight custom agent with its model, instructions, communication preferences, delegation roles and MCP tool selection. Changes apply immediately on save. Before deletion, reassign sites and remove dependencies. Deletion reserves the ID and preserves chats.
 
 ## Alerts
 
@@ -85,17 +63,11 @@ Ask Crew to check [active alerts](../platform/observability/alerting.md). Includ
 
 Open Context for the latest turn or select a reply's context ring. Counts show available skills and tools, not execution or credentials. Checkpoints and Runtime describe the worker.
 
-## Teams
-
-In Agents → Team Builder, choose a Coordinator and members from the roster. Save a draft, preview it and publish. Membership grants no permissions. The Coordinator's peer list still applies. Removing a member blocks new work but cannot undo a running tool call.
-
-The Coordinator uses the Team note instead of personal, agent or shared memory. A superadmin reviews proposed edits. Restoring Team settings leaves the note unchanged.
-
 ## Scoped memory
 
 Open Settings → Privacy & memory to review, add, edit, pause or delete private memories. Crew uses active memories only in your own unshared personal web chat. Type `/remember` followed by a fact in personal web chat to queue your exact text for review instead of sending it to the model. Approve or dismiss each suggestion in Privacy & memory. Your original private note stays together and keeps its pause state. Pause or deletion does not change earlier replies, conversation history or a turn in progress.
 
-Superadmins can edit agent and workflow notes. Anyone using an agent can receive answers informed by its note. Forget note leaves earlier replies intact.
+Admins can edit agent notes. Anyone using an agent can receive answers informed by its note. Forget note leaves earlier replies intact.
 
 ## Shared memory
 
@@ -119,11 +91,11 @@ A PR wake can fire earlier on merge, closure or completion of GitHub Actions. If
 ## What the agent can do
 
 > [!WARNING]
-> Commands run without an approval prompt. The deployment binding can grant `cluster-admin` on both clusters and passwordless sudo through `rowbutt`. The [fence](mate/how-it-works.md#fence) prevents accidents, not deliberate access.
+> Commands run without an approval prompt. Owner turns can mutate workload namespaces on both clusters under `mate-sandbox-lab` and use passwordless sudo through `rowbutt`. [Cluster guard](mate/how-it-works.md#cluster-guard) blocks mutations in protected system namespaces, control resources in `crew` and cluster-scoped infrastructure objects.
 
 GitHub permissions can allow merges and Atlantis applies. Require explicit authorization for production deploys and merges. Instructions cannot restrict a token.
 
-Other grants cover [kthx](kthx.md) sites and apps, [weather](weather.md) and [Switchboard](switchboard.md) calls. Switchboard limits destinations and calls.
+Other grants cover [kthx](kthx.md) sites and apps, [weather](weather.md), [UniFi network inspection](../runbooks/inspect-the-unifi-network.md) via the Agent Sandbox vault, read-only Talos inspection and [Switchboard](switchboard.md) calls. Switchboard limits destinations and calls.
 
 ### Screenshots of app previews
 
@@ -150,10 +122,6 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 ![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../assets/crew-architecture.svg)
 
 Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers [MCP routing](mate/how-it-works.md#mcp-gateway), credentials and recovery.
-
-## Evals
-
-[Evaluate the Crew models](../runbooks/evaluate-the-rowbutt-models.md) compares recorded tool choices. Replay sends context to the candidate and measures agreement, not correctness.
 
 ## Operate
 

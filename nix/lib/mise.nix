@@ -9,30 +9,26 @@ let
   assets = {
     x86_64-linux = {
       arch = "x64";
-      hash = "sha256-oZUUs+gT1TUqU5k3Lc+7Eo0wQUKUkfLXQwkSU+8feA4=";
+      hash = "sha256-nJY4Umyf2qsDkcKw3rENU/3hlO8hh9NLBSuDsBXed3A=";
     };
     aarch64-linux = {
       arch = "arm64";
-      hash = "sha256-wR1tT887WexeNNcjheQyE/T2voimahHPVuiH0jsMJtI=";
+      hash = "sha256-pDpOac2hMXeIUCO8l2K2TOR+y+6ma5bT+NEULD0fXyQ=";
     };
   };
-  releaseSources = lib.mapAttrs (
-    _: asset:
-    fetchurl {
-      url = "https://github.com/jdx/mise/releases/download/v${version}/mise-v${version}-linux-${asset.arch}-musl.tar.gz";
-      inherit (asset) hash;
-    }
-  ) assets;
   system = stdenvNoCC.hostPlatform.system;
+  asset =
+    assets.${system}
+      or (throw "mise ${version} has no pinned release for ${system}; set homelab.fleet.miseDotfiles = false");
 in
 stdenvNoCC.mkDerivation {
   pname = "mise";
   inherit version;
 
-  src =
-    releaseSources.${system}
-      or (throw "mise ${version} has no pinned release for ${system}; set homelab.fleet.miseDotfiles = false");
-  passthru = { inherit releaseSources; };
+  src = fetchurl {
+    url = "https://github.com/jdx/mise/releases/download/v${version}/mise-v${version}-linux-${asset.arch}-musl.tar.gz";
+    inherit (asset) hash;
+  };
 
   installPhase = ''
     runHook preInstall

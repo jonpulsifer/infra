@@ -176,6 +176,7 @@ export type DiscordVoice = {
 export type Thread = {
   id: string;
   title: string;
+  mcpTools?: readonly string[];
   pullDiffs?: Record<
     string,
     { files: number; additions: number; deletions: number }
@@ -424,6 +425,11 @@ export type TeamMemory = {
 };
 
 export type AgentDefinition = {
+  radioPublishing?: true;
+  terminalHosts?: {
+    host: string;
+    access: 'diagnostics' | 'shell' | 'kiosk' | 'radio';
+  }[];
   teammates?: string[];
   links?: Partial<
     Record<AgentBlockKind, { source: string; base: AgentBlock['values'] }>
@@ -477,6 +483,8 @@ export type AgentVersions = {
   }>;
 };
 export type AgentCatalogue = {
+  radioConfigured?: boolean;
+  terminalTargets?: string[];
   versioning?: boolean;
   linksRevision?: string;
   settings?: Record<
@@ -498,6 +506,7 @@ export type AgentCatalogue = {
     defaultMaxTurns: number;
     defaultIsolation: string;
     readOnly: boolean;
+    readOnlyInstructions?: string;
   }>;
   agents: {
     id: string;
@@ -553,7 +562,9 @@ export type Me = {
   rexTargets?: RexTargetView[];
   rexRegistry?: { approved: string[]; rows: RexHost[] };
   canManageAgents?: boolean;
+  canManageAutomations?: boolean;
   canManagePersonalGithub?: boolean;
+  availableMcpTools?: { name: string; description: string }[];
   person: {
     id: string;
     name: string;

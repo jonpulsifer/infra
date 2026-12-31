@@ -40,7 +40,7 @@ spec:
     partOfOverride: crew
     engine:
       enabled: true
-      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:18cbe374a6a34a4a3ac3fb5fdf3b5318130f50fe12d3f4386749ebf77aaa3949
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:35e4a43b2c6f9bc63eadbcc02e72a72d1442e5a8791f83124ac91ba1f4f9ed73
       hostname: crew.kthx.dev
       env:
         - name: KTHX_ENGINE_PUBLIC_HOSTNAME
@@ -88,6 +88,7 @@ spec:
       database:
         enabled: true
         instances: 2
+        imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie
         size: 2Gi
         name: spindrift
         migration:
@@ -96,9 +97,7 @@ spec:
         endpointURL: ${GARAGE_S3_ENDPOINT}
         externalSecret: false
         item: garage-${CLUSTER_NAME}
-        serverName: crew-db
-        recoverFrom: kthx-engine-db
-        recoverFromPath: s3://cnpg/kthx-engine/
+        serverName: crew-db-3
       reconciler:
         enabled: true
         resources:
@@ -203,14 +202,14 @@ spec:
               adapter: cloud-build
               project: trusted-builds
               region: northamerica-northeast1
-              image: moby/buildkit:v0.32.2@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
+              image: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
             - name: pool
               adapter: bosun
               class: skiff-build-xl
               provenanceBuilderId: https://bosun.lolwtf.ca/skiff
             - name: offsite
               adapter: in-cluster
-              image: docker.io/moby/buildkit:v0.34.0-rootless@sha256:65eca3c01cd1180c8f64565c4e3c5983af5145818b0e6fa863385d099eb73855
+              image: docker.io/moby/buildkit:v0.35.2-rootless@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
               nodeSelector:
                 lolwtf.ca/sandbox: "true"
               tolerations:
@@ -228,23 +227,17 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:ce0ddfaf4f756318b59fd743f329c58827bc1bd62ff6c65a32d02bd4246963dd
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:e01c8f80f87b8a2681e947b62d6e64a919600286522aa165a0146bacb07549f5
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
       reloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people,crew-radio-reader
-      podReloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people
+      podReloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people,crew-radio-reader
       ports:
         http: 8080
         web: 8081
-      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:62561b565c75ffa304f9d5deba643b4c3a23ca93e91d3b1ca335530839809494
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:928d73f407184d2e552c36c5a36e88f46948e49090176262ebe09d2a4b4fcc41
       env:
-        - name: MATE_REX_HOST
-          value: ${REX_FQDN}
-        - name: MATE_REX_TALLBOY_HOST
-          value: tallboy-${REX_FQDN}
-        - name: MATE_REX_FLEET_HOSTS
-          value: spore,capsule,forge,homepi4,weatherpi4
         - name: MATE_WORKER_DASHBOARD_URL
           value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
         - name: DISCORD_TOKEN
@@ -288,6 +281,8 @@ spec:
           value: "8081"
         - name: MATE_OWNER_LOGIN
           value: ${KTHX_OWNER_LOGIN}
+        - name: MATE_MEMBER_DOMAINS
+          value: pulsifer.ca
         - name: MATE_PEOPLE_FILE
           value: /var/run/mate/people/people.json
         - name: MATE_PROXY_ISSUER
@@ -387,7 +382,7 @@ spec:
         - name: MATE_IDENTITY_DOMAIN
           value: kthx.dev
         - name: MATE_CREDENTIAL_TTL_SECONDS
-          value: "300"
+          value: "1800"
         - name: MATE_SWITCHBOARD_URL
           value: http://switchboard.elevenlabs.svc.cluster.local:8080
         - name: MATE_ELEVENLABS_KEY_FILE
@@ -615,25 +610,11 @@ spec:
               - matchLabels:
                   io.kubernetes.pod.namespace: tailscale
                   tailscale.com/managed: "true"
-                  tailscale.com/parent-resource-type: svc
-                  tailscale.com/parent-resource-ns: tailscale
-                matchExpressions:
-                  - key: tailscale.com/parent-resource
-                    operator: In
-                    values: [rex, tallboy-rex]
-            toPorts:
-              - ports:
-                  - port: "443"
-                    protocol: TCP
-          - toEndpoints:
-              - matchLabels:
-                  io.kubernetes.pod.namespace: tailscale
-                  tailscale.com/managed: "true"
                   tailscale.com/parent-resource-type: proxygroup
                 matchExpressions:
                   - key: tailscale.com/parent-resource
                     operator: In
-                    values: [rex-fleet, crew-aperture]
+                    values: [crew-aperture]
           - toEndpoints:
               - matchLabels:
                   io.kubernetes.pod.namespace: kube-system
@@ -717,7 +698,7 @@ spec:
                     protocol: TCP
       voice:
         enabled: true
-        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:49d83d643b3190218415befff89473e54193f25c8a606fac666a9e3efda0ae3d
+        image: ghcr.io/jonpulsifer/mate-voice:latest@sha256:9f2ce1f8e1a905c1baa9b801918fa3228a43eca139a616d6e20e02283b38aea5
         replicas: 1
         terminationGracePeriodSeconds: 10
         port: 8080

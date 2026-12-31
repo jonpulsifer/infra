@@ -34,13 +34,14 @@ export interface BrainSession {
 }
 
 export interface TurnContext {
+  readonly wake?: true;
   readonly steer?: (
     admit: (id: string, text: string) => Promise<boolean>,
   ) => Promise<void>;
   readonly crewOwner?: true;
   readonly directPersonal?: true;
   readonly requester?: string;
-  readonly rex?: import('./rex-tool.ts').RexGrant;
+  readonly mcpTools?: readonly string[];
   readonly asker: string;
   readonly message: MessageRef;
   readonly model?: string;

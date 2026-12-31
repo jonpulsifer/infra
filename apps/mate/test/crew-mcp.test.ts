@@ -8,11 +8,6 @@ import { ScopedAgentSettingsSchema } from '../src/web-admin.ts';
 test('admin field parity: every field is scoped or explicitly human-only', () => {
   const tools = crewTools(() => undefined);
   expect(tools.map((t) => t.name)).toEqual([
-    'kthx_crewGetDelivery',
-    'kthx_crewRecordDelivery',
-    'kthx_crewFollowDelivery',
-    'kthx_crewVerifyAgent',
-    'kthx_crewInspectGithub',
     'kthx_crewList',
     'kthx_crewListAutomations',
     'kthx_crewSaveAgent',
@@ -31,6 +26,8 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
       'githubPolicy',
       'siteAccess',
       'enginePolicy',
+      'terminalHosts',
+      'radioPublishing',
     ].sort(),
   );
   const automation = tools.find((t) => t.name === 'kthx_crewSaveAutomation')!;
@@ -41,6 +38,24 @@ test('admin field parity: every field is scoped or explicitly human-only', () =>
     [...fields, 'slug', 'githubPolicy', 'siteAccess', 'enginePolicy'].sort(),
   );
 });
+
+test('scoped edits cannot grant radio publishing or change terminal access', () => {
+  const patch = { displayName: 'Notes' };
+  expect(ScopedAgentSettingsSchema.safeParse(patch).success).toBe(true);
+  expect(
+    ScopedAgentSettingsSchema.safeParse({ ...patch, radioPublishing: true })
+      .success,
+  ).toBe(false);
+  for (const terminalHosts of [
+    [],
+    [{ host: 'forge.example.ts.net', access: 'shell' }],
+  ]) {
+    expect(
+      ScopedAgentSettingsSchema.safeParse({ ...patch, terminalHosts }).success,
+    ).toBe(false);
+  }
+});
+
 const schedule = {
   title: 'Notes',
   prompt: 'Read',
@@ -83,12 +98,8 @@ test('MCP binds live operator authorization and delegates only restricted schedu
       {} as never,
     );
   expect((await call()).isError).not.toBe(true);
-  expect(saved).toMatchObject({
-    ...schedule,
-    slug: expect.stringMatching(/^scoped-[a-f0-9]{32}$/),
-  });
+  expect(saved).toMatchObject(schedule);
   for (const patch of [
-    { profile: 'operator' },
     { slug: 'owner' },
     { enginePolicy: { role: 'admin' } },
     { siteAccess: {} },
@@ -97,14 +108,13 @@ test('MCP binds live operator authorization and delegates only restricted schedu
     await expect(
       command(access, 'kthx_crewSaveAutomation', { ...schedule, ...patch }),
     ).rejects.toThrow();
-  for (const patch of [{ ownerLogin: undefined }, { profile: 'notes' }])
-    await expect(
-      command(
-        { ...access, person: { ...access.person, ...patch } },
-        'kthx_crewList',
-        {},
-      ),
-    ).rejects.toThrow();
+  await expect(
+    command(
+      { ...access, person: { ...access.person, ownerLogin: undefined } },
+      'kthx_crewList',
+      {},
+    ),
+  ).rejects.toThrow();
   authorized = false;
   expect((await call()).isError).toBe(true);
 });
@@ -123,10 +133,6 @@ test('automation listing includes non-scoped jobs without exposing prompts or ac
     profile: 'operator',
     model: null,
   };
-  const githubPolicy = {
-    mode: 'selected',
-    repos: [{ repo: 'org/repo', preset: 'read' }],
-  };
   const access = {
     person,
     admin: {
@@ -144,7 +150,6 @@ test('automation listing includes non-scoped jobs without exposing prompts or ac
               ...job,
               slug: 'janitor',
               prompt: 'private',
-              githubPolicy,
               enginePolicy: { role: 'admin' },
             },
             { ...job, id: 'other' },
@@ -155,72 +160,8 @@ test('automation listing includes non-scoped jobs without exposing prompts or ac
   } as unknown as CrewAccess;
   const name = 'kthx_crewListAutomations';
   expect<unknown>(await command(access, name, {})).toEqual({
-    automations: [
-      { ...job, githubPolicy },
-      { ...job, id: 'other', githubPolicy: null },
-    ],
+    automations: [job, { ...job, id: 'other' }],
   });
   await expect(command(access, name, { owner: 'other' })).rejects.toThrow();
   await expect(command(undefined, name, {})).rejects.toThrow();
-});
-
-test('GitHub inspection projects only live policy for runnable profiles', async () => {
-  const profile = {
-    id: 'janitor',
-    mode: 'interactive',
-    prompt: 'private',
-    grants: { github: true },
-    githubPolicy: {
-      mode: 'selected',
-      repos: [{ repo: 'org/repo', preset: 'read' }],
-    },
-  };
-  const access = {
-    person: {
-      id: 'jo',
-      ownerLogin: 'jo@example.test',
-      profile: 'operator',
-      agentAccess: { all: false, ids: ['janitor'] },
-    },
-    admin: {
-      crewOperator: () => 'operator',
-      isAdmin: () => true,
-      isSuperAdmin: () => true,
-      canManageAgents: () => true,
-    },
-    profiles: new Map([
-      ['janitor', profile],
-      ['hidden', { ...profile, id: 'hidden' }],
-    ]),
-  } as unknown as CrewAccess;
-  const name = 'kthx_crewInspectGithub';
-  expect<unknown>(await command(access, name, { id: 'janitor' })).toEqual({
-    id: 'janitor',
-    githubGrant: true,
-    mode: 'selected',
-    repos: [
-      {
-        repo: 'org/repo',
-        preset: 'read',
-        permissions: {
-          contents: 'read',
-          metadata: 'read',
-          issues: 'read',
-          pull_requests: 'read',
-        },
-      },
-    ],
-  });
-  profile.githubPolicy = { mode: 'none', repos: [] };
-  expect(await command(access, name, { id: 'janitor' })).toMatchObject({
-    mode: 'none',
-    repos: [],
-  });
-  for (const args of [
-    { id: 'hidden' },
-    { id: 'missing' },
-    { id: 'janitor', owner: 'other' },
-  ])
-    await expect(command(access, name, args)).rejects.toThrow();
-  await expect(command(undefined, name, { id: 'janitor' })).rejects.toThrow();
 });

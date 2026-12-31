@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { linkedSetting } from './lib/agent-link-status.ts';
 import type { AgentCatalogue, AgentDefinition } from './lib/types.ts';
 
 export const areas = {
@@ -19,6 +18,7 @@ export const areas = {
     'setup',
     'sandboxPool',
     'githubPolicy',
+    'radioPublishing',
     'tools',
     'skills',
     'enginePolicy',
@@ -91,7 +91,6 @@ export function Inspector({
     (key) => query.trim() || areaFor(key) === area,
   );
   const key = matches.includes(field) ? field : (matches[0] ?? '');
-  const origin = linkedSetting(key, draft);
   const item = settings[key];
   const value = key?.startsWith('communication.')
     ? draft.communication?.[
@@ -142,12 +141,6 @@ export function Inspector({
           className="max-h-60 space-y-2 overflow-auto break-words"
         >
           <h4 className="font-semibold">{item.label}</h4>
-          {origin && (
-            <p className="text-xs text-primary">
-              {origin.overridden ? 'Local override' : 'Pinned block'} ·{' '}
-              {origin.source}
-            </p>
-          )}
           <p className="leading-relaxed text-muted-foreground">
             {item.description}
             {item.min != null && item.max != null

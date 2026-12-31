@@ -8,11 +8,9 @@ with lib;
 let
   cfg = config.services.kiosk;
   kioskProgram = pkgs.writeShellScript "kiosk-firefox" ''
-    ${optionalString cfg.container ''
-      until ${pkgs.curl}/bin/curl --fail --silent --show-error --max-time 2 --output /dev/null ${escapeShellArg cfg.url}; do
-        ${pkgs.coreutils}/bin/sleep 2
-      done
-    ''}
+    until ${pkgs.curl}/bin/curl --fail --silent --show-error --max-time 5 --output /dev/null ${escapeShellArg cfg.url}; do
+      ${pkgs.coreutils}/bin/sleep 5
+    done
 
     exec ${pkgs.firefox}/bin/firefox --kiosk --private-window ${escapeShellArg cfg.url}
   '';
@@ -63,11 +61,33 @@ in
     hardware = {
       graphics.enable = true;
       raspberry-pi = {
-        fkms-3d.enable = true;
+        "4".touch-ft5406.enable = true;
         firmware.uboot.enable = true;
-        configtxt.deviceTreeOverlays.pi4 = [ { rpi-ft5406 = { }; } ];
+        configtxt = {
+          settings.pi4.display_auto_detect = false;
+          deviceTreeOverlays.all = [ ];
+          deviceTreeOverlays.pi4 = [ { vc4-fkms-v3d = { }; } ];
+        };
       };
+      deviceTree.filter = "bcm2711-rpi-4-b.dtb";
+      deviceTree.overlays = [
+        {
+          name = "kiosk-fkms";
+          dtsText = ''
+            /dts-v1/;
+            /plugin/;
+
+            / { compatible = "brcm,bcm2711"; };
+            &fb { status = "disabled"; };
+            &firmwarekms { status = "okay"; };
+            &v3d { status = "okay"; };
+            &vc4 { status = "okay"; };
+          '';
+        }
+      ];
     };
+
+    boot.loader.generic-extlinux-compatible.useGenerationDeviceTree = true;
 
     users.users.${cfg.user} = {
       isNormalUser = true;
@@ -94,15 +114,20 @@ in
         user = cfg.user;
         environment = {
           MOZ_ENABLE_WAYLAND = "1";
+          WLR_LIBINPUT_NO_DEVICES = "1";
         };
         program = "${kioskProgram}";
       };
       xserver.enable = mkForce false;
     };
 
-    systemd.services.cage-tty1 = mkIf cfg.container {
-      after = [ "docker-kiosk.service" ];
-      wants = [ "docker-kiosk.service" ];
+    systemd.services.cage-tty1 = {
+      serviceConfig = {
+        Restart = "always";
+        RestartSec = "10s";
+      };
+      after = optional cfg.container "docker-kiosk.service";
+      wants = optional cfg.container "docker-kiosk.service";
     };
 
     virtualisation.docker.enable = mkIf cfg.container true;

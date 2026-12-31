@@ -299,8 +299,21 @@ test('a saved roster keeps the personal wire profile outside the named roster', 
   expect(registry.validate('default', empty)).toMatch(/retired/);
   expect(registry.validate('investigator', empty)).toMatch(/retired/);
   expect(registry.profiles.get('operator')?.grants).toEqual(
-    PROFILES.get('operator')?.grants,
+    PROFILES.get('operator')!.grants,
   );
+});
+
+test('initialRoster grants member kthxSites and sandbox vault without cluster or GitHub access', () => {
+  const roster = initialRoster();
+  expect(roster.entries.member?.capabilities.grants).toEqual({
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: true,
+    switchboard: false,
+    vault: true,
+  });
 });
 
 test('retired agents stay retired when definitions load after a restart', () => {

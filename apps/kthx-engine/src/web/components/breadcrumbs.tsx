@@ -12,12 +12,6 @@ const SUPPLY_CHAIN: Record<string, string> = {
   artifacts: 'Artifacts',
 };
 
-const DEVELOPER: Record<string, string> = {
-  cli: 'CLI',
-  sdk: 'SDK',
-  mcp: 'MCP',
-};
-
 function sentence(segment: string): string {
   return segment.charAt(0).toUpperCase() + segment.slice(1);
 }
@@ -33,8 +27,6 @@ function trail(
     return [{ label: 'Overview', path: '/overview' }];
 
   if (path === '/auth/passkeys') return [{ label: 'Passkeys' }];
-  if (path === '/terminal')
-    return [{ label: 'Crew', path: '/mate' }, { label: 'Terminal' }];
   if (path === '/agents') return [{ label: 'Agents', path: '/agents' }];
 
   const settings = settingsRoute(path);
@@ -68,11 +60,6 @@ function trail(
     return crumbs;
   }
 
-  const developer = DEVELOPER[rest[0] ?? ''];
-  if (head === 'developer' && developer !== undefined && rest.length === 1) {
-    return [{ label: developer, path }];
-  }
-
   if (head === 'mate') {
     if (rest[0] === 'automations' && rest[1]) {
       return [
@@ -85,9 +72,7 @@ function trail(
       return [{ label: 'Agents', path: '/agents' }, { label: 'Automations' }];
     if (
       rest.length === 1 &&
-      (rest[0] === 'sessions' ||
-        rest[0] === 'analytics' ||
-        rest[0] === 'workflows')
+      (rest[0] === 'sessions' || rest[0] === 'analytics')
     ) {
       return [{ label: 'Crew', path: '/mate' }, { label: sentence(rest[0]) }];
     }
