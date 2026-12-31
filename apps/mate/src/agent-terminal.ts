@@ -6,8 +6,16 @@ import { connectRex } from '@repo/rex-client';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import type { AgentDefinition } from './agents.ts';
-import { radioOrigin, reloadKiosk } from './rex-tool.ts';
 import { fleetSocket } from './web-rex.ts';
+
+const radioOrigin = 'http://radiopi0.lolwtf.ca:8077';
+const reloadKiosk = [
+  `code=$(curl -qfsS --max-time 5 -o /dev/null -w '%{http_code}' ${radioOrigin}/studio)`,
+  'test "$code" = 200',
+  'systemctl is-active --quiet cage-tty1.service',
+  'sudo -n systemctl try-restart cage-tty1.service',
+  'systemctl is-active cage-tty1.service',
+].join(' && ');
 
 type Grants = NonNullable<AgentDefinition['terminalHosts']>;
 const request = z.strictObject({

@@ -28,6 +28,7 @@ import {
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
   COMPLETION_SUMMARY,
+  CONTINUATION_POLICY,
   resolvePolicy,
   WEB_HANDOFF,
   WEB_NARRATION,
@@ -263,6 +264,7 @@ export async function loadPromptSource(options: ProfileOptions) {
         '2. Environment & Harness': [
           search,
           preamble,
+          CONTINUATION_POLICY,
           !subagent &&
             'Replies post as Markdown. Short web work labels do not post as ordinary replies.',
           names.length > 0 &&
@@ -277,13 +279,16 @@ export async function loadPromptSource(options: ProfileOptions) {
             grants.github &&
             !custom &&
             'The deployment checkout is shallow. Commits use the configured app identity and are unsigned. Push authorized work worth keeping before the worker is reclaimed.',
+          available.has('recall_thread') &&
+            channel === 'web' &&
+            'If a handoff or summary conflicts with the request, use recall_thread with key current to check the original messages in a private chat.',
           available.has('wake') &&
-            'Use wake to continue the thread after a later check or when a PR’s checks finish. Give a note if special follow-up is needed.',
+            'Use wake for pending checks and rollouts. Record facts and what to check next, not new conditions. Resume the authorized task through verification.',
           siteTools.length > 0 &&
             promptBlock(
               'Site artifacts',
               profile.privateSiteTools?.length
-                ? 'Use your own agent identity. Site Access determines which sites you can read or edit. Read before editing. Get explicit owner approval for the specific live changes before writing. Private previews use their own site names.'
+                ? 'Use your own identity and Site Access grants. Read before editing. For requested live edits, patch the target directly as Editor and verify the result. A private preview has its own name and is not a prerequisite.'
                 : canBuildSite
                   ? KTHX_SITE_GUIDANCE.split('\n').slice(2).join('\n')
                   : 'Use the granted site tools and respect their site-specific authorization.',
@@ -333,7 +338,7 @@ export async function loadPromptSource(options: ProfileOptions) {
                 (communication?.webNarration ??
                   prefs?.toolLabels ??
                   profile.webNarration ??
-                  true) &&
+                  COMMUNICATION_DEFAULTS.toolLabels) &&
                 WEB_NARRATION,
               showWebRules &&
                 (communication?.webHandoff ??

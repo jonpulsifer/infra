@@ -2231,6 +2231,130 @@ describe('profiles', () => {
       );
     },
   );
+  test('private inspection matches the tools in a non-editable studio turn and reads only site roles', async () => {
+    const model = faux();
+    const profiles = new Map(profilesFor(model.setup));
+    const id = 'disco-studio';
+    const verify = 'kthx_crewVerifyAgent';
+    const host = 'homepi4.example.ts.net';
+    const files = ['site_read_files', 'site_write_files'];
+    const registry = new AgentRegistry([], null);
+    const roster = initialRoster();
+    roster.entries[id] = {
+      capabilities: scopedCapabilities(),
+      definition: {
+        prompt: 'private instructions',
+        setup: '',
+        skills: [],
+        tools: files,
+        repositories: [{ name: 'example/studio', access: 'read-write' }],
+        terminalHosts: [{ host, access: 'radio' }],
+        radioPublishing: true,
+      },
+    };
+    registry.loadRoster(roster);
+    const studio = registry.profiles.get(id)!;
+    profiles.set(id, { ...profiles.get('short')!, profile: studio });
+    const operator = profiles.get('operator')!;
+    profiles.set('operator', {
+      ...operator,
+      profile: { ...operator.profile, personalChat: true },
+    });
+    const access = {
+      profiles: new Map([[id, studio]]),
+      person: {
+        id: 'u1',
+        profile: 'operator',
+        ownerLogin: 'owner@example.test',
+        agentAccess: { all: true, ids: [] },
+      },
+      admin: {
+        canManageAgents: () => true,
+        isSuperAdmin: () => true,
+        isAdmin: () => true,
+        crewOperator: () => 'operator',
+        isScopedAgent: () => false,
+        scopedOptions: () => ({ tools: files }),
+      },
+    } as unknown as CrewAccess;
+    const lookups: unknown[] = [];
+    const built = build(model, {
+      profiles,
+      members: new MemoryMemberStore(),
+      terminalTargets: () => [host],
+      activePerson: (_, id) => id,
+      resolvePerson: () => access.person,
+      crewAccess: () => access,
+      personLogin: () => 'owner@example.test',
+      radio: {
+        tool: () => {
+          throw Error('unexpected approval tool');
+        },
+        publishingTool: () => ({
+          name: 'radio_folly',
+          description: 'test',
+          parameters: Type.Object({}),
+          execute: async () => ({ output: [] }),
+        }),
+      },
+      kthxSites: {
+        listSites: async (caller: unknown, scope: string) => {
+          lookups.push({ caller, scope });
+          return {
+            items: [
+              { name: 'radio-folly', role: 'editor', owner: 'private owner' },
+            ],
+            next: null,
+          };
+        },
+      } as unknown as PiBrainDeps['kthxSites'],
+    });
+    const ref: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(ref, 'operator', 'u1');
+    const { session } = await opened(built, ref);
+    const sink = new Recorder();
+    model.script(tool(verify, { id, site: 'radio-folly' }), (ctx) =>
+      fauxAssistantMessage(toolText(ctx.messages, `call-${verify}`)),
+    );
+    await built.brain.prompt(session, 'verify', sink, {
+      ...ASKER,
+      crewOwner: true,
+    });
+    expect(lookups).toEqual([
+      {
+        caller: {
+          ownerLogin: 'disco-studio-agent@kthx.dev',
+          principalKind: 'agent',
+          role: 'member',
+        },
+        scope: 'accessible',
+      },
+    ]);
+    expect(sink.text).not.toContain('private instructions');
+    expect(sink.text).not.toContain('private owner');
+    const report = JSON.parse(sink.text);
+    expect(report).toMatchObject({
+      id,
+      editable: false,
+      identity: 'disco-studio-agent@kthx.dev',
+      siteRole: 'editor',
+      radio: 'direct',
+    });
+    expect(report.privateWebTools).toContain('radio_reload_ui');
+    expect(report.privateWebTools).toContain('radio_playback');
+    expect(report.privateWebTools).toContain('radio_folly');
+    expect(report.privateWebTools).toContain('site_write_files');
+    expect(report.privateWebTools).not.toContain('rex_run');
+    const chat: ThreadRef = { ...thread(), channel: 'web' };
+    await built.store.create(chat, id, 'u1');
+    const actual = await opened(built, chat, id);
+    const asked = seen(model);
+    await built.brain.prompt(actual.session, 'check', new Recorder(), {
+      ...ASKER,
+      crewOwner: true,
+    });
+    expect(report.privateWebTools.sort()).toEqual(asked[0]?.tools);
+  });
   const workspaces = ['empty', 'repository'];
   test.each(workspaces)('Disco: %s workspace', async (workspace) => {
     const withRepo = workspace === 'repository';
@@ -2296,10 +2420,9 @@ describe('profiles', () => {
     const asked = seen(model);
     await built.brain.prompt(session, 'check', new Recorder(), ASKER);
     expect(asked[0]?.tools).toContain('site_export_wav');
-    expect(asked[0]?.tools).toContain('radio_reload_ui');
+    expect(asked[0]?.tools).not.toContain('radio_reload_ui');
     expect(asked[0]?.tools).not.toContain('rex_run');
     expect(asked[0]?.tools).not.toContain('bash');
-    let reloads = 0;
     for (const step of ['alias', 'owner', 'shared', 'revoked']) {
       if (step === 'shared')
         await members.upsert({
@@ -2315,7 +2438,6 @@ describe('profiles', () => {
           profile: { ...profile, privateSiteTools: [] },
         });
       model.script(
-        tool('radio_reload_ui', {}, step),
         tool(
           'site_export_wav',
           { source: 'preview', worker: 'mix.js', filename: 'vol2/name.wav' },
@@ -2326,16 +2448,8 @@ describe('profiles', () => {
       await built.brain.prompt(session, 'check', new Recorder(), {
         ...ASKER,
         ...(step === 'alias' ? {} : { crewOwner: true }),
-        rex: Object.assign(
-          async () => {
-            reloads++;
-            return 'submitted';
-          },
-          { kiosk: true as const },
-        ),
       });
-      expect(reads).toBe(step === 'alias' ? 0 : 2);
-      expect(reloads).toBe(step === 'alias' ? 0 : 1);
+      expect(reads).toBe(step === 'alias' ? 0 : 1);
     }
   });
   test('audio import composes the scoped write and status grants and rechecks both before lookup', async () => {

@@ -4,7 +4,7 @@ import RexSocket from 'rex-ws';
 import { readWebConfig } from '../src/config.ts';
 import { parsePeople } from '../src/people.ts';
 import { type RexRows, registry } from '../src/rex-hosts.ts';
-import { grantKioskReload, grantRex } from '../src/rex-tool.ts';
+import { grantRex } from '../src/rex-tool.ts';
 import { WebApi, type WebApiDeps } from '../src/web-api.ts';
 import { consoleSockets, dialRex } from '../src/web-rex.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
@@ -250,103 +250,6 @@ test('each tab gets an isolated, fixed destination connection and loses it on re
   }
 });
 
-test('one exact kiosk approval pins homepi4, rechecks after attach and submits only the guarded display action', async () => {
-  const config = { rexHost: host, rexFleetHosts: ['homepi4', 'spore'] };
-  const rows = registry(config).rows;
-  const kiosk = rows.find((r) => r.name === 'homepi4')!;
-  kiosk.name = 'radio';
-  rows.find((r) => r.name === 'spore')!.name = 'homepi4';
-  const targets: string[] = [];
-  const writes: string[] = [];
-  const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: 0,
-    fetch(req, s) {
-      if (
-        !s.upgrade(req, { headers: { 'sec-websocket-protocol': REX_PROTOCOL } })
-      )
-        return new Response(null, { status: 400 });
-    },
-    websocket: {
-      message(ws, raw) {
-        const m = JSON.parse(String(raw));
-        if (m.type === 'hello') {
-          ws.send(
-            JSON.stringify({
-              type: 'welcome',
-              protocol: REX_PROTOCOL,
-              api_revision: m.api_revision,
-            }),
-          );
-          return;
-        }
-        if (m.method === 'block.method') writes.push(m.payload.args.data);
-        const payload =
-          m.method === 'session.create'
-            ? {
-                session_id: 'test',
-                initial_windows: [{ block_ids: ['display'] }],
-              }
-            : {};
-        ws.send(JSON.stringify({ type: 'response', id: m.id, payload }));
-      },
-    },
-  });
-  try {
-    let allowed = true;
-    const grant = (text = '/reload-radio') =>
-      grantKioskReload(
-        text,
-        config,
-        () => rows,
-        () => allowed,
-        (target) => {
-          targets.push(target);
-          return new RexSocket(
-            server.url.href.replace('http:', 'ws:'),
-            REX_PROTOCOL,
-          );
-        },
-      );
-    for (const text of [
-      '/rex @homepi4 pwd',
-      '/reload-radio now',
-      'please /reload-radio',
-      '/reload-radio\nls',
-    ])
-      expect(grant(text)).toBeUndefined();
-    const signal = AbortSignal.timeout(5000);
-    const revoked = grant()!;
-    kiosk.enabled = false;
-    expect(grant()).toBeUndefined();
-    await expect(revoked(signal)).rejects.toThrow('expired');
-    kiosk.enabled = true;
-    await expect(
-      grant()!(signal, async () => {
-        allowed = false;
-      }),
-    ).rejects.toThrow('expired');
-    expect(writes).toEqual([]);
-    allowed = true;
-    const once = grant()!;
-    expect(once.kiosk).toBe(true);
-    expect(await once(signal, async () => {})).toBe('test');
-    await expect(once(signal)).rejects.toThrow('expired');
-    expect(targets).toEqual([
-      'homepi4.example.ts.net',
-      'homepi4.example.ts.net',
-    ]);
-    expect(writes).toHaveLength(1);
-    expect(writes[0]).toContain('http://radiopi0.lolwtf.ca:8077/studio');
-    expect(writes[0]).toContain(
-      '&& sudo -n systemctl try-restart cage-tty1.service',
-    );
-    expect(writes[0]).not.toMatch(/radio-folly.service|\/cmd\/|reboot|ssh /);
-  } finally {
-    await server.stop(true);
-  }
-});
-
 test('web approval binds one exact /rex line and cannot be replayed, inferred or used after revocation', async () => {
   const signal = new AbortController().signal;
   let authorized = true;
@@ -364,6 +267,9 @@ test('web approval binds one exact /rex line and cannot be replayed, inferred or
   for (const text of [
     'ls',
     'mention /rex ls',
+    '/reload-radio',
+    '/reload-radio now',
+    '/reload-radio\nls',
     '/rex @tallboy pwd',
     '/rex @other pwd',
     '/rex  ',

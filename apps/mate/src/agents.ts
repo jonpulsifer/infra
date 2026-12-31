@@ -733,7 +733,8 @@ const AGENT_SETTINGS = {
   'communication.toolLabels': {
     label: 'Tool labels',
     description:
-      'Explain the purpose of related tool calls in web chat before they run. Disable for less narration, or leave unset to inherit the web narration setting unless the session overrides it.',
+      'Label related tool calls in web chat. Leave unset to inherit web narration. Session overrides take precedence.',
+    defaultValue: String(COMMUNICATION_DEFAULTS.toolLabels),
   },
   'communication.decisionMarker': {
     label: 'Decision marker',

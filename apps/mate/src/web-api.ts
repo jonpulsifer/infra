@@ -81,7 +81,7 @@ import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
 import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
 import { fleetHosts, RexHosts, registry } from './rex-hosts.ts';
-import { grantKioskReload, grantRex, type RexGrant } from './rex-tool.ts';
+import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
 import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
@@ -3079,20 +3079,7 @@ export class WebApi {
       !fromCrew(request)
     )
       return;
-    if (profile === RADIO_PROFILE) {
-      if (
-        body.image ||
-        body.images?.length ||
-        !this.directOwner(person, request)
-      )
-        return;
-      return grantKioskReload(
-        text,
-        this.deps,
-        () => this.rexRegistry().rows,
-        () => this.canUseRex(person),
-      );
-    }
+    if (profile === RADIO_PROFILE) return;
     return grantRex(
       text,
       () => this.rexRegistry().rows,

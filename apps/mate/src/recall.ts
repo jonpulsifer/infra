@@ -101,7 +101,8 @@ export function privateRecall(
   return {
     threads: async (since, until, limit) =>
       (await authorized())?.threads(since, until, limit) ?? [],
-    messages: async (id) => (await authorized())?.messages(id) ?? null,
+    messages: async (id) =>
+      (await authorized())?.messages(id === 'current' ? key : id) ?? null,
   };
 }
 
@@ -189,6 +190,13 @@ export class PostgresRecallSource implements RecallSource {
 export function entryMessages(record: string): Message[] {
   try {
     const entry = JSON.parse(record) as Partial<EntryRecord>;
+    if (
+      entry.kind === 'pi.compaction' ||
+      entry.kind === 'pi.reset' ||
+      entry.kind === 'mate.wake' ||
+      entry.kind === 'mate.resume'
+    )
+      return [];
     return Array.isArray(entry.model) ? [...entry.model] : [];
   } catch {
     return [];
@@ -228,9 +236,12 @@ export function renderTranscript(messages: readonly Message[]): string {
   const lines: string[] = [];
   for (const message of messages) {
     switch (message.role) {
-      case 'user':
-        lines.push(`owner: ${clip(textOf(message.content), MESSAGE_CHARS)}`);
+      case 'user': {
+        const text = textOf(message.content);
+        const author = /^⏰ (wake|PR)\b/.test(text) ? 'reminder' : 'owner';
+        lines.push(`${author}: ${clip(text, MESSAGE_CHARS)}`);
         break;
+      }
       case 'assistant':
         for (const block of message.content) {
           if (block.type === 'text') {
@@ -371,7 +382,10 @@ const THREADS_PARAMETERS = Type.Object({
 });
 
 const THREAD_PARAMETERS = Type.Object({
-  key: Type.String({ description: 'A thread key from recall_threads.' }),
+  key: Type.String({
+    description:
+      'A thread key from recall_threads, or current to check original messages in this private thread.',
+  }),
   page: Type.Optional(
     Type.Integer({
       minimum: 1,

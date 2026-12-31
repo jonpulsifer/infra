@@ -11,7 +11,6 @@ import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AUDIO_LIMIT, audioReceipt, audioSeconds } from './audio-import.ts';
 import { RADIO_PRINCIPAL } from './radio.ts';
-import type { RexGrant } from './rex-tool.ts';
 import type { KthxSitesClient } from './site-tools.ts';
 
 const station = 'radio-folly';
@@ -29,7 +28,6 @@ const request = z.strictObject({
   track: z.number().int().min(0).max(255).optional(),
   filename: z.string().regex(/^vol2\/[a-z0-9][a-z0-9_-]{0,99}\.wav$/),
 });
-const empty = z.strictObject({});
 const chunkBytes = 4 * 1024 * 1024;
 const runner = `
 const source = await new Response(Deno.stdin.readable).text();
@@ -109,12 +107,11 @@ const fail = (text: string) => ({
   isError: true,
   output: [{ type: 'text' as const, text }],
 });
-export function discoTools(
+export function siteExportWav(
   sites: Pick<KthxSitesClient, 'readFiles' | 'importAudio'>,
   env: () => ExecutionEnv | undefined,
-  approval: () => RexGrant | undefined,
   guard: (api: ToolExecutionApi, context: Context) => () => Promise<void>,
-): ToolRegistration[] {
+): ToolRegistration {
   const destination = async (path: string) => {
     const before = await sites.readFiles(caller, station, [path], true);
     check(
@@ -125,111 +122,66 @@ export function discoTools(
     );
     return before;
   };
-  return [
-    {
-      name: 'site_export_wav',
-      description:
-        'With explicit owner approval export an existing private site’s self-contained JS Web Worker to a NEW radio-folly vol2/name.wav. Worker must post {wav: ArrayBuffer}. Supply track only for workers expecting a zero-based index. No generation, overwrite or playlist changes. Export one at a time.',
-      parameters: z.toJSONSchema(request) as TSchema,
-      replay: 'unsafe',
-      execute: async (params, api, context) => {
-        const { source, worker, filename, track } = request.parse(params);
-        const authorize = guard(api, context);
+  return {
+    name: 'site_export_wav',
+    description:
+      'Export an existing private site’s self-contained JS Web Worker to a NEW radio-folly vol2/name.wav. Worker must post {wav: ArrayBuffer}. Supply track only for workers expecting a zero-based index. No generation, overwrite or playlist changes. Export one at a time.',
+    parameters: z.toJSONSchema(request) as TSchema,
+    replay: 'unsafe',
+    execute: async (params, api, context) => {
+      const { source, worker, filename, track } = request.parse(params);
+      const authorize = guard(api, context);
+      await authorize();
+      let failure = 'Radio Folly must be household with Editor access.';
+      try {
+        const before = await destination(filename);
+        if (before.files.length)
+          return fail('File already exists. No replacement allowed.');
+        failure =
+          'Private source worker unavailable. Check Viewer access and the JS path.';
+        const read = () => sites.readFiles(caller, source, [worker], true);
+        const snapshot = await read();
+        const file = snapshot.files[0];
+        check(
+          snapshot.name === source &&
+            snapshot.visibility === 'private' &&
+            snapshot.generation &&
+            snapshot.files.length === 1 &&
+            file?.path === worker &&
+            file.encoding === 'utf8' &&
+            file.content &&
+            Buffer.byteLength(file.content) <= 65536,
+        );
         await authorize();
-        let failure = 'Radio Folly must be household with Editor access.';
-        try {
-          const before = await destination(filename);
-          if (before.files.length)
-            return fail('File already exists. No replacement allowed.');
-          failure =
-            'Private source worker unavailable. Check Viewer access and the JS path.';
-          const read = () => sites.readFiles(caller, source, [worker], true);
-          const snapshot = await read();
-          const file = snapshot.files[0];
-          check(
-            snapshot.name === source &&
-              snapshot.visibility === 'private' &&
-              snapshot.generation &&
-              snapshot.files.length === 1 &&
-              file?.path === worker &&
-              file.encoding === 'utf8' &&
-              file.content &&
-              Buffer.byteLength(file.content) <= 65536,
-          );
-          await authorize();
-          failure =
-            'WAV export failed. Check the self-contained worker, track, format, duration and 32 MiB limit.';
-          const sandbox = env();
-          check(sandbox && sites.importAudio);
-          const bytes = await renderWav(sandbox, context, file.content, track);
-          const seconds = audioSeconds(bytes, filename);
-          failure = 'Source or permission changed during export.';
-          await authorize();
-          const latest = await read();
-          check(
-            latest.generation === snapshot.generation &&
-              latest.visibility === 'private' &&
-              latest.files[0]?.content === file.content,
-          );
-          await authorize();
-          failure =
-            'Write not verified. Inspect the destination before retrying.';
-          const saved = await sites.importAudio(
-            caller,
-            station,
-            filename,
-            bytes,
-            before.generation,
-            context.abortSignal ?? undefined,
-          );
-          return audioReceipt(before, saved, filename, bytes, seconds);
-        } catch {
-          return fail(failure);
-        }
-      },
+        failure =
+          'WAV export failed. Check the self-contained worker, track, format, duration and 32 MiB limit.';
+        const sandbox = env();
+        check(sandbox && sites.importAudio);
+        const bytes = await renderWav(sandbox, context, file.content, track);
+        const seconds = audioSeconds(bytes, filename);
+        failure = 'Source or permission changed during export.';
+        await authorize();
+        const latest = await read();
+        check(
+          latest.generation === snapshot.generation &&
+            latest.visibility === 'private' &&
+            latest.files[0]?.content === file.content,
+        );
+        await authorize();
+        failure =
+          'Write not verified. Inspect the destination before retrying.';
+        const saved = await sites.importAudio(
+          caller,
+          station,
+          filename,
+          bytes,
+          before.generation,
+          context.abortSignal ?? undefined,
+        );
+        return audioReceipt(before, saved, filename, bytes, seconds);
+      } catch {
+        return fail(failure);
+      }
     },
-    {
-      name: 'radio_reload_ui',
-      replay: 'unsafe',
-      parameters: z.toJSONSchema(empty) as TSchema,
-      description:
-        'Legacy owner shortcut only for an exact /reload-radio message. Do not ask for a slash command. For autonomous refresh, enable homepi4 display access under Agents → Access.',
-      execute: async (params, api, context) => {
-        empty.parse(params);
-        const authorize = guard(api, context);
-        const grant = approval();
-        if (!grant?.kiosk)
-          return fail(
-            'Display access not granted. Enable homepi4 display access under Agents → Access.',
-          );
-        const recheck = async () => {
-          await authorize();
-          await destination('index.html');
-          await authorize();
-        };
-        await recheck();
-        try {
-          await grant(
-            AbortSignal.any([
-              AbortSignal.timeout(30000),
-              ...(context.abortSignal ? [context.abortSignal] : []),
-            ]),
-            recheck,
-          );
-          return {
-            output: [
-              {
-                type: 'text',
-                text: 'Submitted a homepi4 display refresh. Check Terminal for completion. No playback command sent.',
-              },
-            ],
-          };
-        } catch {
-          return fail(
-            'Could not confirm submission. Check Terminal. Do not retry automatically.',
-          );
-        }
-      },
-    },
-  ];
+  };
 }

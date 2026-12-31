@@ -62,7 +62,7 @@ import { type Person, type ThreadRef, threadKey } from './channel.ts';
 import { type Clock, type Handle, systemClock } from './clock.ts';
 import { inspectInput, type PromptObservation } from './context-size.ts';
 import { type CrewAccess, crewTools } from './crew-mcp.ts';
-import { discoTools } from './disco.ts';
+import { siteExportWav } from './disco.ts';
 import { narrowSitePolicy } from './github-policy.ts';
 import { handoffTool } from './handoff.ts';
 import {
@@ -105,6 +105,7 @@ import {
   runProfile,
   sweepable,
 } from './profiles.ts';
+import { CHECKPOINT_GUIDANCE } from './prompt-defaults.ts';
 import {
   RADIO_PRINCIPAL,
   RADIO_PROFILE,
@@ -438,7 +439,18 @@ export function withSession(
         ...options,
         sessionId: `${sessionId}:compact:${options?.sessionId ?? ''}`,
       };
-      const first = await models.completeSimple(model, context, request);
+      const checkpoint = (retry = ''): ModelContext => ({
+        ...context,
+        messages: context.messages.map((message, index) =>
+          index === 0 && message.role === 'system'
+            ? {
+                ...message,
+                content: `${message.content}\n\n${CHECKPOINT_GUIDANCE}${retry}`,
+              }
+            : message,
+        ),
+      });
+      const first = await models.completeSimple(model, checkpoint(), request);
       const incomplete =
         first.stopReason === 'length' ||
         first.stopReason === 'toolUse' ||
@@ -450,17 +462,9 @@ export function withSession(
       if (!incomplete || options?.signal?.aborted) return first;
       return models.completeSimple(
         model,
-        {
-          ...context,
-          messages: context.messages.map((message, index) =>
-            index === 0 && message.role === 'system'
-              ? {
-                  ...message,
-                  content: `${message.content}\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.`,
-                }
-              : message,
-          ),
-        },
+        checkpoint(
+          '\n\nMake the checkpoint concise. Prioritize unfinished work, exact next steps, and verification still owed. Output only the checkpoint.',
+        ),
         { ...request, reasoning: undefined },
       );
     }) satisfies Models['completeSimple'],
@@ -840,6 +844,7 @@ export class PiBrain implements Brain {
         turn,
         images.length ? [{ type: 'text', text: input }, ...images] : input,
         profile,
+        context.wake ? 'mate.wake' : undefined,
       );
       if (typeof admitted !== 'number') return admitted;
       if (tb.workspaceReset) {
@@ -891,7 +896,13 @@ export class PiBrain implements Brain {
         const input = `${resetNote(reset)}
 
 Continue only the interrupted request from the saved conversation. Check the actual state and results of any interrupted actions before making changes. Never repeat an action with uncertain effects. If the request or outcome cannot be verified, pause and ask for clarification.`;
-        const admitted = await this.admit(tb, turn, input, tb.profile);
+        const admitted = await this.admit(
+          tb,
+          turn,
+          input,
+          tb.profile,
+          'mate.resume',
+        );
         if (typeof admitted !== 'number') return admitted;
         tb.workspaceReset = null;
         this.write(tb.key, { workspaceReset: null });
@@ -1348,13 +1359,19 @@ Continue only the interrupted request from the saved conversation. Check the act
     turn: Turn,
     input: UserInput,
     profile: BrainProfile,
+    kind?: 'mate.wake' | 'mate.resume',
   ): Promise<SubmissionId | PromptResult> {
     for (let attempt = 0; ; attempt++) {
       turn.live = true;
       try {
         const submission = await this.pi(() =>
           tb.root.submit(
-            { type: 'input', content: input, whenBusy: 'reject' },
+            {
+              type: 'input',
+              content: input,
+              whenBusy: 'reject',
+              ...(kind && { entry: { kind } }),
+            },
             CTX,
           ),
         );
@@ -2026,7 +2043,11 @@ Continue only the interrupted request from the saved conversation. Check the act
         createdAt: 0,
         updatedAt: 0,
       },
-    ).flatMap((ext) => ext.tools?.map((tool) => tool.name) ?? []);
+    ).flatMap(
+      (ext) =>
+        ext.tools?.filter((tool) => !tool.deferred).map((tool) => tool.name) ??
+        [],
+    );
   }
 
   private installExtensions(
@@ -2479,6 +2500,11 @@ Continue only the interrupted request from the saved conversation. Check the act
                 return;
               return {
                 ...access,
+                preview: (agent) => ({
+                  identity: this.identityEmailForRow(agent, current),
+                  tools: this.previewTools(agent, 'web', asker),
+                }),
+                sites: this.deps.kthxSites,
                 thread: current.key,
                 turnKey: turn.leaseStop.signal,
               };
@@ -2551,6 +2577,25 @@ Continue only the interrupted request from the saved conversation. Check the act
             human,
           )
         : [];
+    const scoped = profile.privateSiteTools !== undefined;
+    const connectorAccess = (person: string, name: string) => {
+      const access = this.deps.crewAccess?.(person);
+      if (
+        !access ||
+        access.person.id !== person ||
+        !managesConnectors(access.admin, access.person)
+      )
+        return;
+      const { admin } = access;
+      if (
+        (scoped || name === RADIO_TOOL) &&
+        ((admin.crewOperator &&
+          admin.crewOperator() !== access.person.profile) ||
+          !admin.scopedOptions?.(access.person).tools.includes(name))
+      )
+        return;
+      return access;
+    };
     const studio = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
@@ -2577,14 +2622,10 @@ Continue only the interrupted request from the saved conversation. Check the act
         this.identityEmailForRow(agent, current) !== RADIO_PRINCIPAL
       )
         return false;
-      const access = this.deps.crewAccess?.(current.person);
-      return !!(
-        access &&
-        access.person.id === current.person &&
-        managesConnectors(access.admin, access.person) &&
-        access.admin.isScopedAgent?.(RADIO_PROFILE) &&
-        access.admin.scopedOptions?.(access.person).tools.includes(RADIO_TOOL)
-      );
+      return !!connectorAccess(
+        current.person,
+        RADIO_TOOL,
+      )?.admin.isScopedAgent?.(RADIO_PROFILE);
     };
     const radio = profile.radio
       ? this.deps.radio?.tool(
@@ -2638,35 +2679,19 @@ Continue only the interrupted request from the saved conversation. Check the act
         (current.visibility ?? 'private') !== 'private'
       )
         return false;
-      const access = this.deps.crewAccess?.(current.person);
-      return (
-        access &&
-        access.person.id === current.person &&
-        managesConnectors(access.admin, access.person) &&
-        (siteTools.includes(tool)
-          ? agent.privateSiteTools?.includes(name) &&
+      const access = connectorAccess(current.person, name);
+      if (!access) return false;
+      return siteTools.includes(tool)
+        ? agent.privateSiteTools?.includes(name) &&
             !agent.team &&
             !agent.personalChat &&
             authorizationId(agent) === agent.id &&
             human === this.deps.personLogin?.(current.person) &&
             this.identityEmailForRow(agent, current) ===
               this.identityEmailForRow(profile, row)
-          : (authorizationId(agent) === access.person.profile &&
-              lists(agent, name)) ||
-            agent.privateMcp?.includes(name))
-      );
-    };
-    const scoped = profile.privateSiteTools !== undefined;
-    const scopeAllows = (name: string) => {
-      if (!scoped) return true;
-      const owner = row.person ? this.deps.crewAccess?.(row.person) : undefined;
-      return !!(
-        owner &&
-        owner.person.id === row.person &&
-        (!owner.admin.crewOperator ||
-          owner.admin.crewOperator() === owner.person.profile) &&
-        owner.admin.scopedOptions?.(owner.person).tools.includes(name)
-      );
+        : (authorizationId(agent) === access.person.profile &&
+            lists(agent, name)) ||
+            agent.privateMcp?.includes(name);
     };
     const tools = [
       ...siteTools,
@@ -2678,9 +2703,7 @@ Continue only the interrupted request from the saved conversation. Check the act
           profile.privateMcp?.includes(tool.name),
       ),
     ];
-    const selected = tools.filter(
-      (tool) => allowed(row, profile, tool) && scopeAllows(tool.name),
-    );
+    const selected = tools.filter((tool) => allowed(row, profile, tool));
     const write = siteTools.find(
       (t) => t.name === 'site_write_files' && selected.includes(t),
     );
@@ -2704,8 +2727,7 @@ Continue only the interrupted request from the saved conversation. Check the act
               current?.sessionId !== row.sessionId ||
               current.automationOrigin ||
               current.archived ||
-              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool)) ||
-              !scopeAllows(tool.name))
+              (elevenLabs && !this.deps.mcp?.ownerTools?.().includes(tool)))
           )
             throw Error('Private owner grant required');
           if (
@@ -2784,9 +2806,6 @@ Continue only the interrupted request from the saved conversation. Check the act
         ),
       );
     }
-    const hasKiosk = profile.terminalHosts?.some(
-      (g) => g.access === 'kiosk' || g.access === 'radio',
-    );
     const read = siteTools.find(
       (t) => t.name === 'site_read_files' && selected.includes(t),
     );
@@ -2800,10 +2819,9 @@ Continue only the interrupted request from the saved conversation. Check the act
       !row.spaceId
     ) {
       registrations.push(
-        ...discoTools(
+        siteExportWav(
           sites,
           () => this.threads.get(row.key)?.executor.env,
-          () => this.threads.get(row.key)?.turn?.rex,
           (api, context) => {
             const authorize = guard([read, write], api.conversationId, context);
             return async () => {
@@ -2816,7 +2834,7 @@ Continue only the interrupted request from the saved conversation. Check the act
                 throw Error('Private studio required');
             };
           },
-        ).filter((t) => !hasKiosk || t.name !== 'radio_reload_ui'),
+        ),
       );
     }
     return [...registrations, ...this.agentActions(row, profile)];

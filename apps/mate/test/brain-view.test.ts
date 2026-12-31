@@ -228,14 +228,26 @@ test.each([true, false])(
     models.setProvider(provider.provider);
     provider.setResponses([
       fauxAssistantMessage('First answer'),
-      (_context, options) => {
+      (context, options) => {
         expect(options?.sessionId).toStartWith('thread:compact:');
+        expect(JSON.stringify(context.messages[0])).toContain(
+          'quote the user’s still-applicable decisions',
+        );
+        expect(JSON.stringify(context.messages[0])).toContain(
+          'automated wakes',
+        );
+        expect(JSON.stringify(context.messages)).toContain(
+          'Merge and carry on',
+        );
         return fauxAssistantMessage('Incomplete summary', {
           stopReason: 'length',
         });
       },
       (context, options) => {
         expect(options?.reasoning).toBeUndefined();
+        expect(JSON.stringify(context.messages[0])).toContain(
+          'Record corrections and revocations',
+        );
         expect(JSON.stringify(context.messages)).toContain(
           'Prioritize unfinished work',
         );
@@ -305,7 +317,7 @@ test.each([true, false])(
         },
       });
       const first = await root.submit(
-        { type: 'input', content: 'First question' },
+        { type: 'input', content: 'Merge and carry on' },
         ctx,
       );
       expect((await first.wait(ctx)).status).toBe('done');

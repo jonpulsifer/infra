@@ -184,6 +184,89 @@ test('automation listing includes non-scoped jobs without exposing prompts or ac
   await expect(command(undefined, name, {})).rejects.toThrow();
 });
 
+test('verification respects run access, site scope, live revocation and lookup failures', async () => {
+  const profile = {
+    id: 'studio',
+    mode: 'interactive',
+    siteAccess: { allowedSites: ['music'], maxRole: 'viewer' },
+    prompt: 'private',
+  };
+  let reads = 0;
+  let offline = false;
+  const access = {
+    person: {
+      id: 'jo',
+      profile: 'operator',
+      ownerLogin: 'jo@example.test',
+      agentAccess: { all: false, ids: ['studio'] },
+    },
+    admin: {
+      crewOperator: () => 'operator',
+      isAdmin: () => true,
+      isSuperAdmin: () => true,
+      canManageAgents: () => true,
+      isScopedAgent: () => false,
+    },
+    profiles: new Map([
+      ['studio', profile],
+      ['hidden', { ...profile, id: 'hidden' }],
+    ]),
+    preview: () => ({
+      identity: 'studio-agent@example.test',
+      tools: ['site_read_files'],
+    }),
+    sites: {
+      listSites: async (_: unknown, scope: string, after?: string) => {
+        reads++;
+        if (offline) throw Error('private error');
+        return scope === 'accessible' && after === '1'
+          ? { items: [{ name: 'music', role: 'editor' }], next: null }
+          : { items: [], next: '1' };
+      },
+    },
+  } as unknown as CrewAccess;
+  const verify = (site: string, id = 'studio') =>
+    command(access, 'kthx_crewVerifyAgent', { id, site });
+  expect(await command(access, 'kthx_crewList', {})).toMatchObject({
+    inspectable: ['studio'],
+  });
+  await expect(verify('music', 'hidden')).rejects.toThrow();
+  await expect(verify('music', 'missing')).rejects.toThrow();
+  expect(await verify('other')).toMatchObject({ siteRole: 'none' });
+  expect(reads).toBe(0);
+  const inspect = (who?: CrewAccess) =>
+    crewTools(() => who)
+      .find((t) => t.name === 'kthx_crewVerifyAgent')!
+      .execute(
+        { id: 'hidden' },
+        { conversationId: ROOT_CONVERSATION_ID } as never,
+        {} as never,
+      );
+  expect(await inspect()).toMatchObject({
+    isError: true,
+    output: [{ text: expect.stringContaining('direct owner turn') }],
+  });
+  expect(await inspect(access)).toMatchObject({
+    isError: true,
+    output: [{ text: expect.stringContaining('inspectable IDs') }],
+  });
+  expect(await verify('music')).toMatchObject({
+    editable: false,
+    siteRole: 'viewer',
+  });
+  expect(reads).toBe(2);
+  offline = true;
+  expect(await verify('music')).toMatchObject({ siteRole: 'unknown' });
+  await expect(
+    command(
+      access,
+      'kthx_crewVerifyAgent',
+      { id: 'studio', site: 'music' },
+      async () => undefined,
+    ),
+  ).rejects.toThrow('Access changed');
+});
+
 test('GitHub inspection projects only live policy for runnable profiles', async () => {
   const profile = {
     id: 'janitor',
