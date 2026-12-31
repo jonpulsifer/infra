@@ -232,7 +232,7 @@ spec:
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
       reloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people,crew-radio-reader
-      podReloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people
+      podReloadSecrets: crew-discord,crew-github-app,crew-sandbox-ssh-rsa,crew-sandbox-talos,crew-assistant-db-app,crew-assistant-db-ca,crew-people,crew-radio-reader
       ports:
         http: 8080
         web: 8081
