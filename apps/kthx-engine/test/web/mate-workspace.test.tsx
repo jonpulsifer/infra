@@ -725,17 +725,12 @@ describe('MateScreen mounted interactions', () => {
     });
   });
 
-  test('submits personal chat unqualified and keeps Agent and Team targets distinct', async () => {
+  test('submits personal chat unqualified and allows switching to named agents', async () => {
     storage.set('kthx.default-agent:jon', 'reviewer');
     const edits: unknown[] = [];
-    const proposals: unknown[] = [];
     const bodies: unknown[] = [];
     globalThis.fetch = (async (input, init) => {
       const path = String(input);
-      if (path === '/api/mate/memories') {
-        proposals.push(JSON.parse(String(init?.body)));
-        return Response.json({ pending: true });
-      }
       if (path === '/api/mate/chat-identity') {
         if (init?.method === 'PUT') {
           const edit = JSON.parse(String(init.body));
@@ -751,15 +746,9 @@ describe('MateScreen mounted interactions', () => {
       if (path === '/api/mate/me') {
         return Response.json({
           person: { id: 'jon', name: 'Jon', profile: 'reviewer', voice: false },
-          profiles: ['reviewer', 'team_docs'],
+          profiles: ['reviewer'],
           personalProfile: { id: 'internal-chat', personalChat: true },
-          profileNames: { reviewer: 'Docs reviewer', team_docs: 'Docs' },
-          teamTargets: {
-            team_docs: {
-              coordinator: 'Reviewer',
-              description: 'Check the docs',
-            },
-          },
+          profileNames: { reviewer: 'Docs reviewer' },
           profileDescriptions: { reviewer: 'Reviews documentation' },
           profileModels: { reviewer: 'gpt-5' },
         });
@@ -826,11 +815,6 @@ describe('MateScreen mounted interactions', () => {
           }),
         );
       expect(picker.textContent).toBe('Personal chat');
-      await send('/remember Use Atlantic time');
-      expect(proposals).toEqual([
-        { action: 'suggest', text: 'Use Atlantic time' },
-      ]);
-      expect(bodies).toHaveLength(0);
       await send();
       await open();
       const name = all(dom.document.body).find((n) => n.tagName === 'INPUT')!;
@@ -864,21 +848,12 @@ describe('MateScreen mounted interactions', () => {
       await chooseMenuOption(
         picker,
         dom.document.body,
-        'Team · DocsCoordinator: Reviewer · Check the docsDefault model',
-      );
-      expect(picker.textContent).toBe('Team · Docs');
-      expect(byAria('Default agent: Skipper')).toBeTruthy();
-      await send();
-      await chooseMenuOption(
-        picker,
-        dom.document.body,
         'SkipperYour personal assistantDefault model',
       );
       await send();
       expect(bodies).toEqual([
         { text: 'Check the docs' },
         { text: 'Check the docs', profile: 'reviewer' },
-        { text: 'Check the docs', profile: 'team_docs' },
         { text: 'Check the docs' },
       ]);
     } finally {
@@ -1267,64 +1242,6 @@ test('assistant replies do not render an avatar during live turns or in history'
   view = reduce(view, { type: 'final', message });
   expect(render()).not.toContain('data-pose="idle"');
   expect(render()).not.toContain('data-pose="work"');
-});
-
-test('only the latest explicit request for input gets a static handoff', () => {
-  const answer = asMessage({
-    id: 'answer',
-    role: 'assistant',
-    outcome: 'done',
-    text: 'Which environment?',
-  });
-  if (!answer) throw new Error('Invalid fixture');
-  let view = reduce(emptyView(), { type: 'final', message: answer });
-  const render = () =>
-    renderToStaticMarkup(
-      <MessageList view={view} threadId="t" emptyLabel="" />,
-    );
-  const interactive = (text: string, queued = false) =>
-    renderToStaticMarkup(
-      <MessageList
-        view={reduce(emptyView(), {
-          type: 'final',
-          message: { ...answer, text: `${text}\n\nYour move` },
-        })}
-        threadId="t"
-        emptyLabel=""
-        queued={queued}
-        onDecision={() => {}}
-      />,
-    );
-  expect(interactive('Review complete.\n\nConfirm: Deploy staging?')).toMatch(
-    /Review complete.*Deploy staging.*Decline.*Confirm/s,
-  );
-  expect(interactive('Confirm: Deploy staging?', true)).not.toContain(
-    'Decline',
-  );
-  expect(
-    interactive('Question: Which environment?\n- Staging\n- Production'),
-  ).toMatch(/type="radio".*Staging.*Production.*Submit answer/s);
-  expect(interactive('Question: Which branch?')).toContain(
-    'aria-label="Which branch?"',
-  );
-  expect(interactive('Confirm: Deploy?\nNot yet')).toContain('Your move');
-  expect(render()).not.toContain('Your move');
-  view = reduce(view, {
-    type: 'final',
-    message: { ...answer, text: 'Which environment?\n\nYour move' },
-  });
-  expect(render()).toMatch(
-    /Which environment\?.*role="status"[^>]*>Your move</s,
-  );
-  expect(render().match(/Your move/g)).toHaveLength(1);
-  expect(render()).not.toMatch(/ink-wave|ink-swim/);
-  view = reduce(view, { type: 'working' });
-  expect(render()).not.toContain('Your move');
-  view = reduce(view, {
-    type: 'final',
-    message: { ...answer, id: 'next', text: 'All set.' },
-  });
-  expect(render()).not.toContain('Your move');
 });
 
 function ConversationWithByline(props: Parameters<typeof MessageList>[0]) {

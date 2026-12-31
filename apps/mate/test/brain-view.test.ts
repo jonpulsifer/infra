@@ -231,10 +231,7 @@ test.each([true, false])(
       (context, options) => {
         expect(options?.sessionId).toStartWith('thread:compact:');
         expect(JSON.stringify(context.messages[0])).toContain(
-          'quote the user’s still-applicable decisions',
-        );
-        expect(JSON.stringify(context.messages[0])).toContain(
-          'automated wakes',
+          'Only report progress at real milestones or when genuinely blocked.',
         );
         expect(JSON.stringify(context.messages)).toContain(
           'Merge and carry on',
@@ -246,7 +243,7 @@ test.each([true, false])(
       (context, options) => {
         expect(options?.reasoning).toBeUndefined();
         expect(JSON.stringify(context.messages[0])).toContain(
-          'Record corrections and revocations',
+          'Only report progress at real milestones or when genuinely blocked.',
         );
         expect(JSON.stringify(context.messages)).toContain(
           'Prioritize unfinished work',

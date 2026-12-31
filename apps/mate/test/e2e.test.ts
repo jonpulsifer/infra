@@ -585,7 +585,12 @@ describe('profiles', () => {
     'skill_resource',
     'write',
   ];
-  const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
+  const INVESTIGATOR_ORCHESTRATION = [
+    HANDOFF_TOOL,
+    ...SUBAGENT_TOOLS.filter(
+      (name) => name !== 'subagent_run' && name !== 'subagent_spawn',
+    ),
+  ];
   const OPERATOR_ORCHESTRATION = [
     HANDOFF_TOOL,
     ...SUBAGENT_TOOLS,
@@ -608,7 +613,12 @@ describe('profiles', () => {
     'the default binding alone cannot run privileged personal tools',
     async () => {
       const web = testPeopleSide();
-      const { ownerLogin: _owner, ...member } = web.people.get('owner')!;
+      const {
+        ownerLogin: _owner,
+        tier: _tier,
+        admin: _admin,
+        ...member
+      } = web.people.get('owner')!;
       const discord = new SnowflakeDiscord(ME);
       const r = rig();
       let tools: string[] | undefined;

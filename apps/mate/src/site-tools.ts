@@ -778,7 +778,7 @@ export function siteToolsForThread(
   const ensureThreadAccess = async (site: string): Promise<string | null> => {
     if (!allowsSite(site)) return siteDenied;
     if (deps.allowUnboundSites && principalKind === 'human') return null;
-    if (principalKind === 'agent' && deps.client.listGrants) {
+    if (deps.client.listGrants) {
       const grants = await deps.client
         .listGrants(caller, site)
         .catch(() => null);
@@ -794,7 +794,7 @@ export function siteToolsForThread(
     }
     const bound = await deps.artifacts.get(deps.threadKey, site);
     if (!bound) {
-      return `Site "${site}" is not bound to this thread. Restricted turns can only modify artifacts created or bound in the active thread.`;
+      return `Site "${site}" is not owned by you or bound to this thread.`;
     }
     return null;
   };

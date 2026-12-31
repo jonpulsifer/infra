@@ -13,22 +13,15 @@ import {
 import { ChatgptAccount, ChatgptKeeper } from '../src/chatgpt.ts';
 import { readConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
-import { DeliveryRecords } from '../src/delivery-store.ts';
 import { chatgptModel, createModelSetup } from '../src/model.ts';
 import { type People, parsePeople } from '../src/people.ts';
-import type { PeopleDirectory } from '../src/people-access.ts';
 import { DEFAULT_SHAPE } from '../src/sandbox-shape.ts';
 import {
   PostgresSettingsStore,
   RuntimeSettings,
   type VoicePolicy,
 } from '../src/settings.ts';
-import {
-  MemoryThreadStore,
-  migrateThreads,
-  PostgresThreadStore,
-} from '../src/store.ts';
-import { ChatTargets } from '../src/team-chat.ts';
+import { MemoryThreadStore, migrateThreads } from '../src/store.ts';
 import { Threads } from '../src/threads.ts';
 import { DEFAULT_VOICE_PERSONA } from '../src/voice-lane.ts';
 import { WebChannel, webRef } from '../src/web.ts';
@@ -240,7 +233,6 @@ describe('web admin API', () => {
       mcp?: WebCore['mcp'];
       radio?: boolean;
       owner?: boolean;
-      playground?: AdminControlDeps['playground'];
       fixtureAgents?: boolean;
       chatProfiles?: AdminControlDeps['chatProfiles'];
       agentRemoval?: AdminControlDeps['agentRemoval'];
@@ -355,16 +347,6 @@ describe('web admin API', () => {
       await settingsStore.write('agentRoster', fixtureRoster({}, []));
     const loaded = await settings.load(true);
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
-    if (options.personal) {
-      await settings.savePersonalGithub({
-        owner: 'jo',
-        agent: 'operator',
-        checkout: 'jonpulsifer/infra',
-        revision: 1,
-        repos: [],
-        checkoutActionsWrite: false,
-      });
-    }
     account = new ChatgptAccount({
       models: setup.direct,
       keeper,
@@ -407,7 +389,6 @@ describe('web admin API', () => {
       clock,
       chatgpt: account,
       agents,
-      playground: options.playground,
       agentRemoval: options.agentRemoval,
       githubApp,
       modelChoices: {
@@ -472,7 +453,6 @@ describe('web admin API', () => {
       oauth: options.oauth,
       mcp: options.mcp,
       admin,
-      deliveries: new DeliveryRecords(database().sql, githubApp),
       automations: new Automations({
         profiles: PROFILES,
         store: new PostgresAutomationStore(database().sql),
@@ -545,66 +525,6 @@ describe('web admin API', () => {
       log,
     };
   }
-
-  test('terminal grants use the direct owner and versioned roster, not an alias or legacy PUT', async () => {
-    const { call, agents, admin } = await mount({ owner: true });
-    const login = 'owner@example.test';
-    const path = '/api/admin/agents';
-    const id = 'reporter';
-    const endpoint = `${path}/${id}`;
-    const host = 'homepi4.example.ts.net';
-    const base = {
-      prompt: '',
-      skills: [],
-      tools: [],
-      repositories: [],
-      setup: '',
-    };
-    const grant = { host, access: 'diagnostics' as const };
-    const definition = { ...base, terminalHosts: [grant] };
-    const create = (entry: unknown, user = login) =>
-      call(`${endpoint}/versions`, {
-        method: 'POST',
-        login: user,
-        body: { action: 'create', definition: entry },
-      });
-    expect(await (await call(path, { login })).json()).toMatchObject({
-      terminalTargets: [host],
-    });
-    expect(await (await call(path)).json()).not.toHaveProperty(
-      'terminalTargets',
-    );
-    expect((await create(definition, ADMIN)).status).toBe(403);
-    expect(
-      (await call(endpoint, { method: 'PUT', login, body: definition })).status,
-    ).toBe(403);
-    for (const terminalHosts of [
-      [{ ...grant, host: 'rex.example.ts.net' }],
-      [grant, grant],
-      [{ ...grant, access: 'kiosk' }],
-      [{ ...grant, access: 'radio' }],
-    ])
-      expect((await create({ ...base, terminalHosts })).status).toBe(400);
-    expect((await create(definition)).status).toBe(200);
-    expect(agents.profiles.get(id)?.terminalHosts).toEqual([grant]);
-    expect(admin.isScopedAgent?.(id)).toBe(false);
-    expect(
-      (await call(endpoint, { method: 'PUT', login, body: base })).status,
-    ).toBe(403);
-    const versions = `${endpoint}/versions`;
-    const { revision } = (await (await call(versions, { login })).json()) as {
-      revision: number;
-    };
-    const publish = (entry: unknown) =>
-      call(versions, {
-        method: 'POST',
-        login,
-        body: { action: 'publish', definition: entry, expected: revision },
-      });
-    expect((await publish(base)).status).toBe(200);
-    expect((await publish(definition)).status).toBe(409);
-    expect(agents.profiles.get(id)?.terminalHosts).toBeUndefined();
-  });
 
   test.each([true, false])(
     'only the owner grants individual private tools (owner: %s)',
@@ -827,349 +747,6 @@ describe('web admin API', () => {
     expect(oauth.agentTools).toEqual([]);
   });
 
-  describe('Personal chat GitHub access', () => {
-    const login = 'owner@example.test';
-    const path = '/api/admin/github/personal';
-    const repo = 'jonpulsifer/infra';
-    const body = {
-      expectedRevision: 1,
-      repos: [{ repo, preset: 'contribute' }],
-      checkoutActionsWrite: true,
-    };
-    test('only the direct owner can view and save access', async () => {
-      const { call, settings } = await mount({
-        owner: true,
-        personal: { actions: true },
-      });
-      await settings.set('principalLimits', { alex: { superAdmin: true } });
-      for (const denied of [
-        { login: ADMIN },
-        { login: OTHER_OP },
-        { login: KID },
-        { login, memberView: true },
-        { login, proxyLogin: ADMIN },
-      ]) {
-        expect((await call(path, denied)).status).toBe(403);
-        expect(
-          (await call(path, { ...denied, method: 'PUT', body })).status,
-        ).toBe(403);
-        expect(await (await call('/api/me', denied)).json()).not.toHaveProperty(
-          'canManagePersonalGithub',
-        );
-      }
-      expect(await (await call('/api/me', { login })).json()).toHaveProperty(
-        'canManagePersonalGithub',
-        true,
-      );
-      const initial = await call(path, { proxyLogin: login });
-      expect(initial.headers.get('cache-control')).toBe('no-store');
-      expect(await initial.json()).toEqual({
-        revision: 1,
-        checkout: repo,
-        actionsWriteAllowed: true,
-        checkoutActionsWrite: false,
-        repos: [],
-      });
-      expect(
-        (await call(path, { login, method: 'PUT', body, origin: null })).status,
-      ).toBe(403);
-      const save = () => call(path, { login, method: 'PUT', body });
-      const results = await Promise.all([save(), save()]);
-      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
-      expect(await (await call(path, { login })).json()).toMatchObject({
-        revision: 2,
-        repos: body.repos,
-        checkoutActionsWrite: true,
-      });
-      expect((await save()).status).toBe(409);
-    });
-    test('the delivery inspector only reads within current direct owner grants', async () => {
-      const { call, settings } = await mount({
-        owner: true,
-        personal: { actions: true },
-      });
-      const endpoint = '/api/admin/delivery/lookup';
-      const outstanding = '/api/admin/delivery/outstanding';
-      const input = { repository: 'jonpulsifer/notes', issue: 42 };
-      const lookup = { method: 'POST', login, body: input };
-      expect((await call(endpoint, lookup)).status).toBe(403);
-      const repos = [
-        ...body.repos,
-        { repo: input.repository, preset: 'triage' },
-      ];
-      expect(
-        (await call(path, { login, method: 'PUT', body: { ...body, repos } }))
-          .status,
-      ).toBe(200);
-      await settings.set('principalLimits', { alex: { superAdmin: true } });
-      for (const denied of [
-        { login: ADMIN },
-        { login: OTHER_OP },
-        { login: KID },
-        { memberView: true },
-        { proxyLogin: ADMIN },
-        { origin: null },
-      ]) {
-        expect((await call(endpoint, { ...lookup, ...denied })).status).toBe(
-          403,
-        );
-        expect(
-          (await call(outstanding, { ...lookup, body: {}, ...denied })).status,
-        ).toBe(403);
-      }
-      const empty = await call(outstanding, { ...lookup, body: {} });
-      expect(empty.headers.get('cache-control')).toBe('no-store');
-      expect(await empty.json()).toEqual({ items: [] });
-      expect(
-        (await call(outstanding, { ...lookup, body: { owner: 'other' } }))
-          .status,
-      ).toBe(400);
-      expect((await call(endpoint, lookup)).status).toBe(404);
-      expect(
-        (await call(endpoint, { ...lookup, body: { ...input, owner: 'jo' } }))
-          .status,
-      ).toBe(400);
-      const store = new DeliveryRecords(database().sql, {
-        async withRepositorySession() {
-          throw Error('Unexpected request');
-        },
-      });
-      await store.record(
-        { owner: 'jo', checkout: repo, ...input },
-        'writer',
-        {
-          ...input,
-          requestKey: crypto.randomUUID(),
-          revision: 'a'.repeat(40),
-          at: new Date().toISOString(),
-          expectedVersion: 0,
-          event: {
-            kind: 'revision',
-            pull: 20,
-            checks: ['ci.yml'],
-            implementer: 'one',
-            reviewer: 'two',
-            criteria: [{ target: 'test', check: 'api', expected: 'ready' }],
-          },
-        },
-        () => true,
-      );
-      const view = await call(endpoint, lookup);
-      expect(view.headers.get('cache-control')).toBe('no-store');
-      expect(await view.json()).toMatchObject({
-        version: 1,
-        state: 'checks-pending',
-        checkout: repo,
-      });
-      expect(
-        (
-          await call(path, {
-            login,
-            method: 'PUT',
-            body: { ...body, expectedRevision: 2 },
-          })
-        ).status,
-      ).toBe(200);
-      expect((await call(endpoint, lookup)).status).toBe(403);
-    });
-    test('only the direct owner stream gets a delivery banner, never shared history', async () => {
-      const { call, rows } = await mount({
-        owner: true,
-        personal: { actions: true },
-      });
-      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
-        200,
-      );
-      const { sql } = database();
-      const ref = webRef('delivery-private');
-      await rows.create(ref, 'operator', 'jo');
-      const thread = await new PostgresThreadStore(sql).open(
-        ref,
-        'operator',
-        'jo',
-      );
-      await sql`INSERT INTO mate_delivery_follows(owner,checkout,repository,issue,thread,profile,grant_revision,control,version,step,responsible)
-        VALUES ('jo',${repo},${repo},8,${thread.key},'operator',2,${crypto.randomUUID()},1,'failed','engineer')`;
-      const url = `/api/threads/${ref.thread}`;
-      const page = { method: 'POST', login, body: {} };
-      try {
-        const result = await call('/api/admin/delivery/outstanding', page);
-        expect(await result.json()).toMatchObject({
-          items: [{ repository: repo, issue: 8, step: 'failed' }],
-        });
-        for (const user of [login, ADMIN]) {
-          const res = await call(`${url}/events`, { login: user });
-          expect(res.status).toBe(200);
-          const reader = res.body!.getReader();
-          let text = '';
-          const until = async (event: string) => {
-            while (!text.includes(`event: ${event}\n`)) {
-              const { value, done } = await reader.read();
-              if (done) throw Error('Stream closed');
-              text += new TextDecoder().decode(value);
-            }
-          };
-          try {
-            await until('state');
-            if (user === login) {
-              await until('delivery');
-              expect(text).toContain('Investigate failed checks');
-              expect(text).not.toContain(repo);
-            } else {
-              await clock.advance(15_000);
-              await until('ping');
-              expect(text).not.toContain('event: delivery');
-            }
-          } finally {
-            await reader.cancel();
-          }
-          const messages = await call(`${url}/messages`, { login: user });
-          expect(await messages.json()).toMatchObject({ messages: [] });
-        }
-      } finally {
-        await sql`DELETE FROM mate_threads WHERE key=${thread.key}`;
-      }
-    });
-    test('rejects uninstalled repositories, unsupported grants and illegal Actions writes', async () => {
-      const { call } = await mount({
-        owner: true,
-        personal: { actions: false },
-      });
-      const entry = body.repos[0]!;
-      for (const repos of [
-        [{ ...entry, repo: 'org/unknown' }],
-        [{ ...entry, repo: '../test' }],
-        [entry, { ...entry, repo: repo.toUpperCase() }],
-        [{ ...entry, preset: 'maintain' }],
-        [{ ...entry, permissions: { actions: 'write' } }],
-      ]) {
-        expect(
-          (
-            await call(path, {
-              login,
-              method: 'PUT',
-              body: { ...body, repos, checkoutActionsWrite: false },
-            })
-          ).status,
-        ).toBe(400);
-      }
-      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
-        400,
-      );
-      expect(
-        (
-          await call(path, {
-            login,
-            method: 'PUT',
-            body: { ...body, checkoutActionsWrite: false },
-          })
-        ).status,
-      ).toBe(200);
-    });
-    test('finding an additional App repository leaves it ungranted until the owner saves', async () => {
-      const { call, agents, settings } = await mount({
-        owner: true,
-        personal: { actions: true },
-      });
-      const entry = { repo: 'jonpulsifer/notes', preset: 'triage' };
-      expect(
-        (await call('/api/admin/github/repositories?refresh=1', { login }))
-          .status,
-      ).toBe(200);
-      expect(settings.get().personalGithub?.repos).toEqual([]);
-      const save = await call(path, {
-        login,
-        method: 'PUT',
-        body: {
-          expectedRevision: 1,
-          repos: [entry],
-          checkoutActionsWrite: false,
-        },
-      });
-      expect(await save.json()).toMatchObject({ revision: 2, repos: [entry] });
-      expect(agents.profiles.get('operator')?.githubPolicy?.repos).toEqual([
-        { repo, preset: 'contribute' },
-      ]);
-    });
-    test('enforces the deployment ceiling even with fresh discovery', async () => {
-      const { call } = await mount({
-        owner: true,
-        personal: { actions: true, allowed: 'org/other' },
-      });
-      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
-        400,
-      );
-    });
-    test.each([
-      ['', [repo]],
-      ['org/other', []],
-    ] as const)(
-      'offline discovery offers only the checkout within ceiling %s',
-      async (allowed, expected) => {
-        const { call } = await mount({
-          owner: true,
-          personal: { actions: true, offline: true, allowed },
-        });
-        const response = await call('/api/admin/github/repositories', {
-          login,
-        });
-        expect(response.status).toBe(200);
-        const result = await response.json();
-        expect(result.fallback).toBe(true);
-        expect(
-          result.repositories.map(
-            ({ fullName }: { fullName: string }) => fullName,
-          ),
-        ).toEqual([...expected]);
-      },
-    );
-    test('a discovery outage blocks grants but not revocation', async () => {
-      const { call, settings } = await mount({
-        owner: true,
-        personal: { actions: true, offline: true },
-      });
-      expect((await call(path, { login, method: 'PUT', body })).status).toBe(
-        503,
-      );
-      await settings.savePersonalGithub({
-        ...settings.get().personalGithub!,
-        revision: 2,
-        repos: [{ repo, preset: 'contribute' }],
-        checkoutActionsWrite: true,
-      });
-      const downgrade = {
-        ...body,
-        expectedRevision: 2,
-        repos: [{ repo, preset: 'read' }],
-      };
-      expect(
-        (await call(path, { login, method: 'PUT', body: downgrade })).status,
-      ).toBe(400);
-      expect(
-        (
-          await call(path, {
-            login,
-            method: 'PUT',
-            body: { ...downgrade, checkoutActionsWrite: false },
-          })
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await call(path, {
-            login,
-            method: 'PUT',
-            body: {
-              expectedRevision: 3,
-              repos: [],
-              checkoutActionsWrite: false,
-            },
-          })
-        ).status,
-      ).toBe(200);
-    });
-  });
-
   test('guardrails require superadmin and keep audited revisions under concurrent edits', async () => {
     const { call, settings, settingsStore } = await mount({ owner: true });
     const path = '/api/admin/settings/guardrails';
@@ -1188,7 +765,7 @@ describe('web admin API', () => {
       defaultText: expect.any(String),
       policyDefaults: {
         core: expect.stringContaining('Never expose'),
-        vault: expect.stringContaining('GitOps'),
+        vault: expect.stringContaining('OP_CONNECT_HOST'),
       },
       text: null,
       history: [],
@@ -1473,12 +1050,6 @@ describe('web admin API', () => {
         { ...saved, profile: 'disco', model: FALLBACK, enabled: false },
       ],
     });
-    const verify = () =>
-      command(access, 'kthx_crewVerifyAgent', { id: 'disco' });
-    expect(await verify()).toMatchObject({
-      settings: { ...patch, specialists, prompt: 'Next' },
-      unavailableTools: [],
-    });
     expect(
       (await settings.load(true)).agentRoster?.entries.disco?.definition,
     ).toMatchObject({
@@ -1488,9 +1059,6 @@ describe('web admin API', () => {
     });
     expect(agents.profiles.get('disco')?.siteAccess).toBeUndefined();
     inventory.pop();
-    expect(await verify()).toMatchObject({
-      unavailableTools: ['elevenlabs_account_get_usage'],
-    });
     expect(admin.scopedOptions?.(access.person).tools).not.toContain(
       'elevenlabs_account_get_usage',
     );
@@ -1804,133 +1372,6 @@ describe('web admin API', () => {
     expect((await post('notes', pinned, revision, 2)).status).toBe(200);
   });
 
-  const playgroundOptions = {
-    models: [FALLBACK],
-    maxMessages: 21,
-    maxCharacters: 16000,
-  };
-  const playgroundPath = '/api/admin/agents/source/playground';
-  const draftInput = {
-    model: FALLBACK,
-    definition: {
-      prompt: 'Only a test',
-      tools: [],
-      skills: [],
-      repositories: [],
-      setup: '',
-    },
-    messages: [{ role: 'user', text: 'Preview' }],
-  };
-  const playgroundReply = {
-    model: FALLBACK,
-    text: 'Answer',
-    inputTokens: 5,
-    outputTokens: 3,
-    costUsd: null,
-  };
-
-  test('playground is hidden from ordinary operator admins', async () => {
-    let runs = 0;
-    const { call } = await mount({
-      fixtureAgents: true,
-      playground: {
-        options: playgroundOptions,
-        async run() {
-          runs++;
-          return playgroundReply;
-        },
-      },
-    });
-    expect(
-      (await (await call('/api/admin/agents')).json()).playground,
-    ).toBeUndefined();
-    expect(
-      (await call(playgroundPath, { method: 'POST', body: draftInput })).status,
-    ).toBe(403);
-    expect(runs).toBe(0);
-  });
-
-  test('playground requires explicit same-origin superadmin requests, bounds calls and leaves the live roster untouched', async () => {
-    let runs = 0;
-    const { call, settings } = await mount({
-      fixtureAgents: true,
-      owner: true,
-      playground: {
-        options: playgroundOptions,
-        async run() {
-          runs++;
-          return playgroundReply;
-        },
-      },
-    });
-    const before = JSON.stringify(settings.get().agentRoster);
-    expect((await (await call('/api/admin/agents')).json()).playground).toEqual(
-      playgroundOptions,
-    );
-    const send = { method: 'POST', body: draftInput };
-    expect((await call(playgroundPath, { ...send, origin: null })).status).toBe(
-      403,
-    );
-    expect((await call(playgroundPath, { ...send, login: KID })).status).toBe(
-      403,
-    );
-    for (const patch of [
-      { model: 'unknown/forbidden' },
-      { tools: [] },
-      { messages: [{ role: 'system', text: 'no' }] },
-      { definition: { ...draftInput.definition, tools: ['invalid_tool'] } },
-    ]) {
-      expect(
-        (
-          await call(playgroundPath, {
-            ...send,
-            body: { ...draftInput, ...patch },
-          })
-        ).status,
-      ).toBe(400);
-    }
-    expect(runs).toBe(0);
-    for (let i = 0; i < 12; i++) {
-      const result = await call(playgroundPath, send);
-      expect(result.status).toBe(200);
-      expect(result.headers.get('cache-control')).toBe('no-store');
-      expect(await result.json()).toEqual(playgroundReply);
-    }
-    expect((await call(playgroundPath, send)).status).toBe(429);
-    expect(runs).toBe(12);
-    await clock.advance(60001);
-    expect((await call(playgroundPath, send)).status).toBe(200);
-    expect(JSON.stringify(settings.get().agentRoster)).toBe(before);
-  });
-
-  test('playground rejects overlapping runs and does not reflect provider errors', async () => {
-    const started = Promise.withResolvers<void>();
-    const finish = Promise.withResolvers<void>();
-    const { call } = await mount({
-      owner: true,
-      fixtureAgents: true,
-      playground: {
-        options: playgroundOptions,
-        async run() {
-          started.resolve();
-          await finish.promise;
-          throw Error('provider diagnostics');
-        },
-      },
-    });
-    const send = { method: 'POST', body: draftInput };
-    const first = call(playgroundPath, send);
-    try {
-      await started.promise;
-      expect((await call(playgroundPath, send)).status).toBe(429);
-    } finally {
-      finish.resolve();
-    }
-    const result = await first;
-    expect(result.status).toBe(503);
-    expect(await result.text()).not.toContain('provider diagnostics');
-    expect((await call(playgroundPath, send)).status).toBe(503);
-  });
   test('scoped site settings agree across the editor, version history and publish', async () => {
     const { call, agents, settings, settingsStore } = await mount({
       owner: true,
@@ -2102,8 +1543,6 @@ describe('web admin API', () => {
     ]);
     const overview = await (await call('/api/admin/overview')).json();
     expect(overview).not.toHaveProperty('limits');
-    const { targets } = await (await call('/api/admin/people')).json();
-    expect(targets).toEqual([expect.objectContaining({ key: 'source' })]);
 
     const reloaded = await settings.load(true);
     expect(reloaded.agentRoster?.entries.operator?.definition).toEqual(
@@ -2112,31 +1551,19 @@ describe('web admin API', () => {
     expect(reloaded.agentRoster?.entries.investigator).toBeUndefined();
   });
 
-  for (const key of [
-    'agentRoster',
-    'agentRosterV1',
-    'agentRosterV2',
-    'agentRosterV3',
-    'agentDefinitions',
-    'retiredAgentIds',
-  ])
-    test('refuses bootstrap over ' + key, async () => {
-      const { sql } = database();
-      const store = new PostgresSettingsStore(sql);
-      await sql`INSERT INTO mate_settings (key,value,updated_at) VALUES (${key},'invalid',42)`;
-      await expect(
-        store.initializeAgentRoster(() => fixtureRoster({}, [])),
-      ).rejects.toThrow('agentRosterV4');
-      expect((await store.readAll()).agentRoster).toBeUndefined();
-      const current = fixtureRoster({}, []);
-      await store.write('agentRoster', current);
-      expect(
-        await store.initializeAgentRoster(() => {
-          throw Error('unexpected bootstrap');
-        }),
-      ).toEqual(current);
-      expect((await store.readAll()).agentRoster).toEqual(current);
-    });
+  test('initializeAgentRoster preserves a valid stored roster and bootstraps when absent', async () => {
+    const { sql } = database();
+    const store = new PostgresSettingsStore(sql);
+    const initial = fixtureRoster({}, []);
+    const bootstrapped = await store.initializeAgentRoster(() => initial);
+    expect(bootstrapped).toEqual(initial);
+    expect(
+      await store.initializeAgentRoster(() => {
+        throw Error('unexpected bootstrap');
+      }),
+    ).toEqual(initial);
+    expect((await store.readAll()).agentRoster).toEqual(initial);
+  });
 
   test('checks ownership on the server, hands off sites, and reserves retired identities', async () => {
     const subject = 'notes-agent@kthx.dev';
@@ -2778,210 +2205,6 @@ describe('web admin API', () => {
         })
       ).status,
     ).toBe(400);
-  });
-
-  const peoplePath = '/api/admin/people';
-  const ownerLogin = 'owner@example.test';
-  const grant = {
-    expectedRevision: 0,
-    superAdmin: false,
-    agentGrants: ['source'],
-  };
-
-  test('only the signed-in owner can change individual access, never via shared settings', async () => {
-    const { call, settings, settingsStore } = await mount({
-      owner: true,
-      fixtureAgents: true,
-    });
-    await settings.set('principalLimits', { alex: { superAdmin: true } });
-    const save = (id: string, login: string, body: unknown = grant) =>
-      call(`${peoplePath}/${id}`, { method: 'PUT', login, body });
-    expect((await call(peoplePath, { login: KID })).status).toBe(403);
-    for (const login of [ADMIN, OTHER_OP]) {
-      const view = await call(peoplePath, { login });
-      expect(view.headers.get('cache-control')).toBe('no-store');
-      expect((await view.json()).canEdit).toBe(false);
-      expect((await save('kid', login)).status).toBe(403);
-    }
-    for (const body of [
-      { agentGrants: { kid: [] } },
-      { principalLimits: { alex: { superAdmin: false } } },
-      { personProfiles: { kid: 'operator' } },
-      { accessHistory: {} },
-    ]) {
-      expect(
-        (
-          await call('/api/admin/settings', {
-            method: 'PATCH',
-            login: ownerLogin,
-            body,
-          })
-        ).status,
-      ).toBe(400);
-    }
-    expect((await save('jo', ownerLogin)).status).toBe(403);
-    expect((await save('ghost', ownerLogin)).status).toBe(404);
-    expect(
-      (
-        await call(`${peoplePath}/kid`, {
-          method: 'PUT',
-          body: grant,
-          proxyLogin: ownerLogin,
-          memberView: true,
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await call(`${peoplePath}/kid`, {
-          method: 'PUT',
-          body: grant,
-          login: ownerLogin,
-          origin: null,
-        })
-      ).status,
-    ).toBe(403);
-    for (const body of [
-      { agentGrants: [], superAdmin: true },
-      { ...grant, expectedRevision: -1 },
-      { ...grant, superAdmin: 'true' },
-      { ...grant, actor: 'alex' },
-      { ...grant, profile: 'operator' },
-      ...[
-        ['source', 'source'],
-        ['operator'],
-        ['missing'],
-        ['automation:new-job'],
-      ].map((agentGrants) => ({ ...grant, agentGrants })),
-    ])
-      expect((await save('kid', ownerLogin, body)).status).toBe(400);
-    expect((await settingsStore.readAll()).accessHistory).toBeUndefined();
-    expect((await settingsStore.readAll()).principalLimits).toEqual({
-      alex: { superAdmin: true },
-    });
-  });
-
-  test('a revision changes grants and role together, preserving identities, other people and legacy jobs', async () => {
-    const { call, settings, settingsStore } = await mount({
-      owner: true,
-      fixtureAgents: true,
-    });
-    await settings.initializeGrants({
-      kid: ['automation:legacy-job'],
-      alex: ['source'],
-    });
-    await settings.set('principalLimits', { alex: { superAdmin: false } });
-    let updates = 0;
-    settings.onChange(() => {
-      updates++;
-    });
-    const save = (body: unknown) =>
-      call(`${peoplePath}/kid`, {
-        method: 'PUT',
-        proxyLogin: ownerLogin,
-        body,
-      });
-    const promoted = { ...grant, superAdmin: true };
-    const response = await save(promoted);
-    expect(response.status).toBe(200);
-    const directory = (await response.json()) as PeopleDirectory;
-    expect(directory.canEdit).toBe(true);
-    const kid = directory.people.find((p) => p.id === 'kid')!;
-    expect(kid).toMatchObject({
-      profile: 'investigator',
-      agentGrants: ['source'],
-      revision: 1,
-      superAdmin: true,
-      superAdminSource: 'override',
-      admin: true,
-      canManageAgents: true,
-      turnsToday: 0,
-    });
-    expect(kid.history).toEqual([
-      {
-        actor: 'jo',
-        at: NOON_UTC,
-        revision: 1,
-        before: { superAdmin: false, agentGrants: [] },
-        after: { superAdmin: true, agentGrants: ['source'] },
-      },
-    ]);
-    expect(JSON.stringify(kid.history)).not.toContain('example');
-    expect((await save(grant)).status).toBe(409);
-    expect(updates).toBe(1);
-    expect((await settingsStore.readAll()).agentGrants).toEqual({
-      kid: ['source', 'automation:legacy-job'],
-      alex: ['source'],
-    });
-    expect((await call(peoplePath, { login: KID })).status).toBe(200);
-    expect(
-      (await save({ ...grant, expectedRevision: 1, agentGrants: [] })).status,
-    ).toBe(200);
-    expect((await call(peoplePath, { login: KID })).status).toBe(403);
-    expect(updates).toBe(2);
-    const reloaded = await settings.load();
-    expect(reloaded.principalLimits).toEqual({ alex: { superAdmin: false } });
-    expect(reloaded.agentGrants).toEqual({
-      kid: ['automation:legacy-job'],
-      alex: ['source'],
-    });
-    expect(reloaded.accessHistory.kid?.map((h) => h.revision)).toEqual([2, 1]);
-  });
-
-  test('team grants use the exact live team and coordinator, not the agent or a former coordinator', async () => {
-    const chat = new ChatTargets();
-    const publish = (coordinator: string) =>
-      chat.sync(PROFILES, [
-        {
-          id: 'ops',
-          name: 'Ops',
-          coordinator,
-          members: [],
-          description: '',
-          delegationFlow: '',
-        },
-      ]);
-    publish('investigator');
-    const { call, settings } = await mount({
-      owner: true,
-      chatProfiles: chat.profiles,
-    });
-    const save = (key: string, expectedRevision = 0) =>
-      call(`${peoplePath}/kid`, {
-        login: ownerLogin,
-        method: 'PUT',
-        body: { ...grant, expectedRevision, agentGrants: [key] },
-      });
-    expect((await save('team_ops')).status).toBe(400);
-    expect((await save('team_ops@investigator')).status).toBe(200);
-    expect(settings.get().agentGrants?.kid).toEqual(['team_ops@investigator']);
-    publish('builder');
-    expect((await save('team_ops@investigator', 1)).status).toBe(400);
-    const directory = (await (
-      await call(peoplePath)
-    ).json()) as PeopleDirectory;
-    expect(directory.people.find((p) => p.id === 'kid')?.agentGrants).toEqual(
-      [],
-    );
-    expect((await save('team_ops@builder', 1)).status).toBe(200);
-    expect(settings.get().agentGrants?.kid).toEqual(['team_ops@builder']);
-  });
-
-  test('registry management alone does not grant chat targets or owner edits', async () => {
-    const { call } = await mount({ fixtureAgents: true });
-    const directory = (await (
-      await call(peoplePath)
-    ).json()) as PeopleDirectory;
-    expect(directory.canEdit).toBe(false);
-    expect(directory.people.find((p) => p.id === 'jo')).toMatchObject({
-      admin: true,
-      superAdmin: false,
-      canManageAgents: true,
-      agentGrants: [],
-    });
-    expect(
-      (await call(`${peoplePath}/kid`, { method: 'PUT', body: grant })).status,
-    ).toBe(403);
   });
 
   test('only admins can save shared memory and the store holds the new text', async () => {

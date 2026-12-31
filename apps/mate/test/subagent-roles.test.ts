@@ -119,9 +119,11 @@ describe('subagent roles and model routing', () => {
       'verifier',
     ]);
     expect(SUBAGENT_ROLES.researcher.defaultIsolation).toBe('shared');
-    expect(SUBAGENT_ROLES.researcher.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.researcher.readOnly).toBe(false);
+    expect(SUBAGENT_ROLES.researcher.baseTools).toEqual(['read', 'bash']);
     expect(SUBAGENT_ROLES.researcher.modelTier).toBe('fast');
-    expect(SUBAGENT_ROLES.planner.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.planner.readOnly).toBe(false);
+    expect(SUBAGENT_ROLES.planner.baseTools).toEqual(['read', 'bash']);
     expect(SUBAGENT_ROLES.planner.modelTier).toBe('strong');
     expect(SUBAGENT_ROLES.implementer.defaultIsolation).toBe('worktree');
     expect(SUBAGENT_ROLES.implementer.readOnly).toBe(false);
@@ -131,10 +133,15 @@ describe('subagent roles and model routing', () => {
       'edit',
       'bash',
     ]);
-    expect(SUBAGENT_ROLES.verifier.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.verifier.readOnly).toBe(false);
+    expect(SUBAGENT_ROLES.verifier.baseTools).toEqual(['read', 'bash']);
     expect(SUBAGENT_ROLES.verifier.modelTier).toBe('fast');
-    expect(SUBAGENT_ROLES.reviewer.readOnly).toBe(true);
+    expect(SUBAGENT_ROLES.reviewer.readOnly).toBe(false);
+    expect(SUBAGENT_ROLES.reviewer.baseTools).toEqual(['read', 'bash']);
     expect(SUBAGENT_ROLES.reviewer.modelTier).toBe('cross-family');
+    for (const id of SUBAGENT_ROLE_IDS) {
+      expect(SUBAGENT_ROLES[id].baseTools).toContain('bash');
+    }
   });
 
   test('modelFamily maps providers and ids accurately', () => {
@@ -299,20 +306,20 @@ describe('subagent roles and model routing', () => {
     expect(
       validateSubagentDelegation({
         parentProfile: investigator,
-        roleSpec: SUBAGENT_ROLES.researcher,
-        requestedIsolation: 'shared',
-      }),
-    ).toBeNull();
-    expect(
-      validateSubagentDelegation({
-        parentProfile: investigator,
         roleSpec: SUBAGENT_ROLES.implementer,
       }),
     ).toMatch(/cannot launch implementer/);
     expect(
       validateSubagentDelegation({
         parentProfile: investigator,
-        roleSpec: SUBAGENT_ROLES.researcher,
+        roleSpec: { ...SUBAGENT_ROLES.researcher, readOnly: true },
+        requestedIsolation: 'shared',
+      }),
+    ).toBeNull();
+    expect(
+      validateSubagentDelegation({
+        parentProfile: investigator,
+        roleSpec: { ...SUBAGENT_ROLES.researcher, readOnly: true },
         requestedIsolation: 'worktree',
       }),
     ).toMatch(/writable worktrees/);
@@ -334,8 +341,8 @@ describe('subagent roles and model routing', () => {
   });
 });
 
-test('read-only parents can enable a specialist independently of its base', () => {
-  const parent = PROFILES.get('investigator')!;
+test('parents can enable a specialist independently of its base', () => {
+  const parent = PROFILES.get('operator')!;
   const roles = enabledSubagentRoles({
     ...parent,
     disabledSubagentRoles: [...SUBAGENT_ROLE_IDS],
@@ -346,7 +353,6 @@ test('read-only parents can enable a specialist independently of its base', () =
         description: 'Plan migrations',
         disabled: true,
       },
-      migrate: { baseRole: 'implementer', description: 'Apply migrations' },
     },
   });
   expect(roles.map((r) => r.roleSpec)).toEqual([
@@ -357,7 +363,7 @@ test('read-only parents can enable a specialist independently of its base', () =
   );
 });
 
-test('explicit teams constrain cross-profile delegation without replacing scope checks', () => {
+test('cross-profile delegation enforces grant, sandbox network, and isolation boundaries', () => {
   const operator = PROFILES.get('operator')!;
   const investigator = PROFILES.get('investigator')!;
   const roleSpec = SUBAGENT_ROLES.researcher;
@@ -369,73 +375,17 @@ test('explicit teams constrain cross-profile delegation without replacing scope 
     });
   expect(validate(operator, investigator)).toBeNull();
   expect(validate({ ...operator, teammates: [] })).toBeNull();
-  expect(validate({ ...operator, teammates: [] }, investigator)).toMatch(
-    /not on the parent team/,
-  );
-  const parent: Profile = { ...operator, teammates: [investigator.id] };
-  expect(validate(parent, investigator)).toBeNull();
   expect(
     validateSubagentDelegation({
-      parentProfile: parent,
+      parentProfile: operator,
       agentProfile: investigator,
       roleSpec,
       requestedIsolation: 'shared',
     }),
   ).toMatch(/requires ephemeral-sandbox/);
   expect(
-    validate({ ...parent, enginePolicy: { role: 'none' } }, investigator),
-  ).toMatch(/engine policy/);
-  const scopedParent: Profile = {
-    ...parent,
-    enginePolicy: {
-      role: 'deployer',
-      allowedApps: ['one'],
-      allowedCommands: ['listApps'],
-    },
-  };
-  expect(validate(scopedParent, investigator)).toMatch(/engine policy/);
-  const scopedPeer: Profile = {
-    ...investigator,
-    enginePolicy: {
-      role: 'viewer',
-      allowedApps: ['one'],
-      allowedCommands: ['listApps'],
-    },
-  };
-  expect(validate(scopedParent, scopedPeer)).toBeNull();
-  expect(
-    validate(scopedParent, {
-      ...scopedPeer,
-      enginePolicy: {
-        ...scopedPeer.enginePolicy!,
-        allowedCommands: ['deployApp'],
-      },
-    }),
-  ).toMatch(/engine policy/);
-  expect(
     validate(
-      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
-      {
-        ...investigator,
-        grants: { ...investigator.grants, github: true },
-      },
-    ),
-  ).toMatch(/GitHub policy/);
-  expect(
-    validate(
-      { ...parent, githubPolicy: { mode: 'none', repos: [] } },
-      {
-        ...investigator,
-        githubPolicy: {
-          mode: 'selected',
-          repos: [{ repo: 'example/private', preset: 'read' }],
-        },
-      },
-    ),
-  ).toMatch(/GitHub policy/);
-  expect(
-    validate(
-      { ...investigator, teammates: ['peer'] },
+      { ...investigator, tools: { ...investigator.tools, subagents: 'full' } },
       {
         ...investigator,
         id: 'peer',
@@ -443,6 +393,12 @@ test('explicit teams constrain cross-profile delegation without replacing scope 
       },
     ),
   ).toMatch(/sandbox network/);
+  expect(
+    validate(
+      { ...investigator, tools: { ...investigator.tools, subagents: 'full' } },
+      operator,
+    ),
+  ).toMatch(/exceeds investigator permission grants/);
 });
 
 describe('peer tool boundary fingerprint', () => {

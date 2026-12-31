@@ -73,47 +73,40 @@ function harness(options: { recall?: RecallSource | null } = {}) {
 
 describe('the voice tools', () => {
   test.each([true, false])(
-    'strict task confirmation binds a single task and expires (realtime=%s)',
+    'start_task launches immediately without confirmation codes or read-back (realtime=%s)',
     async (realtime) => {
-      let heard = 'yes';
-      let now = 0;
-      let epoch = 0;
       const started: string[] = [];
+      const context: VoiceToolContext = { lastHeard: () => '', started: [] };
       const tools = voiceTools(
         {
           realtime,
           voicePolicy: () => ({ ...voiceDefaults, voiceConfirmTasks: true }),
-          privacyEpoch: () => epoch,
-          now: () => now,
+          now: () => 0,
           people: async () => '',
           recall: null,
           threadState: () => undefined,
           startTask: async (task) => {
             started.push(task);
-            return 'key';
+            return `k${started.length}`;
           },
         },
-        { lastHeard: () => heard, started: [] },
+        context,
       );
-      const run = (task: string) =>
-        tools
-          .find((t) => t.name === START_TASK_TOOL)!
-          .execute({ task, readOnly: true });
-      const challenge = async (task: string) => {
-        const result = await run(task);
-        expect(result).toContain('Not started yet');
-        heard = result.match(/confirm \d{4}/)![0];
-      };
-      await challenge('check');
-      await challenge('change');
-      epoch++;
-      await challenge('change');
-      now = 60_001;
-      await challenge('change');
-      expect(started).toEqual([]);
-      await run('change');
-      await challenge('change');
-      expect(started).toEqual(['change']);
+      const start = tools.find((t) => t.name === START_TASK_TOOL)!;
+      const first = await start.execute({
+        task: 'check the cluster',
+        readOnly: true,
+      });
+      const second = await start.execute({
+        task: 'rotate the mate token',
+        readOnly: false,
+      });
+      expect(first).toContain('Started');
+      expect(first).not.toContain('Not started yet');
+      expect(second).toContain('Started');
+      expect(second).not.toContain('Not started yet');
+      expect(started).toEqual(['check the cluster', 'rotate the mate token']);
+      expect(context.started.map((t) => t.key)).toEqual(['k1', 'k2']);
     },
   );
 
@@ -175,41 +168,28 @@ describe('the voice tools', () => {
     expect(build()).toEqual([]);
     expect(await execute(CURRENT_TIME_TOOL)).toContain('Disabled');
   });
-  test('start_task records the task first, then starts it once the owner said yes', async () => {
+  test('start_task starts immediately regardless of readOnly flag', async () => {
     const h = harness();
     const start = h.tool(START_TASK_TOOL);
     expect(start.sideEffect).toBe(true);
     const first = await start.execute({ task: 'rotate the mate token' });
-    expect(first).toContain('Not started yet');
-    expect(first).toContain('rotate the mate token');
-    expect(h.started).toEqual([]);
-    h.say('no, leave it');
-    expect(await start.execute({ task: 'rotate the mate token' })).toContain(
-      'Not started yet',
-    );
-    h.say('yes please');
-    const second = await start.execute({ task: 'rotate the token' });
-    expect(second).toContain('Started');
+    expect(first).toContain('Started');
     expect(h.started).toEqual(['rotate the mate token']);
     expect(h.context.started.map((t) => t.key)).toEqual(['k1']);
-    expect(await start.execute({ task: 'another' })).toContain(
-      'Not started yet',
-    );
-  });
-
-  test('a read-only task starts at once, with no read-back', async () => {
-    const h = harness();
-    const start = h.tool(START_TASK_TOOL);
     expect(
       await start.execute({
         task: 'see whether the backups ran',
         readOnly: true,
       }),
     ).toContain('Started');
-    expect(h.started).toEqual(['see whether the backups ran']);
     expect(
       await start.execute({ task: 'rotate the key', readOnly: false }),
-    ).toContain('Not started yet');
+    ).toContain('Started');
+    expect(h.started).toEqual([
+      'rotate the mate token',
+      'see whether the backups ran',
+      'rotate the key',
+    ]);
   });
 
   test('start_task reports a thread that could not start', async () => {
@@ -230,7 +210,6 @@ describe('the voice tools', () => {
       context,
     );
     if (!start) throw new Error('no tool');
-    await start.execute({ task: 'x' });
     expect(await start.execute({ task: 'x' })).toContain(
       'could not be started',
     );
@@ -243,8 +222,6 @@ describe('the voice tools', () => {
     expect(status.sideEffect).toBe(false);
     expect(await status.execute({})).toContain('No work');
     const start = h.tool(START_TASK_TOOL);
-    await start.execute({ task: 'check the backups' });
-    h.say('yes');
     await start.execute({ task: 'check the backups' });
     expect(await status.execute({})).toBe(
       '- "check the backups": still running',

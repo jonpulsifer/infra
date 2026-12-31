@@ -38,7 +38,6 @@ import {
 } from '@earendil-works/pi-durable/tools';
 import { deleteStorage, openStorage } from '@repo/pi-store-postgres';
 import type { SQL } from 'bun';
-import { agentTerminal } from './agent-terminal.ts';
 import type { CrewAnalytics } from './analytics.ts';
 import { FLOW_STATUS, siteImportAudio } from './audio-import.ts';
 import type {
@@ -119,7 +118,6 @@ import {
   recallTools,
 } from './recall.ts';
 import { redact } from './redact.ts';
-import { rexTool } from './rex-tool.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import { readTurnMemory, type ScopedMemoryReader } from './scoped-memory.ts';
@@ -168,14 +166,12 @@ import {
   subagentTools,
   subagentUsage,
 } from './subagents.ts';
-import { currentTeamLimits } from './team-chat.ts';
-import { teamMemoryTool } from './team-memory-tool.ts';
-import type { TeamRegistry } from './teams.ts';
 import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
 import { type TurnEvent, TurnTranslator, toolTitle } from './turn.ts';
 import type { TurnMeter } from './turn-meter.ts';
+import { type UnifiReader, unifiTool } from './unifi-read.ts';
 import { WAKE_TOOL, type Wakes, wakeTool } from './wakes.ts';
 import { managesConnectors } from './web-admin.ts';
 import type { AudioTakes } from './web-audio.ts';
@@ -230,7 +226,6 @@ export interface BrainTimeouts {
 
 export interface PiBrainDeps {
   scopedMemory?: ScopedMemoryReader;
-  teams?: Pick<TeamRegistry, 'readMemory' | 'proposeMemory'>;
   resolvePerson?: (id: string) => Person | undefined;
   accessSignal?: (id: string) => AbortSignal;
   activePerson?: (
@@ -259,8 +254,7 @@ export interface PiBrainDeps {
   identityDomain?: string;
   artifacts?: ArtifactStore | null;
   radio?: Pick<Radio, 'tool' | 'publishingTool'>;
-  terminalTargets?: () => readonly string[];
-  terminalDial?: Parameters<typeof agentTerminal>[2];
+  unifi?: UnifiReader | null;
   audio?: Pick<AudioTakes, 'add'>;
   crewAccess?: (person: string) => CrewAccess | undefined;
   personLogin?: (person: string) => string | undefined;
@@ -289,7 +283,6 @@ interface Turn {
   resuming?: boolean;
   readonly crewOwner?: true;
   delegationProfile?: BrainProfile;
-  rex?: TurnContext['rex'];
   personalPersona: string | null;
   privatePrompt?: string | undefined;
   observation?: PromptObservation | undefined;
@@ -1119,8 +1112,7 @@ Continue only the interrupted request from the saved conversation. Check the act
     }
     const active = tb.declaredProfile;
     const turn = this.startTurn(tb, sink, context);
-    turn.rex = context.rex;
-    if (!context.rex) turn.steer = context.steer;
+    turn.steer = context.steer;
     const actor = this.deps.activePerson?.(tb.ref.channel, context.asker);
     const access = actor ? this.deps.accessSignal?.(actor) : undefined;
     const revoke = () => {
@@ -1149,11 +1141,7 @@ Continue only the interrupted request from the saved conversation. Check the act
             context.asker,
           )) ?? null;
       }
-      if (active.team) {
-        if (!this.deps.teams)
-          throw new BrainUnavailable('Team memory unavailable');
-        turn.teamMemory = await this.deps.teams.readMemory(active.team.id);
-      } else if (this.deps.scopedMemory) {
+      if (this.deps.scopedMemory) {
         const personId = direct ? actor : undefined;
         try {
           const memory = await readTurnMemory(
@@ -2315,10 +2303,6 @@ Continue only the interrupted request from the saved conversation. Check the act
                   : child;
               return promptForTurn(childProfile, ref.channel, {
                 toolNames,
-                repository: await this.deps.promptSource?.repository(
-                  child.profile,
-                  toolNames,
-                ),
                 subagent: {
                   instructions:
                     meta?.instructions ||
@@ -2410,32 +2394,9 @@ Continue only the interrupted request from the saved conversation. Check the act
       name: ORCHESTRATION_EXTENSION,
       sections: [interventionSection],
       tools: [
-        ...(profile.profile.team && this.deps.teams
-          ? [
-              teamMemoryTool(async (text) => {
-                const thread = this.threads.get(key);
-                const turn = thread?.turn;
-                const team = profile.profile.team;
-                if (
-                  !team ||
-                  !turn?.teamMemory ||
-                  turn.stopped ||
-                  turn.abandoned ||
-                  !this.deps.teams ||
-                  thread?.row.sessionId !== row.sessionId ||
-                  this.declaredProfile(row)?.profile.team?.coordinator !==
-                    team.coordinator
-                )
-                  return false;
-                await this.deps.teams.proposeMemory(
-                  team.id,
-                  text,
-                  turn.teamMemory.revision,
-                  team.coordinator,
-                );
-                return true;
-              }),
-            ]
+        ...(this.deps.unifi &&
+        (profile.profile.grants.unifi || profile.profile.grants.kube)
+          ? [unifiTool(this.deps.unifi)]
           : []),
         ...this.connectorTools(row, profile.profile, dynamicEngineHeaders),
         ...wake,
@@ -2444,7 +2405,6 @@ Continue only the interrupted request from the saved conversation. Check the act
         authorizationId(profile.profile) === profile.profile.id &&
         !row.automationId &&
         row.person &&
-        !profile.profile.team &&
         (row.visibility ?? 'private') === 'private' &&
         !row.automationOrigin &&
         this.deps.crewAccess
@@ -2479,7 +2439,6 @@ Continue only the interrupted request from the saved conversation. Check the act
                 current.automationId ||
                 current.automationOrigin ||
                 current.archived ||
-                current.turn?.team ||
                 current.spaceId ||
                 (current.visibility ?? 'private') !== 'private' ||
                 !members ||
@@ -2490,7 +2449,6 @@ Continue only the interrupted request from the saved conversation. Check the act
               const access = this.deps.crewAccess?.(asker);
               if (
                 !live ||
-                live.team ||
                 !live.personalChat ||
                 live.id !== access?.person.profile ||
                 authorizationId(live) !== live.id ||
@@ -2500,27 +2458,10 @@ Continue only the interrupted request from the saved conversation. Check the act
                 return;
               return {
                 ...access,
-                preview: (agent) => ({
-                  identity: this.identityEmailForRow(agent, current),
-                  tools: this.previewTools(agent, 'web', asker),
-                }),
-                sites: this.deps.kthxSites,
                 thread: current.key,
                 turnKey: turn.leaseStop.signal,
               };
             }).filter((tool) => lists(profile.profile, tool.name))
-          : []),
-        ...(ref.channel === 'web' &&
-        profile.profile.installationAuthority === true &&
-        !row.automationId
-          ? [
-              rexTool(() => {
-                const turn = this.threads.get(key)?.turn;
-                return turn && !turn.stopped && turn.asker === row.person
-                  ? turn.rex
-                  : undefined;
-              }),
-            ]
           : []),
         ...(profile.profile.tools.subagents
           ? subagentTools({
@@ -2532,13 +2473,7 @@ Continue only the interrupted request from the saved conversation. Check the act
                   thread?.turn?.delegationProfile ?? thread?.profile ?? profile;
                 return {
                   ...active,
-                  profile: this.delegationProfile(
-                    row,
-                    currentTeamLimits(
-                      active.profile,
-                      this.deps.profiles.get(row.profile)?.profile,
-                    ),
-                  ),
+                  profile: this.delegationProfile(row, active.profile),
                 };
               },
               profiles: this.deps.profiles,
@@ -2681,17 +2616,27 @@ Continue only the interrupted request from the saved conversation. Check the act
         return false;
       const access = connectorAccess(current.person, name);
       if (!access) return false;
-      return siteTools.includes(tool)
-        ? agent.privateSiteTools?.includes(name) &&
-            !agent.team &&
-            !agent.personalChat &&
-            authorizationId(agent) === agent.id &&
-            human === this.deps.personLogin?.(current.person) &&
-            this.identityEmailForRow(agent, current) ===
-              this.identityEmailForRow(profile, row)
-        : (authorizationId(agent) === access.person.profile &&
-            lists(agent, name)) ||
-            agent.privateMcp?.includes(name);
+      if (siteTools.includes(tool)) {
+        return (
+          agent.privateSiteTools?.includes(name) &&
+          !agent.personalChat &&
+          authorizationId(agent) === agent.id &&
+          human === this.deps.personLogin?.(current.person) &&
+          this.identityEmailForRow(agent, current) ===
+            this.identityEmailForRow(profile, row)
+        );
+      }
+      if (name.startsWith('elevenlabs_')) {
+        return Boolean(
+          current.mcpTools?.includes(name) || agent.privateMcp?.includes(name),
+        );
+      }
+      return (
+        Boolean(current.mcpTools?.includes(name)) ||
+        (authorizationId(agent) === access.person.profile &&
+          lists(agent, name)) ||
+        Boolean(agent.privateMcp?.includes(name))
+      );
     };
     const tools = [
       ...siteTools,
@@ -2841,120 +2786,28 @@ Continue only the interrupted request from the saved conversation. Check the act
   }
 
   private agentActions(row: ThreadRow, profile: Profile): BridgedTool[] {
-    const targets = this.deps.terminalTargets;
     if (
-      (!profile.radioPublishing && !profile.terminalHosts?.length) ||
-      profile.personalChat ||
-      profile.team ||
-      profile.id !== row.profile ||
-      authorizationId(profile) !== row.profile ||
-      row.automationSlug?.match(/^scoped-[a-f0-9]{32}$/)
+      !profile.radioPublishing ||
+      profile.radio ||
+      profile.id !== RADIO_PROFILE ||
+      row.automationId ||
+      row.automationOrigin ||
+      this.identityEmailForRow(profile, row) !== RADIO_PRINCIPAL ||
+      !this.deps.radio
     )
       return [];
-    const enabled = targets?.() ?? [];
-    const hosts = (profile.terminalHosts ?? []).filter(
-      (g) =>
-        enabled.includes(g.host) &&
-        (g.access === 'diagnostics' ||
-          g.access === 'shell' ||
-          profile.id === RADIO_PROFILE),
-    );
-    const guard = (conversation: typeof ROOT_CONVERSATION_ID) => {
-      const turn = this.threads.get(row.key)?.turn;
-      return async (
-        grant: NonNullable<Profile['terminalHosts']>[number] | 'publish',
-      ) => {
-        if (!turn || conversation !== ROOT_CONVERSATION_ID) return false;
-        const shell = grant !== 'publish' && grant.access === 'shell';
-        const [current, members] = await Promise.all([
-          this.deps.store.get(row.key),
-          shell ? this.deps.members?.listForThread(row.key) : undefined,
-        ]);
-        const actor = this.deps.activePerson?.(row.ref.channel, turn.asker);
-        const access = actor && this.deps.crewAccess?.(actor);
-        const live = current && this.declaredProfile(current)?.profile;
-        const identity = turn.turnContext?.identity;
-        if (
-          current?.state !== 'open' ||
-          current.turn?.team ||
-          current.archived ||
-          current.sessionId !== row.sessionId ||
-          current.profile !== profile.id ||
-          current.automationId !== row.automationId ||
-          !live ||
-          live.team ||
-          live.personalChat ||
-          live.id !== profile.id ||
-          authorizationId(live) !== profile.id ||
-          !access ||
-          access.person.id !== actor ||
-          (!access.person.agentAccess &&
-            access.person.profile !== profile.id) ||
-          !canRunThreadProfile(
-            access.person,
-            live,
-            this.deps.profiles.get(access.person.profile)?.profile,
-            undefined,
-            !!current.automationId,
-          ) ||
-          identity?.kind !== 'agent' ||
-          identity.agentId !== profile.id ||
-          identity.email !== this.identityEmailForRow(live, current) ||
-          this.threads.get(row.key)?.turn !== turn ||
-          turn.stopped ||
-          turn.cancelRequested ||
-          turn.timedOut ||
-          turn.abandoned ||
-          turn.leaseStop.signal.aborted
-        )
-          return false;
-        if (grant === 'publish')
-          return (
-            live.radioPublishing === true &&
-            live.id === RADIO_PROFILE &&
-            !live.radio &&
-            !current.automationId &&
-            !current.automationOrigin &&
-            identity.email === RADIO_PRINCIPAL
-          );
-        if (
-          !targets?.().includes(grant.host) ||
-          !live.terminalHosts?.some(
-            (g) => g.host === grant.host && g.access === grant.access,
-          )
-        )
-          return false;
-        return (
-          !shell ||
-          (current.ref.channel === 'web' &&
-            !current.spaceId &&
-            (current.visibility ?? 'private') === 'private' &&
-            current.person === actor &&
-            members?.every((m) => m.personId === actor) === true &&
-            live.sandbox.network !== 'mate-sandbox-reader' &&
-            access.admin.isSuperAdmin?.(access.person) === true &&
-            access.admin.canManageAgents?.(access.person) === true)
+    return [
+      this.deps.radio.publishingTool((conversation) => async () => {
+        const turn = this.threads.get(row.key)?.turn;
+        return Boolean(
+          turn &&
+            conversation === ROOT_CONVERSATION_ID &&
+            !turn.stopped &&
+            !turn.cancelRequested &&
+            !turn.abandoned,
         );
-      };
-    };
-    const tools = agentTerminal(hosts, guard, this.deps.terminalDial);
-    if (
-      profile.radioPublishing &&
-      !profile.radio &&
-      profile.id === RADIO_PROFILE &&
-      !row.automationId &&
-      !row.automationOrigin &&
-      this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
-      this.deps.radio
-    ) {
-      tools.push(
-        this.deps.radio.publishingTool((conversation) => {
-          const allowed = guard(conversation);
-          return () => allowed('publish');
-        }),
-      );
-    }
-    return tools;
+      }),
+    ];
   }
 
   private asker(key: string): string | null {
@@ -3211,11 +3064,7 @@ Continue only the interrupted request from the saved conversation. Check the act
       row.profile !== installed.profile
     )
       throw new ChildDelegationDenied('Child thread unavailable');
-    const installedParent = this.activeTeamProfile(row);
-    const live = this.declaredProfile(row)?.profile;
-    const parent = installedParent
-      ? currentTeamLimits(installedParent, live)
-      : live;
+    const parent = this.declaredProfile(row)?.profile;
     const peer = local
       ? parent
       : meta.agent

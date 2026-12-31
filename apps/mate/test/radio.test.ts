@@ -247,8 +247,8 @@ test('direct programming requires a live reader and pinned preview, never stages
   expect(await invoke(rollback)).toMatchObject({ isError: true });
 });
 
-test('radio staging preserves link order for the preview hash and binds one approval to the same owner and session', async () => {
-  const { sql, studio, inbox, radio, run } = await studioRig();
+test('radio tool publishes and rolls back directly with pinned previews and no proposal staging', async () => {
+  const { studio, inbox, radio, run } = await studioRig();
   const program = {
     ...plan,
     assets: [...plan.assets, { id: 'a', kind: 'music', title: 'Second' }],
@@ -262,80 +262,28 @@ test('radio staging preserves link order for the preview hash and binds one appr
     expected: preview.revision,
     preview: preview.preview,
   };
-  const stage = async () => {
-    expect(await run(publish)).toMatchObject({
-      revision: preview.revision,
-      pendingApproval: true,
-    });
-    const proposal = await radio.pending(studio);
-    expect(proposal).toMatchObject({
-      action: 'publish',
-      expected: preview.revision,
-      program: preview.program,
-    });
-    return proposal.id;
-  };
-  const replaced = await stage();
-  const id = await stage();
-  expect(id).not.toBe(replaced);
-  await expect(radio.approve(studio, replaced, allow)).rejects.toThrow();
-  for (const other of [
-    { ...studio, person: 'other' },
-    { ...studio, sessionId: crypto.randomUUID() },
-    { ...studio, key: 'other' },
-  ]) {
-    expect(await radio.pending(other)).toBeNull();
-    await expect(radio.approve(other, id, allow)).rejects.toThrow();
-  }
-  await expect(radio.approve(studio, id, async () => false)).rejects.toThrow();
-  expect((await radio.pending(studio)).id).toBe(id);
-  await sql`UPDATE mate_radio_proposals SET expires=now() WHERE thread=${studio.key}`;
-  expect(await radio.pending(studio)).toBeNull();
-  await expect(radio.approve(studio, id, allow)).rejects.toThrow();
-
-  const changed = await stage();
   inbox.data = Buffer.concat([silent, silent]);
-  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
+  await expect(run(publish)).rejects.toThrow();
   inbox.data = silent;
-  await expect(radio.approve(studio, changed, allow)).rejects.toThrow();
-  const revoked = await stage();
-  let checks = 0;
-  await expect(
-    radio.approve(studio, revoked, async () => ++checks < 3),
-  ).rejects.toThrow();
-  expect((await run({ action: 'status' })).revision).toBe(preview.revision);
-
-  const valid = await stage();
-  const published = await radio.approve(studio, valid, allow);
+  const published = await run(publish);
   expect(published.revision).not.toBe(preview.revision);
   expect(await radio.pending(studio)).toBeNull();
-  await expect(radio.approve(studio, valid, allow)).rejects.toThrow();
+  await expect(
+    radio.approve(studio, crypto.randomUUID(), allow),
+  ).rejects.toThrow();
   expect((await run({ action: 'status' })).program).toEqual(preview.program);
 
   const second = { ...plan, songsPerBreak: 5 };
   const next = await run({ action: 'preview', program: second });
-  await run({
+  const live = await run({
     action: 'publish',
     program: second,
     preview: next.preview,
     expected: next.revision,
   });
-  const live = await radio.approve(
-    studio,
-    (await radio.pending(studio)).id,
-    allow,
-  );
-  expect(
-    await run({ action: 'rollback', expected: live.revision }),
-  ).toMatchObject({ pendingApproval: true });
-  const rollback = await radio.pending(studio);
-  expect(rollback).toMatchObject({
-    action: 'rollback',
-    expected: live.revision,
-    program: preview.program,
-  });
   expect((await run({ action: 'status' })).program).toEqual(next.program);
-  await radio.approve(studio, rollback.id, allow);
+  const rolled = await run({ action: 'rollback', expected: live.revision });
+  expect(rolled.revision).not.toBe(live.revision);
   expect((await run({ action: 'status' })).program).toEqual(preview.program);
 });
 

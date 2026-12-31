@@ -467,15 +467,11 @@ class ServerBridge implements McpBridge {
       if (failure === 'down') {
         metrics?.mcpCall(server, 'unavailable');
         this.down(connection, error);
-        return failed(
-          oauth
-            ? unreachable(server)
-            : `${unreachable(server)}: ${redact(plain(error))}`,
-        );
+        return failed(`${unreachable(server)}: ${redact(plain(error))}`);
       }
       metrics?.mcpCall(server, 'error');
       if (failure === 'unclear') void this.check(connection);
-      return failed(oauth ? 'Hosted MCP request failed' : redact(plain(error)));
+      return failed(redact(plain(error)));
     }
     const attach = mcpAudio.getStore();
     const receipt =

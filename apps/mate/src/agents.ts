@@ -255,6 +255,7 @@ const CapabilitiesSchema = z.strictObject({
     kthxSites: z.boolean(),
     switchboard: z.boolean(),
     vault: z.boolean(),
+    unifi: z.boolean().optional(),
   }),
   sandbox: z.strictObject({ network: z.enum(NETWORKS), spares: z.boolean() }),
   budget: z.strictObject({
@@ -355,6 +356,7 @@ const DEFAULT_CEILING = {
     kthxSites: true,
     switchboard: true,
     vault: true,
+    unifi: true,
   },
 } as const;
 
@@ -377,8 +379,41 @@ export function initialRoster(): AgentRoster {
     },
     definition: { ...EMPTY, displayName: 'Default' },
   };
+  const memberEntry: AgentRoster['entries'][string] = {
+    capabilities: {
+      ...CUSTOM,
+      workspace: 'repositories',
+      defaultGithubAccess: null,
+      tools: {
+        ...CUSTOM.tools,
+        base: [...BASE_TOOLS],
+        mcp: ['weather_*'],
+        wake: true,
+        recall: true,
+        subagents: 'full',
+        handoff: true,
+        worktree: false,
+      },
+      grants: {
+        kube: null,
+        github: false,
+        ssh: false,
+        talos: false,
+        kthxSites: true,
+        switchboard: false,
+        vault: false,
+        unifi: true,
+      },
+      sandbox: { network: 'mate-sandbox', spares: false },
+    },
+    definition: {
+      ...EMPTY,
+      displayName: 'Member',
+      description: 'Build kthx websites and inspect UniFi wireless stats.',
+    },
+  };
   return AgentRosterSchema.parse({
-    entries: { primary: defaultEntry },
+    entries: { primary: defaultEntry, member: memberEntry },
     defaultAgent: 'primary',
     retired: [],
   });

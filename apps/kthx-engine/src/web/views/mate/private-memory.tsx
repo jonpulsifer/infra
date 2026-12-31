@@ -180,8 +180,8 @@ export function PrivateMemories({
         <h3 className="font-semibold">Only in your private personal chats</h3>
         <p>
           Active memories can inform replies in unshared personal web chats.
-          Shared chats, calls, named agents and workflows don’t use them. Save
-          facts, not secrets.
+          Shared chats, calls and named agents don’t use them. Save facts, not
+          secrets.
         </p>
         <p className="text-muted-foreground">
           Pause or delete to stop future use. This doesn't erase prior

@@ -141,13 +141,6 @@ export const WORKSPACE: readonly (RailDestination & {
     roots: ['/mate/analytics'],
   },
   {
-    key: 'terminal',
-    label: 'Terminal',
-    icon: RexMark,
-    path: '/terminal',
-    roots: ['/terminal'],
-  },
-  {
     key: 'deploys',
     group: 'Platform',
     label: 'Deploys',
@@ -477,7 +470,6 @@ function AppSidebarContents({
   spaces,
   sessionsLoading,
   crewAdmin,
-  canUseTerminal,
   canManageAgents,
   usage,
   usageLabel,
@@ -495,7 +487,6 @@ function AppSidebarContents({
   readonly allSessions: readonly Thread[];
   readonly sessionsLoading: boolean;
   readonly crewAdmin: boolean;
-  readonly canUseTerminal: boolean;
   readonly canManageAgents: boolean;
   readonly usage: UsageLight | null;
   readonly usageLabel: string | null;
@@ -639,9 +630,7 @@ function AppSidebarContents({
       (item.key !== 'agents' ||
         canManageAgents ||
         (isAdminPrincipal(principal) && crewAdmin)) &&
-      (item.key !== 'analytics' ||
-        (isAdminPrincipal(principal) && crewAdmin)) &&
-      (item.key !== 'terminal' || canUseTerminal),
+      (item.key !== 'analytics' || (isAdminPrincipal(principal) && crewAdmin)),
   );
   function navigationGroup(group: 'Platform' | 'Operations') {
     const items = visible.filter((item) => item.group === group);
@@ -1197,14 +1186,12 @@ export function AppShell({
     (path === '/mate' || path.startsWith('/mate/')) &&
     path !== '/mate/sessions' &&
     path !== '/mate/analytics' &&
-    path !== '/mate/workflows' &&
     !under(path, '/mate/automations');
   const chatAdmin = canSeeChatAdministration(
     fetchedSessions,
     isSettingsOwner(principal),
   );
-  const isTerminal = path === '/terminal';
-  const fixedViewport = isChat || isTerminal;
+  const fixedViewport = isChat;
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!isChat || !viewport) return;
@@ -1248,12 +1235,9 @@ export function AppShell({
           spaces={fetchedSessions.me?.spaces ?? defaultSpaces}
           sessionsLoading={sessionsLoading}
           canManageAgents={fetchedSessions.me?.canManageAgents === true}
-          crewAdmin={fetchedSessions.me?.person.admin === true}
-          canUseTerminal={
-            !!fetchedSessions.me?.rexHost &&
-            isAdminPrincipal(principal) &&
-            fetchedSessions.me?.canManageAgents === true &&
-            fetchedSessions.me?.person.superAdmin === true
+          crewAdmin={
+            fetchedSessions.me?.person.admin === true ||
+            fetchedSessions.me?.canManageAutomations === true
           }
           usage={usage}
           usageLabel={usageLabel}
@@ -1316,12 +1300,7 @@ export function AppShell({
             <span>Disconnected, retrying…</span>
           </div>
         ) : null}
-        <main
-          className={cn(
-            'flex min-h-0 min-w-0 flex-1 flex-col',
-            isTerminal && 'overflow-y-auto',
-          )}
-        >
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <OpenPalette.Provider value={() => setPalette('settings')}>
             {children}
           </OpenPalette.Provider>

@@ -17,7 +17,6 @@ import {
   type WireError,
 } from '@repo/mate-hands/protocol';
 import { type Clock, type Handle, systemClock } from './clock.ts';
-import { beginCrewObservation, type CrewObserver } from './crew-shadow.ts';
 import type { ExecClose, ExecStream } from './kube.ts';
 import { type Log, plain } from './log.ts';
 
@@ -93,7 +92,6 @@ export class ExecutorClient {
   private ended: ExecutorError | null = null;
   private pinger: Handle | null = null;
   private hostRequestHandler: {
-    observer?: CrewObserver;
     run: (req: CredRequest) => Promise<CredResponse>;
   } | null = null;
 
@@ -247,9 +245,8 @@ export class ExecutorClient {
 
   setHostRequestHandler(
     handler: ((req: CredRequest) => Promise<CredResponse>) | null,
-    observer?: CrewObserver,
   ): () => boolean {
-    const binding = handler ? { run: handler, observer } : null;
+    const binding = handler ? { run: handler } : null;
     this.hostRequestHandler = binding;
     return () => !this.ended && this.hostRequestHandler === binding;
   }
@@ -316,11 +313,6 @@ export class ExecutorClient {
       const reqId = message.req;
       const req = (message.params ?? {}) as CredRequest;
       const handler = this.hostRequestHandler;
-      const finish = beginCrewObservation(
-        this.exec,
-        handler?.observer,
-        req.kind,
-      );
       const run = handler
         ? handler.run(req).catch(
             (error: unknown): CredResponse => ({
@@ -345,7 +337,6 @@ export class ExecutorClient {
             }),
           );
         }
-        finish?.(current && result.ok);
       });
       return;
     }

@@ -41,7 +41,7 @@ export interface TurnContext {
   readonly crewOwner?: true;
   readonly directPersonal?: true;
   readonly requester?: string;
-  readonly rex?: import('./rex-tool.ts').RexGrant;
+  readonly mcpTools?: readonly string[];
   readonly asker: string;
   readonly message: MessageRef;
   readonly model?: string;

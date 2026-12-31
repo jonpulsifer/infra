@@ -20,7 +20,6 @@ import {
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
 import {
@@ -430,13 +429,15 @@ async function readEvents(res: Response, count: number): Promise<Sse[]> {
 describe('the trust rule', () => {
   test('only a verified owner can open a time-bound view of a non-admin on the same console', async () => {
     const owner = 'owner@example.test';
+    const { tier: _joTier, ...rawJo } = registry().get('jo')!;
+    const { tier: _kidTier, ...rawKid } = registry().get('kid')!;
     const people = parsePeople(
       {
         people: [
-          { ...registry().get('jo'), logins: [owner, JO] },
-          { ...registry().get('kid'), profile: 'notes' },
+          { ...rawJo, logins: [owner, JO] },
+          { ...rawKid, profile: 'notes' },
           {
-            ...registry().get('kid'),
+            ...rawKid,
             id: 'other',
             logins: ['other@example.test'],
             superAdmin: true,
@@ -789,6 +790,7 @@ describe('GET /api/me', () => {
         admin: true,
       },
       canManageAgents: true,
+      canManageAutomations: true,
       profiles: ['operator'],
       personalProfile: { id: 'operator', personalChat: true },
       profileNames: { operator: 'Personal chat' },
@@ -1544,12 +1546,12 @@ describe('agent access', () => {
     const notes = { ...definition, tools: ['read'] };
     agents.loadRoster(fixtureRoster({ notes }, []));
     const set = (ids: string[]) =>
-      people.applyAccess(new Map([['jo', { all: false, ids }]]));
+      people.applyAccess(new Map([['kid', { all: false, ids }]]));
     const picker = async () =>
-      (await (await r.call('/api/me')).json()).profiles;
+      (await (await r.call('/api/me', { login: KID })).json()).profiles;
     set(['notes']);
     expect(await picker()).toEqual(['operator', 'notes']);
-    const thread = await opened(r, '+notes hello');
+    const thread = await opened(r, '+notes hello', KID);
     expect(thread.profile).toBe('notes');
     agents.loadRoster(fixtureRoster({ notes, future: notes }, []));
     expect(await picker()).not.toContain('future');
@@ -1558,6 +1560,7 @@ describe('agent access', () => {
     expect(
       (
         await r.call(`/api/threads/${thread.id}/messages`, {
+          login: KID,
           body: { text: 'again' },
         })
       ).status,
@@ -1565,6 +1568,7 @@ describe('agent access', () => {
     expect(
       (
         await r.call('/api/threads', {
+          login: KID,
           body: { text: 'again', profile: 'notes' },
         })
       ).status,
@@ -1639,7 +1643,19 @@ describe('agent access', () => {
   test('a registry that narrows a person refuses their wider thread at its next turn', async () => {
     const rows = new MemoryThreadStore(clock);
     const messages = new MemoryWebStore(clock);
-    const before = await rig({ rows, messages });
+    const nonAdmin = (profile: string) =>
+      parsePeople({
+        people: [
+          {
+            id: 'jo',
+            name: 'Jo',
+            logins: [JO],
+            profile,
+            voiceId: 'voice-jo',
+          },
+        ],
+      });
+    const before = await rig({ rows, messages, people: nonAdmin('operator') });
     const thread = await opened(before, 'as operator');
     expect(thread.profile).toBe('operator');
     before.close();
@@ -1647,7 +1663,7 @@ describe('agent access', () => {
     const after = await rig({
       rows,
       messages,
-      people: registry('investigator'),
+      people: nonAdmin('investigator'),
     });
     const res = await after.call(`/api/threads/${thread.id}/messages`, {
       body: { text: 'again' },
@@ -1701,7 +1717,7 @@ test('an automation requires both the owning person and an admin session, even o
     people: [
       ...registry()
         .list()
-        .map((person) =>
+        .map(({ tier: _tier, ...person }) =>
           person.id === 'jo'
             ? { ...person, profile: 'operator', admin: true }
             : { ...person, profile: 'operator', admin: false },
@@ -1878,204 +1894,26 @@ test('accepts follow-ups while busy and processes them in order after the curren
   ).toEqual(['done first', 'done second', 'done third']);
 });
 
-function teamProfile(coordinator: string, coordinatorName: string) {
-  const chat = new ChatTargets();
-  const agents = new Map(PROFILES);
-  agents.set(coordinator, {
-    ...agents.get(coordinator)!,
-    displayName: coordinatorName,
+test('ordinary agent and personal chat replies remain unattributed', async () => {
+  const profiles = new Map(PROFILES);
+  profiles.set('personal', {
+    ...profiles.get('operator')!,
+    id: 'personal',
+    personalChat: true,
   });
-  chat.sync(agents, [
-    {
-      id: 'bridge',
-      name: 'Bridge',
-      description: '',
-      coordinator,
-      members: [],
-      delegationFlow: '',
-    },
-  ]);
-  const profile = chat.profiles.get('team_bridge')!;
-  return { ...profile, team: { ...profile.team! } };
-}
-
-describe('Team reply attribution', () => {
-  test('freezes the coordinator per turn, even if renamed or replaced while answering', async () => {
-    const first = teamProfile('operator', 'Harbour Master');
-    const profiles = new Map(PROFILES).set(first.id, first);
-    const held = Promise.withResolvers<void>();
-    const r = await rig({
-      profiles,
-      script: () => [{ until: held.promise }, { text: 'Ready' }],
-    });
+  const r = await rig({ profiles });
+  for (const profile of ['personal', 'investigator']) {
     const response = await r.call('/api/threads', {
-      body: { text: 'first', profile: first.id },
+      body: { text: 'hi', profile },
     });
     const { thread } = await response.json();
-    expect(thread.profile).toBe(first.id);
+    expect(thread.profile).toBe(profile);
     await settle();
-    const ref = webRef(thread.id);
-    const original = { authorId: 'operator', authorName: 'Harbour Master' };
-    expect(r.streams.replyAuthor(threadKey(ref))).toEqual(original);
-    first.team.coordinatorName = 'Renamed';
-    profiles.set(first.id, teamProfile('investigator', 'Scout'));
-    held.resolve();
-    await settle();
-    expect(r.streams.replyAuthor(threadKey(ref))).toBeUndefined();
-    const path = `/api/threads/${thread.id}/messages`;
-    expect((await r.call(path, { body: { text: 'second' } })).status).toBe(202);
-    await settle();
-    const replies = (await messagesOf(r, thread.id)).filter(
-      (m) => m.role === 'assistant',
-    );
-    expect(replies).toHaveLength(2);
-    expect(replies[0]).toMatchObject({ author: WEB_ME, ...original });
-    expect(replies[1]).toMatchObject({
-      author: WEB_ME,
-      authorId: 'investigator',
-      authorName: 'Scout',
-    });
-    const history = await r.channel.history(ref, { limit: 10 });
-    expect(
-      history
-        .filter((line) => line.authorIsBot)
-        .map((line) => [line.authorId, line.authorName]),
-    ).toEqual([
-      [WEB_ME, 'Scout'],
-      [WEB_ME, 'Harbour Master'],
-    ]);
-  });
-
-  test('keeps the name but not an inaccessible coordinator ID on pages, live events and reconnect', async () => {
-    const r = await rig();
-    const ref = webRef(crypto.randomUUID());
-    await r.rows.create(ref, 'operator', 'jo', undefined, {
-      visibility: 'household',
-    });
-    const path = `/api/threads/${ref.thread}/events`;
-    const live = await r.call(path, { login: KID });
-    const reading = readEvents(live, 4);
-    const last = r.channel.bus(ref.thread).last;
-    await r.channel.store(ref.thread, {
-      role: 'assistant',
-      author: WEB_ME,
-      authorId: 'operator',
-      authorName: 'operator',
-      text: 'Earlier reply',
-    });
-    const author = { authorName: 'Skipper', authorId: 'operator' };
-    await r.channel.canvas(ref, 'jo', author).final('All clear', 'done');
-    const reconnect = await fetch(r.url + path, {
-      headers: {
-        [PROXY_AUTH_HEADER]: 'Bearer valid',
-        [PROXY_LOGIN_HEADER]: KID,
-        'last-event-id': String(last),
-      },
-    });
-    const events = (await reading).filter((e) => e.id !== null);
-    expect(await readEvents(reconnect, 2)).toEqual(events);
-    const [earlier, visible] = await messagesOf(r, ref.thread, '', KID);
-    expect(earlier).not.toHaveProperty('authorName');
-    expect(earlier).not.toHaveProperty('authorId');
-    expect(visible).toMatchObject({ authorName: 'Skipper', role: 'assistant' });
-    expect(visible).not.toHaveProperty('authorId');
-    expect(events.map((event) => event.data)).toEqual([earlier, visible]);
-    expect((await messagesOf(r, ref.thread))[1]).toMatchObject(author);
-  });
-
-  test('a platform mirror uses the saved coordinator, not the current profile', async () => {
-    const profile = teamProfile('operator', 'Skipper');
-    const profiles = new Map(PROFILES).set(profile.id, profile);
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    const key = threadKey(ref);
-    const id = '1509024937422356782';
-    const r = await rig({
-      profiles,
-      archive: {
-        owns: async (_row, person) => person === 'jo',
-        title: async () => 'Discord',
-        page: async () => ({
-          messages: [
-            {
-              id,
-              author: WEB_ME,
-              role: 'assistant',
-              text: 'heard: check',
-              steps: [],
-              tools: [],
-              outcome: null,
-              createdAt: new Date(0).toISOString(),
-            },
-          ],
-          hasEarlier: false,
-        }),
-      },
-    });
-    const discord = new FakeChannel(
-      'BOT',
-      new Set(['123456789012345678']),
-      new Set(['C1']),
-    );
-    (discord as { name: string }).name = 'discord';
-    const canvas = discord.canvas.bind(discord);
-    discord.canvas = (thread, asker) =>
-      Object.assign(canvas(thread, asker), { lastMessageId: () => id });
-    await r.rows.create(ref, profile.id, 'jo');
-    await r.threads.add(discord);
-    const finals: unknown[] = [];
-    const stop = r.streams.bus(key).listen((e) => {
-      if (e.event === 'final') finals.push(e.data);
-    });
-    await r.threads.onMessage({
-      channel: 'discord',
-      chat: ref.chat,
-      threadId: ref.thread,
-      id: '1509024937422356781',
-      authorId: '123456789012345678',
-      authorIsBot: false,
-      content: 'check',
-      mentionsMe: false,
-    });
-    await settle();
-    stop();
-    profiles.set(profile.id, teamProfile('investigator', 'Scout'));
-    const expected = {
-      id,
-      author: WEB_ME,
-      authorName: 'Skipper',
-      authorId: 'operator',
-    };
-    expect(finals[0]).toMatchObject(expected);
-    expect((await messagesOf(r, encodeURIComponent(key)))[0]).toMatchObject(
-      expected,
-    );
-  });
-
-  test('ordinary agent and personal chat replies remain unattributed', async () => {
-    const profiles = new Map(PROFILES);
-    profiles.set('personal', {
-      ...profiles.get('operator')!,
-      id: 'personal',
-      personalChat: true,
-    });
-    const r = await rig({ profiles });
-    for (const profile of ['personal', 'investigator']) {
-      const response = await r.call('/api/threads', {
-        body: { text: 'hi', profile },
-      });
-      const { thread } = await response.json();
-      expect(thread.profile).toBe(profile);
-      await settle();
-      const reply = (await messagesOf(r, thread.id)).at(-1);
-      expect(reply).toMatchObject({ author: WEB_ME, role: 'assistant' });
-      expect(reply).not.toHaveProperty('authorName');
-      expect(reply).not.toHaveProperty('authorId');
-    }
-  });
+    const reply = (await messagesOf(r, thread.id)).at(-1);
+    expect(reply).toMatchObject({ author: WEB_ME, role: 'assistant' });
+    expect(reply).not.toHaveProperty('authorName');
+    expect(reply).not.toHaveProperty('authorId');
+  }
 });
 
 describe('the event stream', () => {
@@ -3723,8 +3561,20 @@ describe('thread subagent routes and SSE replay', () => {
     const review = (include: boolean) =>
       include ? { ...subView, pendingReview: ['private draft'] } : subView;
     let revoke = false;
+    const nonAdminPeople = parsePeople({
+      people: [
+        {
+          id: 'jo',
+          name: 'Jo',
+          logins: [JO],
+          profile: 'operator',
+          voiceId: 'voice-jo',
+          discordId: authorId,
+        },
+      ],
+    });
     const r = await rig({
-      people,
+      people: nonAdminPeople,
       archive,
       script: () => [{ until: held.promise }],
       subagents: {
@@ -3736,7 +3586,8 @@ describe('thread subagent routes and SSE replay', () => {
         message: async () => true,
         setGate: async () => true,
         stop: async (_row, _id, authorize) => {
-          if (revoke) people.applyProfileOverrides({ jo: 'investigator' });
+          if (revoke)
+            nonAdminPeople.applyProfileOverrides({ jo: 'investigator' });
           return authorize();
         },
       },
@@ -4032,36 +3883,6 @@ describe('thread subagent routes and SSE replay', () => {
   });
 });
 
-test('Deckhand pairing requires a Crew admin and never embeds session data or allows framing', async () => {
-  const r = await rig({ agents: new AgentRegistry([], null) });
-  const session = await opened(r, 'a private session');
-  await r.rows.create(webRef(crypto.randomUUID()), 'investigator', 'kid');
-  expect((await r.call('/api/deckhand?owner=kid')).status).toBe(403);
-  expect((await r.call('/api/deckhand?owner=jo', { login: KID })).status).toBe(
-    403,
-  );
-  const feed = await r.call('/api/deckhand?owner=jo');
-  expect(await feed.json()).toEqual([
-    {
-      id: session.id,
-      title: `Session ${session.id.slice(0, 8)}`,
-      onCall: false,
-      state: expect.any(String),
-    },
-  ]);
-  expect((await r.call('/api/deckhand', { login: KID })).status).toBe(403);
-  expect((await r.call('/api/deckhand', { login: null })).status).toBe(403);
-  const response = await r.call('/api/deckhand');
-  expect(response.status).toBe(200);
-  expect(response.headers.get('content-security-policy')).toContain(
-    "frame-ancestors 'none'",
-  );
-  expect(response.headers.get('cache-control')).toBe('no-store');
-  const html = await response.text();
-  expect(html).not.toContain('a private session');
-  expect(html).toContain("'https://deckhand.lolwtf.dev'");
-});
-
 test('only the signed-in person can write their own identity; template requires superadmin', async () => {
   const r = await rig({ agents: new AgentRegistry([], null) });
   const values = new Map<string | null, { name: string; soul: string }>();
@@ -4109,137 +3930,6 @@ test('only the signed-in person can write their own identity; template requires 
   });
   expect(values.has(null)).toBe(false);
 });
-
-test('Team chat selects a published target, filters by grants and refuses cross-Team forks', async () => {
-  const chat = new ChatTargets();
-  const team = {
-    id: 'ops',
-    name: 'Lab',
-    description: 'Maintenance',
-    coordinator: 'operator',
-    members: [],
-    delegationFlow: '',
-  };
-  chat.sync(PROFILES, [team, { ...team, id: 'east' }]);
-  const r = await rig({ profiles: chat.profiles });
-  const me = await (await r.call('/api/me')).json();
-  expect(me.profiles).toContain('team_ops');
-  expect(me.teamTargets.team_ops).toMatchObject({
-    coordinator: 'operator',
-    description: 'Maintenance',
-  });
-  const kid = await (await r.call('/api/me', { login: KID })).json();
-  expect(kid.profiles).not.toContain('team_ops');
-  expect(kid.teamTargets?.team_ops).toBeUndefined();
-  expect(
-    (
-      await r.call('/api/threads', {
-        login: KID,
-        body: { text: 'hi', profile: 'team_ops' },
-      })
-    ).status,
-  ).toBe(403);
-  expect(
-    (await r.call('/api/threads', { body: { text: '+team:unknown hi' } }))
-      .status,
-  ).toBe(403);
-  const thread = await opened(r, '+team:ops hi');
-  expect(thread.profile).toBe('team_ops');
-  expect(
-    (
-      await r.call(`/api/threads/${thread.id}/fork`, {
-        body: { profile: 'team_east' },
-      })
-    ).status,
-  ).toBe(403);
-  expect((await r.call('/api/admin/teams', { login: KID })).status).toBe(403);
-});
-
-test.each(['legacy', 'explicit'])(
-  'sharing a Team with a new Coordinator never grants control over the previous Coordinator’s active work (%s)',
-  async (policy) => {
-    const chat = new ChatTargets();
-    const team = {
-      id: 'ops',
-      name: 'Ops',
-      description: '',
-      coordinator: 'operator',
-      members: [],
-      delegationFlow: '',
-    };
-    chat.sync(PROFILES, [team]);
-    let active = chat.profiles.get('team_ops');
-    const people = registry();
-    if (policy === 'explicit')
-      people.applyAccess(
-        new Map([
-          ['jo', { all: true, ids: [] }],
-          ['kid', { all: false, ids: ['team_ops@investigator'] }],
-        ]),
-      );
-    const r = await rig({
-      people,
-      profiles: chat.profiles,
-      subagents: {
-        activeTeamProfile: () => active,
-        list: async () => [],
-        transcript: async () => null,
-        setGate: async () => false,
-        stop: async () => false,
-        message: async (
-          _row,
-          _id,
-          _text,
-          _steer,
-          _retryRun,
-          _retryTime,
-          _run,
-          _time,
-          authorize,
-        ) => authorize?.() === true,
-      },
-    });
-    const thread = await opened(r, '+team:ops hello');
-    const path = `/api/threads/${thread.id}`;
-    expect(
-      (
-        await r.call(path, {
-          method: 'PATCH',
-          body: { visibility: 'household' },
-        })
-      ).ok,
-    ).toBe(true);
-    chat.sync(PROFILES, [{ ...team, coordinator: 'investigator' }]);
-    const send = async (login: string) =>
-      (
-        await r.call(`${path}/subagents/1-reader/message`, {
-          login,
-          body: { text: 'Review' },
-        })
-      ).status;
-    const actions = async () =>
-      (await r.call('/api/threads', { login: KID })).json();
-    expect(await actions()).toMatchObject({
-      threads: [{ canReply: false, canStop: false }],
-    });
-    expect(
-      (await r.call(`${path}/stop`, { login: KID, body: {} })).status,
-    ).toBe(403);
-    expect(await send(KID)).toBe(403);
-    expect(await send(JO)).toBe(202);
-    active = undefined;
-    expect(await actions()).toMatchObject({
-      threads: [{ canReply: true, canStop: true }],
-    });
-    expect(await send(KID)).toBe(202);
-    active = chat.profiles.get('team_ops');
-    chat.sync(PROFILES, [team]);
-    expect(await actions()).toMatchObject({
-      threads: [{ canReply: false, canStop: false }],
-    });
-    expect(await send(KID)).toBe(403);
-  },
-);
 
 test('preview requires admin and voice availability and bypasses thread creation', async () => {
   const server = {

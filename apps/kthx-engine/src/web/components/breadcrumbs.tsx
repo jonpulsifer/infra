@@ -27,8 +27,6 @@ function trail(
     return [{ label: 'Overview', path: '/overview' }];
 
   if (path === '/auth/passkeys') return [{ label: 'Passkeys' }];
-  if (path === '/terminal')
-    return [{ label: 'Crew', path: '/mate' }, { label: 'Terminal' }];
   if (path === '/agents') return [{ label: 'Agents', path: '/agents' }];
 
   const settings = settingsRoute(path);
@@ -74,9 +72,7 @@ function trail(
       return [{ label: 'Agents', path: '/agents' }, { label: 'Automations' }];
     if (
       rest.length === 1 &&
-      (rest[0] === 'sessions' ||
-        rest[0] === 'analytics' ||
-        rest[0] === 'workflows')
+      (rest[0] === 'sessions' || rest[0] === 'analytics')
     ) {
       return [{ label: 'Crew', path: '/mate' }, { label: sentence(rest[0]) }];
     }

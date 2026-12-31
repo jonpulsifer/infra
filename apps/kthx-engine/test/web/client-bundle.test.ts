@@ -36,17 +36,10 @@ const contents = await Promise.all(
 const text = contents.join('\n');
 
 describe('the client bundle', () => {
-  test('loads the terminal separately from the console', () => {
-    expect(chunks.length).toBeGreaterThan(1);
-    const entry = contents.find((chunk) =>
-      chunk.includes('web/client/main.tsx'),
-    );
-    expect(entry).toBeDefined();
-    expect(entry).not.toContain('@wterm/dom');
-    expect(text).toContain('@wterm/dom');
-    expect(entry).not.toContain('@wterm/ghostty');
-    expect(text).toContain('@wterm/ghostty');
-    expect(text).toMatch(/ghostty-vt-[\w-]+\.wasm/);
+  test('does not bundle the removed terminal runtime', () => {
+    expect(text).not.toContain('@wterm/dom');
+    expect(text).not.toContain('@wterm/ghostty');
+    expect(text).not.toMatch(/ghostty-vt-[\w-]+\.wasm/);
   });
 
   test('does not depend on the Bun runtime in a browser', async () => {

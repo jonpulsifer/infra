@@ -1,7 +1,6 @@
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import { cast, type SpriteRecipe } from '@repo/agent-sprites/recipe';
 import type { RealtimeModel } from '@repo/mate-voice-speech';
-import { connectRex, REX_PROTOCOL } from '@repo/rex-client';
 import { z } from 'zod';
 import {
   type AgentCatalogue,
@@ -11,11 +10,6 @@ import {
   scopedVoice,
 } from './agents.ts';
 import type { AnalyticsReport, AnalyticsViewer } from './analytics.ts';
-import {
-  type AutomationConsole,
-  isWorkflowConsolePath,
-  workflowConsoleRoute,
-} from './automation-console-rest.ts';
 import { AutomationInput, type Automations } from './automations.ts';
 import type { McpBridge } from './brain-inputs.ts';
 import type { SubagentDetailView } from './brain-port.ts';
@@ -30,9 +24,6 @@ import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { crewToolNames } from './crew-mcp.ts';
-import { deckhandPairing } from './deckhand.ts';
-import { deliveryLookup, deliveryScope } from './delivery.ts';
-import type { DeliveryRecords } from './delivery-store.ts';
 import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
 import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
@@ -62,9 +53,6 @@ import {
   personalChatFor,
   profilesFor,
 } from './people.ts';
-import { AccessChangeSchema } from './people-access.ts';
-import { PersonalGithubChange } from './personal-github.ts';
-import { PlaygroundSchema } from './playground.ts';
 import { liveTool } from './private-inspector.ts';
 import { privateMemoryRoute } from './private-memory.ts';
 import {
@@ -79,9 +67,6 @@ import {
 } from './profiles.ts';
 import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
-import { type RepoSources, RepoSourcesUpdate } from './repo-source.ts';
-import { fleetHosts, RexHosts, registry } from './rex-hosts.ts';
-import { grantRex, type RexGrant } from './rex-tool.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
 import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
@@ -107,8 +92,6 @@ import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
 import { storedModel } from './stored-model.ts';
-import { chatAddress } from './team-chat.ts';
-import { type TeamRegistry, teamRoute } from './teams.ts';
 import {
   canRunThreadProfile,
   sameThreadSession,
@@ -155,14 +138,6 @@ import {
   UploadImage,
   type WebImage,
 } from './web-image.ts';
-import {
-  consoleSockets,
-  dialRex,
-  findRexTarget,
-  REX_PATH,
-  REX_TARGET_PATH,
-  resolveRexTargets,
-} from './web-rex.ts';
 import type { WebMessage, WebStore } from './web-store.ts';
 
 export const PROXY_AUTH_HEADER = 'x-mate-proxy-auth';
@@ -233,8 +208,6 @@ export interface WebThreads {
 export interface WebCore {
   readonly radio?: Radio;
   readonly audio?: AudioTakes;
-  readonly teams?: TeamRegistry;
-  readonly repoSources?: RepoSources;
   readonly analytics?: (
     days: number,
     viewer: AnalyticsViewer,
@@ -251,8 +224,6 @@ export interface WebCore {
   readonly scopedMemory?: ScopedMemoryStore;
   readonly admin?: AdminControl;
   readonly automations?: Automations;
-  readonly workflowConsole?: AutomationConsole;
-  readonly deliveries?: DeliveryRecords;
   readonly capacity?: () => {
     turns: ReturnType<import('./threads.ts').Threads['capacity']>;
     workers: ReturnType<
@@ -342,6 +313,7 @@ export type ThreadView = {
   automationId?: string;
   model?: string | null;
   effort?: ThreadRow['effort'];
+  mcpTools?: readonly string[];
   sandbox?: string | null;
   sandboxState?: SandboxState;
   activeSnapshotId?: string | null;
@@ -377,12 +349,15 @@ const Post = z.strictObject({
   images: z.array(UploadImage).max(ATTACHMENTS_MAX).optional(),
 });
 
+const McpToolName = z.string().regex(/^[a-z][a-z0-9]*_[A-Za-z0-9_-]{1,63}$/);
+
 const Create = Post.extend({
   profile: z.string().optional(),
   model: z.string().optional(),
   effort: z
     .enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
     .optional(),
+  mcpTools: z.array(McpToolName).max(64).optional(),
   visibility: z.enum(['private', 'household', 'space']).optional(),
   spaceId: SpaceSchema.nullable().optional(),
 });
@@ -393,6 +368,7 @@ const ThreadPatchBody = z.union([
     archived: z.boolean().optional(),
     visibility: z.enum(['private', 'household', 'space']).optional(),
     spaceId: SpaceSchema.nullable().optional(),
+    mcpTools: z.array(McpToolName).max(64).optional(),
   }),
 ]);
 
@@ -727,30 +703,6 @@ export class WebApi {
         }
         return failed(405, 'Unsupported method');
       }
-      if (pathname === '/api/deckhand' && method === 'GET') {
-        if (!this.deps.admin?.isAdmin(who))
-          return failed(403, 'Crew admin required');
-        const owner = new URL(request.url).searchParams.get('owner');
-        if (owner === null) return deckhandPairing(who.id);
-        if (owner !== who.id) return failed(403, 'Crew account changed');
-        const rows = await this.accessibleWeb(who);
-        const keys = rows
-          .filter(({ row }) => !row.archived)
-          .sort(
-            (a, b) =>
-              (b.row.chatAt ?? b.row.createdAt) -
-              (a.row.chatAt ?? a.row.createdAt),
-          )
-          .map(({ row }) => ({
-            id: row.ref.thread,
-            title: row.topic?.title || `Session ${row.ref.thread.slice(0, 8)}`,
-            state: viewState(this.deps.threads.stateOf(row.key), row),
-            onCall: !!this.deps.webCalls?.peersFor(row.ref.thread).length,
-          }));
-        return Response.json(keys, {
-          headers: { 'Cache-Control': 'no-store' },
-        });
-      }
       if (pathname === '/api/me' && method === 'GET')
         return await this.me(who, request);
       if (pathname === '/api/me/model' && method === 'PUT')
@@ -770,20 +722,11 @@ export class WebApi {
             id: p.id,
             name: p.name,
             profile: p.profile,
+            tier: p.tier ?? 'guest',
             admin: this.deps.admin?.isAdmin(p) ?? p.admin ?? false,
             ...(this.deps.admin?.isSuperAdmin?.(p) ? { superAdmin: true } : {}),
           })),
         });
-      }
-      if (isWorkflowConsolePath(pathname)) {
-        return await workflowConsoleRoute(
-          request,
-          pathname,
-          who.id,
-          this.deps.admin?.isSuperAdmin?.(who) === true,
-          this.stopped,
-          this.deps.workflowConsole,
-        );
       }
       if (
         pathname === '/api/chat-identity' ||
@@ -1450,27 +1393,49 @@ export class WebApi {
     request: Request,
   ): Promise<Response> {
     const admin = this.deps.admin;
+    const automationPath =
+      /^\/api\/admin\/automations(?:\/([a-f0-9-]{36})(\/run)?)?$/.exec(
+        pathname,
+      );
+    if (
+      automationPath &&
+      (admin?.isAdmin(person) || person.tier === 'member')
+    ) {
+      if (method !== 'GET' && this.stopped) {
+        return failed(503, 'Crew is restarting');
+      }
+      const automations = this.deps.automations;
+      if (!automations)
+        return failed(503, 'Scheduled automations are unavailable.');
+      const [, id, run] = automationPath;
+      if (!id && method === 'GET') return json(await automations.list(person));
+      if (!id && method === 'POST') {
+        return json(
+          await automations.save(
+            person,
+            await this.body(request, AutomationInput),
+          ),
+          201,
+        );
+      }
+      if (id && !run && method === 'PUT') {
+        return json(
+          await automations.save(
+            person,
+            await this.body(request, AutomationInput),
+            id,
+          ),
+        );
+      }
+      if (id && run && method === 'POST')
+        return json(await automations.run(person, id), 202);
+      return failed(405, 'Unsupported method');
+    }
     if (!admin?.isAdmin(person)) {
       return failed(403, 'this action requires a Crew admin');
     }
     if (method !== 'GET' && this.stopped) {
       return failed(503, 'Crew is restarting');
-    }
-    if (
-      pathname === '/api/admin/teams' ||
-      pathname.startsWith('/api/admin/teams/')
-    ) {
-      if (
-        request.headers.has('x-mate-member-view') ||
-        !admin.canManageAgents?.(person)
-      )
-        return failed(403, 'Team management unavailable');
-      if (!this.deps.teams) return failed(503, STORE_DOWN);
-      return teamRoute(request, {
-        registry: this.deps.teams,
-        actor: person.id,
-        superAdmin: admin.isSuperAdmin?.(person) === true,
-      });
     }
     if (pathname === '/api/admin/connectors' && method === 'GET') {
       const { mcp, oauth } = this.deps;
@@ -1508,8 +1473,7 @@ export class WebApi {
                 ...server,
                 tools: [...new Set([...server.tools, ...crewToolNames])],
                 localTools: crewToolNames,
-                grantHint:
-                  'Engine role and app limits apply. Crew management requires a qualified administrator.',
+                grantHint: 'Crew management tools.',
               }
             : server,
       );
@@ -1518,8 +1482,6 @@ export class WebApi {
         canAddMcp: false,
         canManageMcp: false,
         canGrantPrivateMcp: manage,
-        canManageRepoSources:
-          admin.isSuperAdmin?.(person) === true && !!this.deps.repoSources,
         endpoints: [
           {
             title: 'Sites',
@@ -1673,35 +1635,6 @@ export class WebApi {
         headers: { 'Cache-Control': 'no-store' },
       });
     }
-    if (
-      pathname === '/api/admin/people' ||
-      pathname.startsWith('/api/admin/people/')
-    ) {
-      if (request.headers.has('x-mate-member-view'))
-        return failed(403, 'Admin view required');
-      const directOwner = this.directOwner(person, request);
-      const headers = { 'Cache-Control': 'no-store' };
-      if (method === 'GET' && pathname === '/api/admin/people' && admin.people)
-        return Response.json(await admin.people(person, directOwner), {
-          headers,
-        });
-      const id = /^\/api\/admin\/people\/([a-z][a-z0-9-]{0,30})$/.exec(
-        pathname,
-      )?.[1];
-      if (method === 'PUT' && id && admin.changeAccess) {
-        if (!directOwner || !admin.isSuperAdmin?.(person))
-          return failed(
-            403,
-            'Sign in as the installation owner to change access.',
-          );
-        const change = await this.body(request, AccessChangeSchema);
-        if (this.stopped) return failed(503, 'Crew is restarting');
-        return Response.json(await admin.changeAccess(person, id, change), {
-          headers,
-        });
-      }
-      return failed(404, 'Unknown access target.');
-    }
     if (pathname === '/api/admin/overview' && method === 'GET') {
       return json(await admin.overview());
     }
@@ -1748,37 +1681,6 @@ export class WebApi {
     if (pathname === '/api/admin/routing/resume' && method === 'POST') {
       return json({ codex: await admin.resumeRouting() });
     }
-    if (
-      (pathname === '/api/admin/rex-hosts' && method === 'PATCH') ||
-      (pathname === '/api/admin/rex-hosts/test' && method === 'POST')
-    ) {
-      if (
-        !this.canUseRex(person) ||
-        !request.headers.has(PROXY_AUTH_HEADER) ||
-        !admin.saveRexHosts
-      )
-        return failed(403, 'Owner access required');
-      const { approved } = this.rexRegistry();
-      if (method === 'POST') {
-        const { host } = await this.body(
-          request,
-          z.strictObject({ host: z.string() }),
-        );
-        if (!approved.includes(host)) return failed(400, 'Unknown destination');
-        try {
-          const client = await connectRex(dialRex(host), 6000, request.signal);
-          client.close();
-          return json({ online: true });
-        } catch {
-          return json({ online: false });
-        }
-      }
-      const rows = await this.body(request, RexHosts);
-      if (rows.some((r) => !approved.includes(r.host)))
-        return failed(400, 'Unknown destination');
-      await admin.saveRexHosts(rows);
-      return json({ ok: true });
-    }
     if (pathname === '/api/admin/settings/guardrails') {
       if (!admin.isSuperAdmin?.(person))
         return failed(403, 'Superadmin required');
@@ -1810,47 +1712,13 @@ export class WebApi {
         method === 'GET' &&
         admin.agents
       ) {
-        const playground = request.headers.has('x-mate-member-view')
-          ? undefined
-          : admin.playgroundOptions?.(person);
         return Response.json(
           {
             ...this.inspectCatalogue(admin.agents(), person, owner),
             versioning: !!admin.agentVersions,
-            ...(playground ? { playground } : {}),
           },
           { headers: { 'Cache-Control': 'no-store' } },
         );
-      }
-      const playgroundId =
-        /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/playground$/.exec(
-          pathname,
-        )?.[1];
-      if (playgroundId && method === 'POST') {
-        if (
-          request.headers.has('x-mate-member-view') ||
-          !admin.isSuperAdmin?.(person)
-        )
-          return failed(403, 'Superadmin required.');
-        if (!admin.runPlayground) return failed(503, 'Playground unavailable.');
-        const input = await this.body(request, PlaygroundSchema);
-        if (this.stopped) return failed(503, 'Crew is restarting');
-        const result = await admin.runPlayground(
-          person,
-          playgroundId,
-          input,
-          request.signal,
-        );
-        this.deps.log.info('Playground reply', {
-          person: person.id,
-          model: result.model,
-          inputTokens: result.inputTokens,
-          outputTokens: result.outputTokens,
-          costUsd: result.costUsd,
-        });
-        return Response.json(result, {
-          headers: { 'Cache-Control': 'no-store' },
-        });
       }
       const versionId =
         /^\/api\/admin\/agents\/([a-z][a-z0-9-]{0,30})\/versions$/.exec(
@@ -1971,89 +1839,6 @@ export class WebApi {
         );
       }
     }
-    if (
-      (pathname === '/api/admin/delivery/lookup' ||
-        pathname === '/api/admin/delivery/outstanding') &&
-      method === 'POST'
-    ) {
-      const github = this.ownerGithub(person, request);
-      if (!github) return failed(403, 'Owner access required.');
-      const records = this.deps.deliveries;
-      if (!records) return failed(503, 'Delivery history unavailable.');
-      const body = await request.json().catch(() => null);
-      if (pathname === '/api/admin/delivery/outstanding') {
-        const page = z
-          .strictObject({ after: z.int().positive().optional() })
-          .safeParse(body);
-        if (!page.success) return failed(400, 'Invalid delivery page.');
-        if (!github.repos.some((entry) => entry.repo === github.checkout))
-          return failed(403, 'Repository unavailable.');
-        const result = await records.follows.list(
-          person.id,
-          github,
-          page.data.after,
-        );
-        if (this.ownerGithub(person, request)?.revision !== github.revision)
-          return failed(403, 'Access changed.');
-        return Response.json(result, {
-          headers: { 'cache-control': 'no-store' },
-        });
-      }
-      const input = deliveryLookup.safeParse(body);
-      if (!input.success) return failed(400, 'Invalid delivery lookup.');
-      const scope = deliveryScope(person.id, github, input.data);
-      if (!scope) return failed(403, 'Repository unavailable.');
-      const result = await records.inspect(scope, input.data.before);
-      if (this.ownerGithub(person, request)?.revision !== github.revision)
-        return failed(403, 'Access changed.');
-      if (!result) return failed(404, 'No delivery record.');
-      return Response.json(result, {
-        headers: { 'cache-control': 'no-store' },
-      });
-    }
-    if (pathname === '/api/admin/connectors/github/repository-sources') {
-      if (admin.isSuperAdmin?.(person) !== true)
-        return failed(403, 'This action requires a Crew superadmin');
-      const sources = this.deps.repoSources;
-      if (!sources) return failed(503, 'GitHub repository sources unavailable');
-      const headers = { 'Cache-Control': 'no-store' };
-      if (method === 'GET')
-        return Response.json(await sources.list(), { headers });
-      if (method === 'PUT') {
-        const result = await sources.save(
-          await this.body(request, RepoSourcesUpdate),
-        );
-        if ('conflict' in result)
-          return failed(
-            409,
-            'Repository sources changed. Reload before saving.',
-          );
-        if ('invalid' in result)
-          return failed(
-            400,
-            'Could not verify pinned documents for ' +
-              result.invalid +
-              '. Check repository access, the base branch, revision, and document paths.',
-          );
-        return Response.json(result.snapshot, { headers });
-      }
-    }
-    if (
-      pathname === '/api/admin/github/personal' &&
-      (method === 'GET' || method === 'PUT')
-    ) {
-      const current = this.ownerGithub(person, request);
-      if (!current || !admin.savePersonalGithub)
-        return failed(403, 'Owner access required.');
-      const view =
-        method === 'GET'
-          ? current
-          : await admin.savePersonalGithub(
-              person,
-              await this.body(request, PersonalGithubChange),
-            );
-      return Response.json(view, { headers: { 'cache-control': 'no-store' } });
-    }
     if (pathname === '/api/admin/github/repositories' && method === 'GET') {
       if (!admin.canManageAgents?.(person)) {
         return failed(403, 'this action requires a qualified administrator');
@@ -2063,37 +1848,6 @@ export class WebApi {
       }
       const refresh = new URL(request.url).searchParams.get('refresh') === '1';
       return json(await admin.githubRepositories({ refresh }));
-    }
-    const automationPath =
-      /^\/api\/admin\/automations(?:\/([a-f0-9-]{36})(\/run)?)?$/.exec(
-        pathname,
-      );
-    if (automationPath) {
-      const automations = this.deps.automations;
-      if (!automations)
-        return failed(503, 'Scheduled automations are unavailable.');
-      const [, id, run] = automationPath;
-      if (!id && method === 'GET') return json(await automations.list(person));
-      if (!id && method === 'POST') {
-        return json(
-          await automations.save(
-            person,
-            await this.body(request, AutomationInput),
-          ),
-          201,
-        );
-      }
-      if (id && !run && method === 'PUT') {
-        return json(
-          await automations.save(
-            person,
-            await this.body(request, AutomationInput),
-            id,
-          ),
-        );
-      }
-      if (id && run && method === 'POST')
-        return json(await automations.run(person, id), 202);
     }
     return failed(404, 'no such route');
   }
@@ -2151,15 +1905,7 @@ export class WebApi {
       ].filter(Boolean);
     return {
       ...catalogue,
-      ...(owner
-        ? {
-            radioConfigured: !!this.deps.radio,
-            terminalTargets: fleetHosts(
-              this.deps,
-              this.deps.admin?.rexHosts?.(),
-            ),
-          }
-        : {}),
+      ...(owner ? { radioConfigured: !!this.deps.radio } : {}),
       agents: catalogue.agents.map((agent) => {
         const profile = this.profiles.get(agent.id);
         if (!profile || profile.personalChat) return agent;
@@ -2208,11 +1954,6 @@ export class WebApi {
       request.headers.get(PROXY_LOGIN_HEADER)?.trim().toLowerCase() ===
         person.ownerLogin
     );
-  }
-
-  private ownerGithub(person: PersonEntry, request: Request) {
-    if (!this.directOwner(person, request)) return;
-    return this.deps.admin?.personalGithub?.(person);
   }
 
   private async me(person: PersonEntry, request: Request): Promise<Response> {
@@ -2300,26 +2041,18 @@ export class WebApi {
           return [id, areas.join(' · ') || 'General assistance'];
         }),
       ),
-      ...(this.ownerGithub(person, request)
-        ? { canManagePersonalGithub: true }
-        : {}),
       ...(this.deps.admin?.canManageAgents?.(person)
         ? { canManageAgents: true }
         : {}),
-      ...(this.canUseRex(person)
+      ...(this.deps.admin?.isAdmin(person) || person.tier === 'member'
+        ? { canManageAutomations: true }
+        : {}),
+      ...(this.directOwner(person, request) &&
+      this.deps.mcp?.ownerTools?.().length
         ? {
-            rexHost: this.deps.rexHost,
-            rexTallboyHost: this.deps.rexTallboyHost,
-            rexTargets: resolveRexTargets(this.deps).map(
-              ({ id, label, host, directPort, tls }) => ({
-                id,
-                label,
-                host,
-                ...(directPort ? { directPort } : {}),
-                direct: tls,
-              }),
-            ),
-            rexRegistry: this.rexRegistry(),
+            availableMcpTools: this.deps.mcp
+              .ownerTools()
+              .map((t) => ({ name: t.name, description: t.description })),
           }
         : {}),
       models: this.pickerModels,
@@ -2648,6 +2381,7 @@ export class WebApi {
       sprite: this.profiles.get(row.profile)?.sprite,
       ...(row.automationId ? { automationId: row.automationId } : {}),
       ...(row.effort ? { effort: row.effort } : {}),
+      ...(row.mcpTools?.length ? { mcpTools: row.mcpTools } : {}),
       model:
         storedModel(row.model, this.deps.opencodeRetired) ??
         this.deps.modelFor?.(row.profile) ??
@@ -2724,7 +2458,7 @@ export class WebApi {
     const wanted = this.profiles.get(asked);
     if (wanted?.mode !== 'interactive') {
       const chat = profilesFor(current, this.profiles)
-        .map((id) => `+${chatAddress(id)}`)
+        .map((id) => `+${id}`)
         .join(', ');
       return {
         ...own,
@@ -2796,6 +2530,9 @@ export class WebApi {
       effort: body.effort,
       visibility,
       spaceId: visibility === 'space' ? spaceId : null,
+      ...(body.mcpTools?.length
+        ? { mcpTools: [...new Set(body.mcpTools)] }
+        : {}),
     });
     const row = await this.deps.rows.get(threadKey(ref));
     if (!row || row.person !== person.id || row.profile !== profile)
@@ -2825,11 +2562,6 @@ export class WebApi {
         message,
         llmText,
         body.images ?? body.image,
-        undefined,
-        undefined,
-        !shared && content === body.text
-          ? this.rexGrant(request, person, body, row.profile)
-          : undefined,
       );
     const pending = !refusal && this.queueTopic(row, body.text);
     return json(
@@ -2916,9 +2648,6 @@ export class WebApi {
       body.images ?? body.image,
       body.model,
       body.effort,
-      !isShared && content === body.text
-        ? this.rexGrant(request, person, body, row.profile)
-        : undefined,
     );
     return json({ message }, 202);
   }
@@ -3013,7 +2742,6 @@ export class WebApi {
     image?: WebImage | WebImage[],
     model?: string,
     effort?: ThreadRow['effort'],
-    rex?: RexGrant,
   ): Promise<void> {
     const threadId = row.ref.thread;
     const crewOwner =
@@ -3032,7 +2760,6 @@ export class WebApi {
         : {}),
       ...(crewOwner ? { crewOwner: true as const } : {}),
       authorize: this.authorizeReply(person, row),
-      ...(rex ? { rex } : {}),
       channel: 'web',
       id: message.id,
       chat: webRef(threadId).chat,
@@ -3061,76 +2788,6 @@ export class WebApi {
           : {}),
       mentionsMe: false,
     });
-  }
-
-  private rexRegistry() {
-    return registry(this.deps, this.deps.admin?.rexHosts?.());
-  }
-  private rexGrant(
-    request: Request,
-    person: PersonEntry,
-    body: PostBody,
-    profile: string,
-  ) {
-    const { text } = body;
-    if (
-      !this.deps.rexHost ||
-      !request.headers.has(PROXY_AUTH_HEADER) ||
-      !fromCrew(request)
-    )
-      return;
-    if (profile === RADIO_PROFILE) return;
-    return grantRex(
-      text,
-      () => this.rexRegistry().rows,
-      () => this.canUseRex(person),
-    );
-  }
-
-  private canUseRex(who: PersonEntry): boolean {
-    return (
-      !this.stopped &&
-      !!this.deps.rexHost &&
-      !!who.ownerLogin &&
-      this.deps.admin?.canManageAgents?.(who) === true &&
-      resolvePrincipalLimits(who, this.deps.limits?.()).superAdmin
-    );
-  }
-
-  async rex(
-    request: Request,
-    server: Bun.Server<unknown>,
-  ): Promise<Response | undefined> {
-    if (this.stopped) return failed(503, 'Crew is restarting');
-    if (!request.headers.has(PROXY_AUTH_HEADER))
-      return failed(403, 'Console sign-in required');
-    const who = await this.identify(request);
-    if (who instanceof Response) return who;
-    const url = new URL(request.url);
-    if (url.search) return failed(400, 'Invalid terminal target');
-    const targetMatch = REX_TARGET_PATH.exec(url.pathname);
-    const targetId =
-      url.pathname === REX_PATH ? 'rex' : (targetMatch?.[1] ?? undefined);
-    const host = targetId
-      ? findRexTarget(this.deps, targetId)?.host
-      : undefined;
-    const allowed = () =>
-      this.canUseRex(who) &&
-      this.rexRegistry().rows.some((r) => r.enabled && r.host === host);
-    if (!host || !allowed() || !this.directOwner(who, request))
-      return failed(403, 'Owner access required');
-    if (!fromCrew(request) || request.headers.has('x-kthx-rex'))
-      return failed(403, 'Invalid terminal origin');
-    if (
-      request.method !== 'GET' ||
-      request.headers.get('sec-websocket-protocol') !== REX_PROTOCOL ||
-      !server.upgrade(request, {
-        headers: { 'sec-websocket-protocol': REX_PROTOCOL },
-        data: { kind: 'rex', host, allowed },
-      })
-    )
-      return failed(426, 'A terminal needs a WebSocket upgrade');
-    return undefined;
   }
 
   async call(
@@ -3317,6 +2974,9 @@ export class WebApi {
       await this.deps.rows.patch(access.row.key, {
         ...(sharing ? { visibility: nextVis, spaceId: nextSpace } : {}),
         ...(patch.archived !== undefined ? { archived: patch.archived } : {}),
+        ...(patch.mcpTools !== undefined
+          ? { mcpTools: [...new Set(patch.mcpTools)] }
+          : {}),
       });
       if (sharing) this.invalidatePrivateStreams(access.row.key);
     }
@@ -3781,48 +3441,7 @@ export class WebApi {
           return;
         }
         accessSignal.addEventListener('abort', revoke, { once: true });
-        let delivery: string | null = null;
-        let checking = false;
-        const checkDelivery = async () => {
-          if (
-            !privateViewer ||
-            !this.deps.deliveries ||
-            checking ||
-            !open ||
-            !row.profile
-          )
-            return;
-          checking = true;
-          let next: string | null = null;
-          try {
-            const github = this.ownerGithub(person, request);
-            if (github && revision === this.sharingRevision.get(bus)) {
-              const notice = await this.deps.deliveries.follows.notice(
-                row.key,
-                person.id,
-                row.profile,
-                github,
-              );
-              if (
-                revision === this.sharingRevision.get(bus) &&
-                this.ownerGithub(person, request)?.revision === github.revision
-              )
-                next = notice;
-            }
-          } catch {
-            next = null;
-          } finally {
-            checking = false;
-          }
-          if (next !== delivery) {
-            delivery = next;
-            write(
-              `event: delivery\ndata: ${JSON.stringify({ text: delivery })}\n\n`,
-            );
-          }
-        };
         const tick = () => {
-          void checkDelivery();
           write('event: ping\ndata: {}\n\n');
           if (!busy(this.deps.threads, row.key)) {
             write('event: state\ndata: {"busy":false}\n\n');
@@ -3890,7 +3509,6 @@ export class WebApi {
             write(`event: subagent\ndata: ${JSON.stringify(sub)}\n\n`);
           }
         }
-        void checkDelivery();
         unlisten = bus.listen((event) => write(frame(event, true)));
         unwatch =
           row.ref.channel === 'web'
@@ -4120,8 +3738,6 @@ export function webSide(options: WebSideOptions): WebSide {
             maxRequestBodySize: BODY_MAX,
             fetch: (request, served) => {
               const path = new URL(request.url).pathname;
-              if (path === REX_PATH || REX_TARGET_PATH.test(path))
-                return api.rex(request, served);
               if (path === DEVICE_TALK_PATH) {
                 return deviceCall(request, served, handlers, readDeviceToken);
               }
@@ -4147,7 +3763,7 @@ export function webSide(options: WebSideOptions): WebSide {
                   ),
               );
             },
-            websocket: consoleSockets(handlers.websocket),
+            websocket: handlers.websocket,
           });
           log.info('the web channel is listening', {
             port: server.port,

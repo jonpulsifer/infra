@@ -5,7 +5,6 @@ import {
   CrewAnalytics,
   projectTurns,
 } from '../src/analytics.ts';
-import { benchGroups, benchTable } from '../src/bench.ts';
 import { DEFAULT_SHAPE, shapeKey } from '../src/sandbox-shape.ts';
 import {
   MemoryTurnMeterStore,
@@ -148,31 +147,6 @@ describe('the turn meter', () => {
     broken.record(record());
     await Bun.sleep(0);
     expect(log.of('the turn meter could not store a turn')).toHaveLength(1);
-  });
-
-  test('the bench groups turns by shape and prints one row each', () => {
-    const records = [
-      record(),
-      record({
-        meter: {
-          shape: 'kata-clh/def456def456',
-          mintMs: 9_000,
-          mintSteps: {},
-          usage: null,
-        },
-      }),
-    ];
-    const groups = benchGroups(records, 'shape', 7);
-    expect([...groups.keys()].sort()).toEqual([
-      'kata-clh/def456def456',
-      'runc/abc123abc123',
-    ]);
-    const table = benchTable(groups);
-    expect(table.split('\n')).toHaveLength(3);
-    expect(table).toContain('80%');
-    expect(table).toContain('400Mi');
-    expect(table).toContain('net tx');
-    expect(table).toContain('1Mi/1Mi/1Mi');
   });
 });
 

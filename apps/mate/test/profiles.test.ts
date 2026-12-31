@@ -344,10 +344,7 @@ describe('the preambles', () => {
     });
     expect(text).toContain('answering in a Slack thread');
     expect(text).toContain('checked out at /workspace at `main`');
-    expect(text).toContain(
-      'background processes and turn credentials expire at turn end',
-    );
-    expect(text).toContain('inspect its effects before retrying');
+    expect(text).toContain('background processes expire at turn end');
     expect(text).toContain('Nix builds run in CI');
     expect(text).toContain('docs/runbooks/query-grafana-as-mate.md');
     expect(text).toContain('Talos credentials are read-only');
@@ -390,25 +387,20 @@ describe('the overrides', () => {
   test('operator authorization names the GitHub actor and bounds merge and apply', () => {
     for (const login of [null, 'jonpulsifer[bot]', 'my-bot[bot]']) {
       const text = operator.overrides(operator.grants, login);
+      expect(text).toContain('Use GitOps (branches and PRs) by default');
       expect(text).toContain(
-        `merge PRs you opened as ${login ?? 'the configured GitHub App'} after required checks pass and no review blocks them`,
-      );
-      expect(text).toContain(
-        '`atlantis apply` on a PR you opened only after reading its plan',
-      );
-      expect(text).toContain(
-        'A task restriction against merging or applying takes precedence',
+        `You have full access as ${login ?? 'the configured GitHub App'} to open PRs, run workflows, merge when checks pass, and comment \`atlantis apply\` after reading the plan`,
       );
     }
   });
 
   test('claims no GitHub authorization without a GitHub grant', () => {
     const text = operator.overrides({ ...operator.grants, github: false });
-    expect(text).not.toContain('Project authorization');
-    expect(text).not.toContain('merge PRs');
+    expect(text).not.toContain('GitHub:');
+    expect(text).not.toContain('merge when checks pass');
     expect(text).not.toContain('`atlantis apply`');
-    expect(text).toContain('run tofu apply against remote state');
-    expect(text).toContain('Durable infrastructure changes go through Git');
+    expect(text).toContain('Use GitOps (branches and PRs) by default');
+    expect(text).toContain('Live kubectl, SSH, and debugging experiments');
   });
 
   test('effective grants drop what config leaves out', () => {

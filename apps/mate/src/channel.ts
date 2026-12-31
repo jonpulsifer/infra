@@ -1,5 +1,4 @@
 import type { ImageContent } from '@earendil-works/pi-ai';
-import type { PersonalGithubView } from './personal-github.ts';
 
 export type ChannelName = 'discord' | 'slack' | 'web';
 
@@ -15,12 +14,14 @@ export function threadKey(thread: ThreadRef): string {
     : `${thread.channel}:${thread.thread}`;
 }
 
+export type AccessTier = 'owner' | 'member' | 'guest';
+
 export interface Person {
   readonly admin?: boolean;
+  readonly tier?: AccessTier;
   readonly agentAccess?: {
     readonly all: boolean;
     readonly ids: readonly string[];
-    readonly personalGithub?: PersonalGithubView;
   };
   readonly id: string;
   readonly name: string;
@@ -28,7 +29,6 @@ export interface Person {
 }
 
 export interface Inbound {
-  readonly rex?: import('./rex-tool.ts').RexGrant;
   readonly channel: ChannelName;
   readonly id: string;
   readonly chat: string;
@@ -38,6 +38,7 @@ export interface Inbound {
   readonly content: string;
   readonly model?: string;
   readonly effort?: import('./thread-store.ts').ThreadRow['effort'];
+  readonly mcpTools?: readonly string[];
   readonly image?: ImageContent;
   readonly images?: readonly ImageContent[];
   readonly mentionsMe: boolean;

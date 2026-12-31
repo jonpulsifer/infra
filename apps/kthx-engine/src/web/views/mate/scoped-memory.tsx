@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../ui/card.tsx';
 
 import { PrivateMemories } from './private-memory.tsx';
 
-type Scope = 'agent' | 'workflow';
+type Scope = 'agent';
 type Note = {
   text: string;
   revision: string | null;
@@ -18,8 +18,6 @@ type Note = {
 };
 const audience: Record<Scope, string> = {
   agent: 'This note can inform replies to anyone who uses this agent.',
-  workflow:
-    'Authorized workflow steps can read this note by workflow definition name. They cannot read your private memory.',
 };
 class StaleMemory extends Error {}
 
@@ -77,7 +75,7 @@ export function ScopedMemory({
     setDirty(false);
     return true;
   }
-  const [scope, setScope] = useState<Scope>('agent');
+  const scope: Scope = 'agent';
   const [id, setId] = useState('');
   const [selected, setSelected] = useState('');
   if (!sharedOnly) return <PrivateMemories onDirtyChange={onDirtyChange} />;
@@ -87,7 +85,7 @@ export function ScopedMemory({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Agent & workflow notes</CardTitle>
+        <CardTitle>Agent notes</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm text-muted-foreground">
@@ -97,26 +95,10 @@ export function ScopedMemory({
         {superAdmin ? (
           <p className="rounded-md border p-3 text-sm">{audience[scope]}</p>
         ) : (
-          <p>Only superadmins can edit agent and workflow notes.</p>
+          <p>Only superadmins can edit agent notes.</p>
         )}
         {superAdmin && (
           <div className="flex flex-wrap items-end gap-2">
-            <label className="grid gap-1">
-              Memory scope
-              <select
-                value={scope}
-                onChange={(event) => {
-                  if (!leave()) return;
-                  setScope(event.target.value as Scope);
-                  setSelected('');
-                  setId('');
-                }}
-              >
-                <option value="agent">Agent memory</option>
-                <option value="workflow">Workflow memory</option>
-              </select>
-            </label>
-
             <form
               className="flex flex-wrap items-end gap-2"
               onSubmit={(event) => {
@@ -126,22 +108,20 @@ export function ScopedMemory({
               }}
             >
               <label className="grid gap-1">
-                {scope === 'agent' ? 'Agent ID' : 'Workflow definition name'}
+                Agent ID
                 <input
                   className="rounded border bg-transparent px-2 py-1"
                   value={id}
-                  list={scope === 'agent' ? 'memory-agent-ids' : undefined}
+                  list="memory-agent-ids"
                   maxLength={80}
                   onChange={(event) => setId(event.target.value)}
                 />
               </label>
-              {scope === 'agent' && (
-                <datalist id="memory-agent-ids">
-                  {profiles.map((profile) => (
-                    <option key={profile} value={profile} />
-                  ))}
-                </datalist>
-              )}
+              <datalist id="memory-agent-ids">
+                {profiles.map((profile) => (
+                  <option key={profile} value={profile} />
+                ))}
+              </datalist>
               <Button type="submit" disabled={!id.trim()}>
                 Open memory
               </Button>
@@ -160,20 +140,12 @@ export function ScopedMemory({
           <summary className="cursor-pointer">Other sources of context</summary>
           <div className="mt-2 grid gap-2">
             <p>
-              Agent notes follow the agent. Workflow notes go to authorized
-              steps. Neither draws from your personal note.
-            </p>
-            <p>
-              Teams have their own shared notes and approval process.{' '}
-              {canManageTeams && (
-                <a className="underline" href="/agents?section=teams">
-                  Manage teams
-                </a>
-              )}
+              Agent notes follow the agent and do not draw from your personal
+              note.
             </p>
             <p>
               Global shared memory applies to eligible built-in agents, not
-              personal chats or teams.{' '}
+              personal chats.{' '}
               {canManageShared && (
                 <a className="underline" href="/settings/knowledge">
                   Shared memory controls

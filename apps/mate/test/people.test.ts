@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { ConfigError } from '../src/config.ts';
 import {
   isAdmin,
-  legacyGrants,
   mayRun,
   parsePeople,
   personalChatFor,
@@ -229,35 +228,28 @@ test('agent access is explicit, revocable and independent of personal tools', ()
   expect(profilesFor(set(true, []), profiles)).toContain('future');
 });
 
-test('migration snapshots effective access and keeps job grants out of chat', () => {
+test('signedIn auto-assigns member tier for pulsifer.ca logins and rejects unknown external domains', () => {
   const people = parseTestPeople({ people: [jo, kid] });
-  people.applyProfileOverrides({ jo: kid.profile });
-  const profiles = new Map(PROFILES);
-  const reader = profiles.get(kid.profile)!;
-  const job = { ...reader, mode: 'job' as const, id: 'old-job' };
-  profiles.set(job.id, job);
-  const grants = legacyGrants(people, profiles);
-  const old = profilesFor(people.get('jo')!, profiles);
-  people.applyAccess(new Map([[jo.id, { all: false, ids: grants.jo! }]]));
-  const member = { ...people.get('jo')!, admin: true };
-  expect(mayRun({ ...member, admin: false }, job, reader, true)).toBe(false);
-  expect(profilesFor(member, profiles).sort()).toEqual(old.sort());
-  expect(mayRun(member, job, reader, true)).toBe(true);
-  expect(mayRun(member, job, reader)).toBe(false);
-  expect(mayRun(member, { ...job, mode: 'interactive' }, reader, true)).toBe(
-    false,
-  );
-  expect(mayRun(member, { ...job, id: 'future-job' }, reader, true)).toBe(
-    false,
-  );
-  expect(
-    mayRun(
-      member,
-      { ...job, grants: profiles.get('operator')!.grants },
-      reader,
-      true,
-    ),
-  ).toBe(false);
+  const auto = people.signedIn('Alice.Smith@PULSIFER.CA');
+  expect(auto).toMatchObject({
+    id: 'alice-smith',
+    name: 'Alice Smith',
+    logins: ['alice.smith@pulsifer.ca'],
+    profile: 'member',
+    tier: 'member',
+    voiceId: null,
+  });
+  expect(people.signedIn('alice.smith@pulsifer.ca')).toBe(auto);
+  expect(people.get('alice-smith')).toBe(auto);
+  expect(people.signedIn('stranger@gmail.com')).toBeUndefined();
+  expect(people.signedIn('mate@pulsifer.ca')).toBeUndefined();
+
+  const colliding = people.signedIn('jo@pulsifer.ca');
+  expect(colliding).toMatchObject({
+    id: 'jo-member',
+    tier: 'member',
+    profile: 'member',
+  });
 });
 
 test('access signals expire on a role or grant change, not a settings refresh', () => {

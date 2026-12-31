@@ -23,7 +23,7 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 | Built apps over Model Context Protocol (MCP) | `https://mcp.kthx.dev/mcp` | Internet clients with an agent token |
 
 - Settings → Account shows your sign-in, access and activity. Use My assistant for instructions and the default model, and Appearance for theme and avatar.
-- Settings → Privacy & memory manages [private memories](mate.md#scoped-memory). Shared knowledge keeps agent, workflow and lab notes separate from your own.
+- Settings → Privacy & memory manages [private memories](mate.md#scoped-memory). Shared knowledge keeps agent and lab notes separate from your own.
 - Overview shows Target health. The owner can inspect each Target's checks in Settings → Deployment targets.
 - Settings → Build infrastructure checks bucket metadata and registry reachability. Neither check proves a build can upload files or push images.
 - Settings → Voice & channels shows channel and gateway status. MCP backends and authorization rules live in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.

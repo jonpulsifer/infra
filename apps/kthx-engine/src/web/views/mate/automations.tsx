@@ -34,7 +34,7 @@ export function AgentSurfaces({
   onNavigate,
   canSchedule = true,
 }: Navigate & {
-  current: 'roster' | 'teams' | 'automations';
+  current: 'roster' | 'automations';
   canSchedule?: boolean;
 }) {
   return (
@@ -43,17 +43,10 @@ export function AgentSurfaces({
       current={current}
       items={[
         { id: 'roster', label: 'Agent Builder' },
-        { id: 'teams', label: 'Team Builder' },
         ...(canSchedule ? [{ id: 'automations', label: 'Automations' }] : []),
       ]}
       onSelect={(id) => {
-        onNavigate(
-          id === 'teams'
-            ? '/agents?section=teams'
-            : id === 'roster'
-              ? '/agents'
-              : '/mate/automations',
-        );
+        onNavigate(id === 'roster' ? '/agents' : '/mate/automations');
       }}
     />
   );
@@ -70,7 +63,8 @@ export function AutomationsScreen({
   readonly initialProfile?: string;
 }) {
   const { me } = useSessionSnapshot();
-  const { catalogue, error, load } = useAutomations(admin);
+  const allowed = admin || me?.canManageAutomations === true;
+  const { catalogue, error, load } = useAutomations(allowed);
   return (
     <Page width="reading">
       {admin && me?.canManageAgents && me.person.admin && (
@@ -91,27 +85,20 @@ export function AutomationsScreen({
             : 'Schedule work for your agents and follow each run in chat.'
         }
         actions={
-          admin && !editor && (catalogue || me?.person.superAdmin) ? (
+          allowed && !editor && catalogue ? (
             <div className="flex flex-wrap gap-2">
-              {me?.person.superAdmin && (
-                <Button onClick={() => onNavigate('/mate/workflows')}>
-                  Workflows
-                </Button>
-              )}
-              {catalogue && (
-                <Button onClick={() => onNavigate('/mate/automations/new')}>
-                  <Plus aria-hidden="true" />
-                  New Automation
-                </Button>
-              )}
+              <Button onClick={() => onNavigate('/mate/automations/new')}>
+                <Plus aria-hidden="true" />
+                New Automation
+              </Button>
             </div>
           ) : undefined
         }
       />
-      {!admin || (error instanceof ApiError && error.status === 403) ? (
+      {!allowed || (error instanceof ApiError && error.status === 403) ? (
         <ErrorState
-          title="Crew admin access required"
-          message="Only Crew admins can manage automations."
+          title="Automations access required"
+          message="Sign in as a household member or admin to manage automations."
         />
       ) : error ? (
         <ErrorState

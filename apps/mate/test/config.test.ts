@@ -816,6 +816,7 @@ describe('web and optional services', () => {
     expect(off.web).toEqual({
       port: 8081,
       peopleFile: null,
+      memberDomains: ['pulsifer.ca'],
     });
     const on = readConfig({
       ...minimal,
@@ -829,6 +830,7 @@ describe('web and optional services', () => {
       ownerLogin: 'owner@example.test',
       port: 9091,
       peopleFile: '/var/run/mate/people/people.json',
+      memberDomains: ['pulsifer.ca'],
       proxyAuth: {
         issuer: 'https://oidc.example.test/offsite',
         audience: 'mate',

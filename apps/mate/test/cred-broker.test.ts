@@ -1,19 +1,14 @@
-import { describe, expect, setSystemTime, test } from 'bun:test';
-import type { TLSSocket } from 'node:tls';
+import { describe, expect, test } from 'bun:test';
 import {
   encode,
   LineSplitter,
   PROTOCOL_VERSION,
 } from '@repo/mate-hands/protocol';
-import { authenticateAgent } from '../src/agent-tls.ts';
 import { Credentials } from '../src/credentials.ts';
-import { type CrewSample, crewShadowStream } from '../src/crew-shadow.ts';
 import { ExecutorClient } from '../src/executor.ts';
 import type { Log } from '../src/log.ts';
 import type { KthxSitesClient } from '../src/site-tools.ts';
 import { OPERATOR } from './executor-support.ts';
-import { liveAssignment, withLivePeer } from './oldschool-live.ts';
-import { agentPair, identityPair, withPeer } from './oldschool-peer.ts';
 import { FakeClock } from './support.ts';
 
 const quietLog: Log = {
@@ -22,15 +17,7 @@ const quietLog: Log = {
   error() {},
 };
 
-const certs = identityPair('spiffe://oldschool.lolwtf.ca/crew/agent');
-type Link =
-  | { peer: TLSSocket; worker: TLSSocket }
-  | {
-      peer?: undefined;
-      worker: TLSSocket;
-      raw: ReturnType<typeof agentPair>['raw'];
-    };
-function pipePair(clock: FakeClock, link?: Link) {
+function pipePair(clock: FakeClock) {
   let sendHost!: (line: string) => void;
   let closeHost!: () => void;
   let sendWorker!: (line: string) => void;
@@ -38,10 +25,7 @@ function pipePair(clock: FakeClock, link?: Link) {
 
   const stdout = new ReadableStream<Uint8Array>({
     start(ctrl) {
-      if (link) {
-        link.peer?.on('data', (chunk: Buffer) => ctrl.enqueue(chunk));
-        sendHost = (line) => link.worker.write(`${line}\n`);
-      } else sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
+      sendHost = (line) => ctrl.enqueue(encoder.encode(`${line}\n`));
       closeHost = () => {
         try {
           ctrl.close();
@@ -55,11 +39,9 @@ function pipePair(clock: FakeClock, link?: Link) {
     (line) => sendWorker(line),
     () => {},
   );
-  link?.worker.on('data', (chunk: Buffer) => workerSplitter.push(chunk));
   const stdin = new WritableStream<Uint8Array>({
     write(chunk) {
-      if (link?.peer) link.peer.write(chunk);
-      else workerSplitter.push(chunk);
+      workerSplitter.push(chunk);
     },
   });
 
@@ -161,16 +143,10 @@ describe('TurnCredentials credential broker', () => {
       agent: string;
       target?: { sandbox: string; pod: string };
     },
-    link?: Link,
-    shadow?: {
-      samples: CrewSample[];
-      podUID: string;
-      enabled?: boolean;
-    },
   ) {
     const writes: string[] = [];
     const clock = new FakeClock(1_700_000_000_000);
-    const pair = pipePair(clock, link);
+    const pair = pipePair(clock);
     const writtenFiles: string[] = [];
     const revokedTokens: string[] = [];
     const scopedCalls: { repo: string; permissions: Record<string, string> }[] =
@@ -183,7 +159,6 @@ describe('TurnCredentials credential broker', () => {
       kube: {} as never,
       namespace: 'mate',
       config: {
-        crewBrokerShadow: shadow?.enabled ?? !!shadow,
         imageFile: '/img',
         runtimeClasses: [],
         nodeLabel: null,
@@ -211,9 +186,6 @@ describe('TurnCredentials credential broker', () => {
       clock,
       metrics: {
         githubTokenMinted() {},
-        crewBrokerDecision(sample: CrewSample) {
-          shadow?.samples.push(sample);
-        },
       } as never,
       credentialTtlMs: 300_000,
       githubApp: {
@@ -251,8 +223,9 @@ describe('TurnCredentials credential broker', () => {
       } as Partial<KthxSitesClient> as KthxSitesClient,
     });
 
+    const scopedOperator = { ...OPERATOR, installationAuthority: false };
     const makeTurn = (agentId: string, repo: string) =>
-      creds.turn(OPERATOR, {
+      creds.turn(scopedOperator, {
         identity: {
           kind: 'agent',
           email: `${agentId}-agent@kthx.dev`,
@@ -272,26 +245,8 @@ describe('TurnCredentials credential broker', () => {
 
     const target = owner?.target ?? { sandbox: 'sb', pod: 'pod-1' };
     const turn = makeTurn(owner?.agent ?? 'coder', 'jonpulsifer/infra');
-    const bound = {
-      ...target,
-      human: owner?.human ?? '',
-      agent: owner?.agent ?? '',
-      turn,
-      claimUID: crypto.randomUUID(),
-      workerUID: crypto.randomUUID(),
-      podUID: shadow?.podUID ?? '',
-    };
     const opts = { epoch: 1, log: quietLog, clock };
-    const direct = link && !link.peer && shadow;
-    const transport =
-      direct && link && 'raw' in link
-        ? crewShadowStream(
-            await authenticateAgent(link.raw, certs.ca.toString()),
-            bound,
-            () => ({ ...bound, podUID: direct.podUID }),
-          )
-        : (pair.stream as never);
-    const client = await ExecutorClient.connect(transport, opts);
+    const client = await ExecutorClient.connect(pair.stream as never, opts);
     const origCall = client.call.bind(client);
     client.call = (async (method: string, params: unknown, opts?: unknown) => {
       if (method === 'writeFiles') {
@@ -309,12 +264,11 @@ describe('TurnCredentials credential broker', () => {
     >;
     let stale: Handler | undefined;
     const set = client.setHostRequestHandler.bind(client);
-    client.setHostRequestHandler = (handler, observer) => {
+    client.setHostRequestHandler = (handler) => {
       if (handler) stale ??= handler;
-      return set(handler, observer);
+      return set(handler);
     };
-    if (direct) turn['attachBroker'](client, target);
-    else await turn.stamp(target, client);
+    await turn.stamp(target, client);
     if (!stale) throw new Error('missing broker');
     return {
       clock,
@@ -415,279 +369,6 @@ describe('TurnCredentials credential broker', () => {
   const github = { kind: 'github', repo: 'jonpulsifer/infra' } as const;
   const site = { kind: 'kthx', site: 'demo', role: 'editor' } as const;
   const ended = { ok: false, error: 'credential lease has ended' };
-  test('exec cannot supply shadow evidence even via worker parameters', async () => {
-    const samples: CrewSample[] = [];
-    const { pair, turn, client } = await setup(
-      undefined,
-      undefined,
-      undefined,
-      { samples, podUID: 'ignored' },
-    );
-    await pair.askFromWorker({ ...github, shadow: 'would-match' });
-    await pair.askFromWorker(site);
-    await turn.withCheckoutCredentials(client, github.repo, async () => {
-      await pair.askFromWorker({ ...github, kind: 'git' });
-    });
-    await pair.askFromWorker({ kind: 'unbounded' });
-    expect(samples).toEqual(
-      (['github', 'kthx', 'checkout', 'other'] as const).map((provider) => ({
-        provider,
-        actual: provider === 'other' ? 'deny' : 'allow',
-        shadow: 'unavailable',
-      })),
-    );
-    turn.seal();
-    await turn.revoke();
-    await client.close();
-  });
-  test('disabled shadow produces no samples', async () => {
-    const samples: CrewSample[] = [];
-    const { pair, turn, client } = await setup(
-      undefined,
-      undefined,
-      undefined,
-      { samples, podUID: 'ignored', enabled: false },
-    );
-    await pair.askFromWorker(site);
-    expect(samples).toEqual([]);
-    turn.seal();
-    await turn.revoke();
-    await client.close();
-  });
-  test('refuses a forged stream', () => {
-    expect(() =>
-      crewShadowStream(
-        { isCurrent: () => true } as never,
-        {} as never,
-        () => undefined,
-      ),
-    ).toThrow('authenticated');
-  });
-  for (const stale of ['assignment', 'handler', 'seal', 'expiry'])
-    test(`generic Crew peer rechecks late ${stale}`, async () => {
-      const { raw, server: worker } = agentPair(certs);
-      const samples: CrewSample[] = [];
-      const shadow = { samples, podUID: crypto.randomUUID() };
-      const entered = Promise.withResolvers<void>();
-      const release = Promise.withResolvers<void>();
-      let pending = false;
-      const { pair, turn, client } = await setup(
-        async () => {
-          if (pending) {
-            entered.resolve();
-            await release.promise;
-          }
-        },
-        { agent: 'coder', human: 'owner' },
-        { raw, worker },
-        shadow,
-      );
-      try {
-        await pair.askFromWorker(site);
-        await pair.askFromWorker({ ...github, repo: 'other/repo' });
-        pending = true;
-        const reply = pair.askFromWorker(github);
-        await entered.promise;
-        if (stale === 'assignment') shadow.podUID = crypto.randomUUID();
-        else if (stale === 'handler') client.setHostRequestHandler(null);
-        else if (stale === 'expiry')
-          setSystemTime(new Date(Date.now() + 172800000));
-        else turn.seal();
-        release.resolve();
-        if (stale === 'expiry') {
-          try {
-            expect((await client.closed).reason).toBe('agent TLS expired');
-            expect(samples.at(-1)?.shadow).toBe('deny');
-          } finally {
-            setSystemTime();
-          }
-          return;
-        }
-        expect(await reply).toMatchObject({ ok: stale === 'assignment' });
-        turn.seal();
-        expect(await pair.askFromWorker(site)).toMatchObject({ ok: false });
-        expect(samples).toEqual([
-          { provider: 'kthx', actual: 'allow', shadow: 'would-match' },
-          { provider: 'github', actual: 'deny', shadow: 'would-match' },
-          {
-            provider: 'github',
-            actual: stale === 'assignment' ? 'allow' : 'deny',
-            shadow: 'deny',
-          },
-        ]);
-      } finally {
-        turn.seal();
-        await turn.revoke();
-        await client.close();
-      }
-    });
-  test.skipIf(process.env.CREW_ROTATION_PROOF !== '1')(
-    'Oldschool broker transport rotates mutual trust',
-    async () => {
-      const uri = `spiffe://oldschool.lolwtf.ca/test/crew/pod/${crypto.randomUUID()}`;
-      const old = identityPair(uri);
-      const fresh = identityPair(uri);
-      const overlap = [old.ca, fresh.ca];
-      const exercise = async (peer: TLSSocket, worker: TLSSocket) => {
-        expect(peer.getPeerCertificate().subjectaltname).toBe(`URI:${uri}`);
-        const {
-          pair,
-          turn,
-          makeTurn,
-          client,
-          target,
-          scopedCalls,
-          revokedTokens,
-        } = await setup(
-          undefined,
-          { human: 'operator@example.test', agent: 'coder' },
-          { peer, worker },
-        );
-        const next = makeTurn('reviewer', 'example/other');
-        try {
-          expect(await pair.askFromWorker(github)).toMatchObject({
-            ok: true,
-            token: `ghs_${github.repo}_1`,
-          });
-          turn.seal();
-          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
-          await turn.revoke();
-          expect(revokedTokens).toHaveLength(1);
-          await next.stamp(target, client);
-          expect(await pair.askFromWorker(github)).toMatchObject({ ok: false });
-          expect(scopedCalls).toHaveLength(1);
-        } finally {
-          turn.seal();
-          next.seal();
-          await turn.revoke();
-          await next.revoke();
-          await client.close();
-        }
-      };
-      await withPeer(uri, exercise, { ...old, ca: [old.ca] });
-      await withPeer(uri, exercise, {
-        host: old.host,
-        worker: fresh.worker,
-        ca: overlap,
-      });
-      await withPeer(uri, exercise, {
-        host: fresh.host,
-        worker: old.worker,
-        ca: overlap,
-      });
-      await withPeer(uri, exercise, { ...fresh, ca: [fresh.ca] });
-      for (const retired of [{ host: old.host }, { worker: old.worker }]) {
-        await expect(
-          withPeer(uri, async () => {}, {
-            ...fresh,
-            ...retired,
-            ca: [fresh.ca],
-          }),
-        ).rejects.toThrow(/certificate|issuer|unknown ca/i);
-      }
-    },
-    15000,
-  );
-  test('Oldschool mTLS binds a warm pod to one Crew assignment', () => proof());
-  const port = process.env.CREW_PROOF_PORT;
-  test.skipIf(port === undefined)(
-    'live Oldschool Crew assignment',
-    async () => {
-      await proof({ ...liveAssignment(), port: Number(port) });
-    },
-    45000,
-  );
-  async function proof(
-    live?: ReturnType<typeof liveAssignment> & { port: number },
-  ) {
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
-    const owner = {
-      human: 'operator@example.test',
-      agent: 'coder',
-      uid: live?.uid ?? crypto.randomUUID(),
-      target: live?.target,
-    };
-    const {
-      turn,
-      stale,
-      scopedCalls,
-      mintedKthx,
-      revokedTokens,
-      makeTurn,
-      client,
-      target,
-    } = await setup(() => {
-      if (!mintedKthx.length) return Promise.resolve();
-      entered.resolve();
-      return release.promise;
-    }, owner);
-    const assignment = { ...owner, turn };
-    let current = assignment;
-    const uri =
-      live?.uri ?? `spiffe://oldschool.lolwtf.ca/test/crew/pod/${owner.uid}`;
-    try {
-      const exercise = async (presented: string, peer: TLSSocket) => {
-        const request = (req: Parameters<typeof stale>[0]) => {
-          if (
-            peer.destroyed ||
-            !peer.authorized ||
-            peer.getPeerCertificate().subjectaltname !== `URI:${uri}` ||
-            current.uid !== assignment.uid ||
-            current.human !== assignment.human ||
-            current.agent !== assignment.agent ||
-            current.turn !== assignment.turn
-          )
-            return Promise.resolve(ended);
-          return stale(req);
-        };
-        if (presented !== uri) {
-          expect(await request(github)).toEqual(ended);
-          return;
-        }
-        const next = makeTurn('coder', github.repo);
-        for (const change of [
-          { uid: crypto.randomUUID() },
-          { agent: 'other' },
-          { human: 'other@example.test' },
-          { turn: next },
-        ]) {
-          current = { ...assignment, ...change };
-          expect(await request(github)).toEqual(ended);
-        }
-        expect(scopedCalls).toHaveLength(0);
-        current = assignment;
-        expect(await request(site)).toMatchObject({ ok: true });
-        expect(mintedKthx).toMatchObject([
-          { caller: { ownerLogin: 'coder-agent@kthx.dev' } },
-        ]);
-        const pending = request(github);
-        await entered.promise;
-        turn.seal();
-        expect(await request(site)).toEqual(ended);
-        current = { ...assignment, turn: next };
-        await next.stamp(target, client);
-        try {
-          expect(await request(site)).toEqual(ended);
-          release.resolve();
-          expect(await pending).toEqual(ended);
-          expect(revokedTokens).toHaveLength(1);
-          expect(mintedKthx).toHaveLength(1);
-        } finally {
-          next.seal();
-          await next.revoke();
-        }
-      };
-      if (live) await withLivePeer(live, (peer) => exercise(uri, peer));
-      else
-        for (const presented of ['spiffe://oldschool.lolwtf.ca/smoke', uri])
-          await withPeer(presented, (peer) => exercise(presented, peer));
-    } finally {
-      release.resolve();
-      turn.seal();
-      await turn.revoke();
-    }
-  }
 
   test('a sealed broker cannot mint or reclaim a warm executor from another identity', async () => {
     const {

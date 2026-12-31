@@ -60,7 +60,6 @@ import {
   defaultAgent,
   profileSprite,
 } from './default-agent.tsx';
-import { DeliveryInspector } from './delivery.tsx';
 import { GhostFleet } from './ghost-fleet.tsx';
 import { ApiError, api } from './lib/api.ts';
 import { privateAudioThread } from './lib/audio.ts';
@@ -1827,7 +1826,6 @@ function MateWorkspace({
                         me={me}
                         view={view}
                       />
-                      {listed && <DeliveryInspector me={me} thread={listed} />}
                       <SubagentPanel
                         key={JSON.stringify([me.person.id, current.id])}
                         threadId={current.id}
@@ -1895,6 +1893,25 @@ function MateWorkspace({
                       version={version}
                       artifacts={artifacts}
                       checkpoints={checkpoints}
+                      availableMcpTools={me.availableMcpTools}
+                      onMcpToolsChange={
+                        webThread
+                          ? async (mcpTools) => {
+                              const { thread: updated } =
+                                await api.setThreadMcpTools(
+                                  current.id,
+                                  mcpTools,
+                                );
+                              publishMateThreads(
+                                threads.map((t) =>
+                                  t.id === updated.id
+                                    ? { ...t, mcpTools: updated.mcpTools }
+                                    : t,
+                                ),
+                              );
+                            }
+                          : undefined
+                      }
                       onPreview={(site) => {
                         setSelectedSite(site);
                         setWorkbench('preview');

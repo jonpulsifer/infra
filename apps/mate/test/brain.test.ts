@@ -66,7 +66,6 @@ import {
   POOL_OPTIONS,
   PostgresThreadStore,
 } from '../src/store.ts';
-import { ChatTargets } from '../src/team-chat.ts';
 import type { ThreadRow } from '../src/thread-store.ts';
 import { type Wake, Wakes } from '../src/wakes.ts';
 import { withDatabase } from './db.ts';
@@ -1667,7 +1666,12 @@ describe('profiles', () => {
   }
 
   const BASE = ['bash', 'edit', 'read', 'write'];
-  const INVESTIGATOR_ORCHESTRATION = [HANDOFF_TOOL, ...SUBAGENT_TOOLS];
+  const INVESTIGATOR_ORCHESTRATION = [
+    HANDOFF_TOOL,
+    ...SUBAGENT_TOOLS.filter(
+      (name) => name !== 'subagent_run' && name !== 'subagent_spawn',
+    ),
+  ];
   const OPERATOR_ORCHESTRATION = [
     HANDOFF_TOOL,
     ...SUBAGENT_TOOLS,
@@ -1983,7 +1987,7 @@ describe('profiles', () => {
       { ...ASKER, asker: 'u2' },
     );
     expect(result.stopReason).toBe('end_turn');
-    expect(checks).toEqual([true, false]);
+    expect(checks).toEqual([true, true]);
   });
   test('scoped file tools run as the agent only for a direct owner and recheck tool revocation', async () => {
     const model = faux();
@@ -2083,277 +2087,6 @@ describe('profiles', () => {
     });
     await run('two');
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
-  });
-  test('terminal grants follow the active agent in a shared chat and are rechecked before dialing', async () => {
-    const model = faux();
-    const profiles = new Map(profilesFor(model.setup));
-    const host = 'homepi4.example.ts.net';
-    const id = 'short';
-    const entry = {
-      ...profiles.get(id)!,
-      profile: {
-        ...SHORT,
-        terminalHosts: [{ host, access: 'diagnostics' as const }],
-      },
-    };
-    profiles.set(id, entry);
-    const person = {
-      id: 'u2',
-      profile: 'operator',
-      agentAccess: { ids: [id], all: false },
-    };
-    const members = new MemoryMemberStore();
-    const calls: string[] = [];
-    let enabled = true;
-    const built = build(model, {
-      profiles,
-      members,
-      activePerson: (_, id) => id,
-      crewAccess: () => ({ person, admin: {} }) as unknown as CrewAccess,
-      terminalTargets: () => (enabled ? [host] : []),
-      terminalDial: (target, proxy) => {
-        calls.push(`${proxy}:${target}`);
-        throw Error('fixture');
-      },
-    });
-    const ref = { ...thread(), channel: 'web' as const };
-    await built.store.create(ref, id, 'u1', null, { visibility: 'household' });
-    const { session } = await opened(built, ref, id);
-    const run = async (step: string) => {
-      model.script(
-        tool(
-          'agent_terminal',
-          { host: 'homepi4', action: 'diagnostics' },
-          step,
-        ),
-        fauxAssistantMessage('done'),
-      );
-      await built.brain.prompt(session, 'check', new Recorder(), {
-        ...ASKER,
-        asker: 'u2',
-        turnContext: {
-          identity: {
-            kind: 'agent',
-            agentId: id,
-            displayName: id,
-            email:
-              step === 'mismatch'
-                ? 'other@example.test'
-                : 'short-agent@kthx.dev',
-          },
-        },
-      });
-    };
-    await run('mismatch');
-    expect(calls).toEqual([]);
-    await run('shared');
-    expect(calls).toEqual([`crew-rex:${host}`]);
-    person.agentAccess.ids = [];
-    await run('user-revoked');
-    person.agentAccess.ids = [id];
-    enabled = false;
-    await run('disabled');
-    enabled = true;
-    profiles.set(id, {
-      ...entry,
-      profile: { ...entry.profile, terminalHosts: [] },
-    });
-    await run('removed');
-    expect(calls).toHaveLength(1);
-  });
-  test.each(['private', 'schedule', 'shared', 'member', 'kiosk'])(
-    'host action: %s',
-    async (scenario) => {
-      const kiosk = scenario === 'kiosk';
-      const shared = scenario === 'shared' || kiosk;
-      const schedule = scenario === 'schedule';
-      const admin = scenario !== 'member' && !kiosk;
-      const model = faux();
-      const profiles = new Map(profilesFor(model.setup));
-      const host = 'homepi4.example.ts.net';
-      const id = kiosk ? 'disco-studio' : 'short';
-      profiles.set(id, {
-        ...profiles.get('short')!,
-        profile: {
-          ...SHORT,
-          id,
-          terminalHosts: [{ host, access: kiosk ? 'kiosk' : 'shell' }],
-        },
-      });
-      const person = {
-        id: 'u1',
-        profile: 'operator',
-        name: 'member',
-        agentAccess: { all: admin, ids: [id] },
-      };
-      const access = {
-        person,
-        admin: { isSuperAdmin: () => admin, canManageAgents: () => admin },
-      } as unknown as CrewAccess;
-      const calls: string[] = [];
-      const built = build(model, {
-        profiles,
-        members: new MemoryMemberStore(),
-        activePerson: (_, id) => id,
-        resolvePerson: () => access.person,
-        crewAccess: () => access,
-        terminalTargets: () => [host],
-        terminalDial: (target, proxy) => {
-          calls.push(`${proxy}:${target}`);
-          throw Error('fixture');
-        },
-      });
-      const ref = { ...thread(), channel: 'web' as const };
-      if (schedule)
-        await built.store.open(ref, id, 'u1', {
-          id: 'daily',
-          slug: 'daily',
-          title: 'Daily',
-        });
-      else
-        await built.store.create(ref, id, 'u1', null, {
-          visibility: shared ? 'household' : 'private',
-        });
-      const { session } = await opened(built, ref, id);
-      model.script(
-        kiosk
-          ? tool('radio_reload_ui', {})
-          : tool('agent_terminal', {
-              host: 'homepi4',
-              action: 'shell',
-              command: 'true',
-            }),
-        fauxAssistantMessage('done'),
-      );
-      await built.brain.prompt(session, 'check', new Recorder(), ASKER);
-      expect(calls).toEqual(
-        (!shared && admin) || kiosk ? [`crew-rex:${host}`] : [],
-      );
-    },
-  );
-  test('private inspection matches the tools in a non-editable studio turn and reads only site roles', async () => {
-    const model = faux();
-    const profiles = new Map(profilesFor(model.setup));
-    const id = 'disco-studio';
-    const verify = 'kthx_crewVerifyAgent';
-    const host = 'homepi4.example.ts.net';
-    const files = ['site_read_files', 'site_write_files'];
-    const registry = new AgentRegistry([], null);
-    const roster = initialRoster();
-    roster.entries[id] = {
-      capabilities: scopedCapabilities(),
-      definition: {
-        prompt: 'private instructions',
-        setup: '',
-        skills: [],
-        tools: files,
-        repositories: [{ name: 'example/studio', access: 'read-write' }],
-        terminalHosts: [{ host, access: 'radio' }],
-        radioPublishing: true,
-      },
-    };
-    registry.loadRoster(roster);
-    const studio = registry.profiles.get(id)!;
-    profiles.set(id, { ...profiles.get('short')!, profile: studio });
-    const operator = profiles.get('operator')!;
-    profiles.set('operator', {
-      ...operator,
-      profile: { ...operator.profile, personalChat: true },
-    });
-    const access = {
-      profiles: new Map([[id, studio]]),
-      person: {
-        id: 'u1',
-        profile: 'operator',
-        ownerLogin: 'owner@example.test',
-        agentAccess: { all: true, ids: [] },
-      },
-      admin: {
-        canManageAgents: () => true,
-        isSuperAdmin: () => true,
-        isAdmin: () => true,
-        crewOperator: () => 'operator',
-        isScopedAgent: () => false,
-        scopedOptions: () => ({ tools: files }),
-      },
-    } as unknown as CrewAccess;
-    const lookups: unknown[] = [];
-    const built = build(model, {
-      profiles,
-      members: new MemoryMemberStore(),
-      terminalTargets: () => [host],
-      activePerson: (_, id) => id,
-      resolvePerson: () => access.person,
-      crewAccess: () => access,
-      personLogin: () => 'owner@example.test',
-      radio: {
-        tool: () => {
-          throw Error('unexpected approval tool');
-        },
-        publishingTool: () => ({
-          name: 'radio_folly',
-          description: 'test',
-          parameters: Type.Object({}),
-          execute: async () => ({ output: [] }),
-        }),
-      },
-      kthxSites: {
-        listSites: async (caller: unknown, scope: string) => {
-          lookups.push({ caller, scope });
-          return {
-            items: [
-              { name: 'radio-folly', role: 'editor', owner: 'private owner' },
-            ],
-            next: null,
-          };
-        },
-      } as unknown as PiBrainDeps['kthxSites'],
-    });
-    const ref: ThreadRef = { ...thread(), channel: 'web' };
-    await built.store.create(ref, 'operator', 'u1');
-    const { session } = await opened(built, ref);
-    const sink = new Recorder();
-    model.script(tool(verify, { id, site: 'radio-folly' }), (ctx) =>
-      fauxAssistantMessage(toolText(ctx.messages, `call-${verify}`)),
-    );
-    await built.brain.prompt(session, 'verify', sink, {
-      ...ASKER,
-      crewOwner: true,
-    });
-    expect(lookups).toEqual([
-      {
-        caller: {
-          ownerLogin: 'disco-studio-agent@kthx.dev',
-          principalKind: 'agent',
-          role: 'member',
-        },
-        scope: 'accessible',
-      },
-    ]);
-    expect(sink.text).not.toContain('private instructions');
-    expect(sink.text).not.toContain('private owner');
-    const report = JSON.parse(sink.text);
-    expect(report).toMatchObject({
-      id,
-      editable: false,
-      identity: 'disco-studio-agent@kthx.dev',
-      siteRole: 'editor',
-      radio: 'direct',
-    });
-    expect(report.privateWebTools).toContain('radio_reload_ui');
-    expect(report.privateWebTools).toContain('radio_playback');
-    expect(report.privateWebTools).toContain('radio_folly');
-    expect(report.privateWebTools).toContain('site_write_files');
-    expect(report.privateWebTools).not.toContain('rex_run');
-    const chat: ThreadRef = { ...thread(), channel: 'web' };
-    await built.store.create(chat, id, 'u1');
-    const actual = await opened(built, chat, id);
-    const asked = seen(model);
-    await built.brain.prompt(actual.session, 'check', new Recorder(), {
-      ...ASKER,
-      crewOwner: true,
-    });
-    expect(report.privateWebTools.sort()).toEqual(asked[0]?.tools);
   });
   const workspaces = ['empty', 'repository'];
   test.each(workspaces)('Disco: %s workspace', async (workspace) => {
@@ -2683,7 +2416,13 @@ describe('profiles', () => {
         },
       });
       const ref: ThreadRef = { ...thread(), channel: 'web' };
-      await built.store.create(ref, id, 'u1');
+      await built.store.create(
+        ref,
+        id,
+        'u1',
+        null,
+        scoped ? undefined : { mcpTools: [name] },
+      );
       const { session } = await opened(built, ref, id);
       model.script(tool(name, {}), fauxAssistantMessage('done'));
       await built.brain.prompt(session, 'run', new Recorder(), {
@@ -2868,7 +2607,6 @@ describe('profiles', () => {
         'weather_y',
         'recall_thread',
         'recall_threads',
-        'rex_run',
       ].sort(),
     );
     expect(read).toEqual(['slack:C1:p-1']);
@@ -3239,76 +2977,6 @@ describe('providerErrorKind', () => {
   ])('%p is %s', (message, kind) => {
     expect(providerErrorKind(message)).toBe(kind as never);
   });
-});
-
-test('A Team Turn reads only the Team note, proposes against its revision and changes Coordinator on the next Turn', async () => {
-  const model = faux();
-  const profiles = new Map(profilesFor(model.setup));
-  const chat = new ChatTargets();
-  const publish = (coordinator: string) => {
-    chat.sync(PROFILES, [
-      {
-        id: 'ops',
-        name: 'Lab',
-        description: 'Maintenance',
-        coordinator,
-        members: [],
-        delegationFlow: '',
-      },
-    ]);
-    const profile = chat.profiles.get('team_ops')!;
-    profiles.set(profile.id, { ...profiles.get(coordinator)!, profile });
-  };
-  publish('operator');
-  const calls: unknown[] = [];
-  const built = build(model, {
-    profiles,
-    scopedMemory: {
-      async read(key) {
-        calls.push(key);
-        return 'unexpected';
-      },
-    },
-    teams: {
-      async readMemory(id) {
-        calls.push(id);
-        return { text: 'a shared decision', revision: 3 };
-      },
-      async proposeMemory(...args) {
-        calls.push(args);
-      },
-    },
-  });
-  const { session } = await opened(built, thread(), 'team_ops');
-  model.script(
-    tool('team_memory_propose', { text: 'first note' }),
-    () => {
-      publish('investigator');
-      return fauxAssistantMessage(fauxText('first'));
-    },
-    tool('team_memory_propose', { text: 'second note' }, 'call-second'),
-    fauxAssistantMessage(fauxText('second')),
-  );
-  const first = await built.brain.prompt(
-    session,
-    'first',
-    new Recorder(),
-    ASKER,
-  );
-  expect(first.stopReason).toBe('end_turn');
-  const second = await built.brain.prompt(
-    session,
-    'second',
-    new Recorder(),
-    ASKER,
-  );
-  expect(second.stopReason).toBe('end_turn');
-  expect(calls).toEqual([
-    'ops',
-    ['ops', 'first note', 3, 'operator'],
-    'ops',
-    ['ops', 'second note', 3, 'investigator'],
-  ]);
 });
 
 test('a retired web thread pin inherits without rewriting the stored selection', async () => {

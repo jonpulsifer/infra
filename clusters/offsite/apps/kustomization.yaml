@@ -3,10 +3,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - ../../base/apps/iperf3
+  - ../../base/apps/mate-sandbox-lab
   - ../../base/apps/mate-sandbox-reader
   - atlantis
   - crew
-  - crew/fence
   - descheduler
   - elevenlabs
   - hub
