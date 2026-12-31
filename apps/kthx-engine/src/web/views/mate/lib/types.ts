@@ -437,6 +437,7 @@ export type AgentDefinition = {
   communication?: CommunicationPreferences;
   sprite?: AgentSprite;
   webNarration?: boolean;
+  accessTier?: 'owner' | 'member';
   sitePalette?: boolean;
   persona?: string;
   delegationFlow?: string;
@@ -505,17 +506,16 @@ export type AgentCatalogue = {
     modelTier: 'coding' | 'strong' | 'fast' | 'cross-family';
     defaultMaxTurns: number;
     defaultIsolation: string;
-    readOnly: boolean;
-    readOnlyInstructions?: string;
   }>;
   agents: {
     id: string;
     identityEmail?: string;
     mode: string;
     workspace?: 'deployment' | 'repositories';
+    accessTier?: 'owner' | 'member';
     inheritedGithubPolicy?: GithubPolicy;
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
-    subagentAccess?: false | 'readonly' | 'full';
+    subagentAccess?: boolean | 'readonly' | 'full';
     builtIn?: boolean;
     personalChat?: true;
     requiredFor?: string;
@@ -536,6 +536,9 @@ export type AgentCatalogue = {
   customTools: string[];
   customMcpPatterns?: string[];
   customPrivateMcpPrefixes?: string[];
+  tierTools?: Record<'owner' | 'member', string[]>;
+  tierMcpPatterns?: Record<'owner' | 'member', string[]>;
+  tierPrivateMcpPrefixes?: Record<'owner' | 'member', string[]>;
 };
 
 export type RexTargetView = {

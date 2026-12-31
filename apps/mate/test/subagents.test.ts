@@ -1547,6 +1547,8 @@ describe('durable Pi subagents and orchestration', () => {
     expect(childCall!.systemPrompt).not.toContain('Private soul.');
     expect(childCall!.systemPrompt).toContain('# 1. Guardrails');
     expect(childCall!.toolNames).toContain('bash');
+    expect(childCall!.toolNames).toContain('write');
+    expect(childCall!.toolNames).toContain('edit');
     expect(childCall!.systemPrompt).toContain('You are a researcher subagent.');
     expect(childCall!.toolNames).toContain('report_handoff');
     for (const forbidden of [
@@ -1559,8 +1561,6 @@ describe('durable Pi subagents and orchestration', () => {
       'handoff',
       'wake',
       'rex',
-      'write',
-      'edit',
     ]) {
       expect(childCall!.toolNames).not.toContain(forbidden);
     }
@@ -1760,7 +1760,8 @@ test('launch tools follow parent role edits and record the specialist, not its b
   expect(child.systemPrompt).toContain('You are a researcher subagent.');
   expect(child.systemPrompt).toContain('Check constraints');
   expect(child.systemPrompt).not.toContain('Base override');
-  expect(child.toolNames).not.toContain('write');
+  expect(child.toolNames).toContain('write');
+  expect(child.toolNames).toContain('edit');
   expect(child.toolNames).toContain('bash');
   expect(child.toolNames).toContain('read');
   profiles.set('operator', { ...operator, profile });
@@ -2702,4 +2703,141 @@ test('an aborted submission without an explicit stop withdraws queued work', asy
     status: 'aborted',
     pendingReview: ['earlier'],
   });
+});
+
+test('named peer with matching grants runs in shared isolation and inherits enabled MCP, site, and recall tools', async () => {
+  const repoRoot = makeGitRepo();
+  const peerProfile: Profile = {
+    ...OPERATOR,
+    id: 'helper',
+    installationAuthority: false,
+    tools: {
+      ...OPERATOR.tools,
+      mcp: ['kthx_*'],
+      recall: true,
+    },
+    grants: { ...OPERATOR.grants },
+  };
+  let rootStep = 0;
+  const { setup, calls, availableModels } = createScriptedSetup((call) => {
+    if (isRootCall(call)) {
+      rootStep += 1;
+      if (rootStep === 1) {
+        return fauxAssistantMessage(
+          [
+            fauxToolCall(
+              'subagent_run',
+              {
+                role: 'researcher',
+                agent: 'helper',
+                prompt: 'Inspect status',
+              },
+              { id: 'call-peer-shared' },
+            ),
+          ],
+          { stopReason: 'toolUse' },
+        );
+      }
+      return fauxAssistantMessage('Delegation succeeded.');
+    }
+    return fauxAssistantMessage(
+      [
+        fauxToolCall(
+          'report_handoff',
+          {
+            summary: 'Inspected.',
+            status: 'complete',
+          },
+          { id: 'call-peer-handoff' },
+        ),
+      ],
+      { stopReason: 'toolUse' },
+    );
+  });
+  const store = new MemoryThreadStore();
+  const executor = new LocalExecutor({ root: repoRoot });
+  const profiles = new Map<string, BrainProfile>([
+    [
+      'operator',
+      {
+        profile: OPERATOR,
+        prompts: source.forProfile(OPERATOR),
+        model: setup.model,
+        thinking: 'medium',
+        turnTimeoutMs: 60_000,
+      },
+    ],
+    [
+      'helper',
+      {
+        profile: peerProfile,
+        prompts: source.forProfile(peerProfile),
+        model: setup.model,
+        thinking: 'medium',
+        turnTimeoutMs: 60_000,
+      },
+    ],
+  ]);
+  const brain = new PiBrain({
+    db: { up: () => true },
+    store,
+    sessions: memorySessions(),
+    executor,
+    setup,
+    profiles,
+    webModels: availableModels,
+    mcp: {
+      start: async () => {},
+      ready: async () => true,
+      close: async () => {},
+      tools: () => [
+        {
+          name: 'kthx_listApps',
+          description: 'List apps',
+          parameters: {} as never,
+          execute: async () => ({ output: [{ type: 'text', text: '[]' }] }),
+        },
+      ],
+      onChange: () => () => {},
+    },
+    recall: {
+      threads: async () => [],
+      messages: async () => null,
+    },
+    kthxSites: {
+      listSites: async () => ({ items: [], next: null }),
+    } as never,
+    artifacts: {
+      list: async () => [],
+      save: async () => {
+        throw new Error('unused');
+      },
+    } as never,
+    workspaceRoot: repoRoot,
+    log: new RecordingLog(),
+    metrics: new RecordingInstruments(),
+  });
+  const row = await store.open(nextRef(), 'operator');
+  const session = await brain.open(row);
+  try {
+    const res = await brain.prompt(session, 'Delegate', new Recorder(), ASKER);
+    expect(res.stopReason).toBe('end_turn');
+    const childCall = calls.find((c) => !isRootCall(c));
+    expect(childCall).toBeDefined();
+    expect(childCall!.toolNames).toContain('bash');
+    expect(childCall!.toolNames).toContain('write');
+    expect(childCall!.toolNames).toContain('edit');
+    expect(childCall!.toolNames).toContain('kthx_listApps');
+    expect(childCall!.toolNames).toContain('recall_thread');
+    expect(childCall!.toolNames.some((n) => n.startsWith('site_'))).toBe(true);
+    const listed = await brain.listSubagents(row);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      agent: 'helper',
+      isolation: 'shared',
+      status: 'done',
+    });
+  } finally {
+    await brain.releaseHarness(row.ref);
+  }
 });

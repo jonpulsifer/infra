@@ -70,6 +70,7 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
   const agents = registry();
   const helper = {
     ...empty,
+    accessTier: 'member' as const,
     tools: ['read', 'weather_current', 'kthx_listApps', 'elevenlabs_voices'],
   };
   const operator = {
@@ -92,7 +93,11 @@ test('agent MCP picks pin individual names across discovery, restarts and revoca
     'site_create',
   ]) {
     expect(
-      agents.validate('helper', { ...empty, tools: [name] }, true),
+      agents.validate(
+        'helper',
+        { ...empty, accessTier: 'member', tools: [name] },
+        true,
+      ),
     ).toMatch(/not available/);
   }
   expect(
@@ -171,6 +176,11 @@ test('registration is not a grant; preserve legacy defaults without extending th
   roster.entries.operator!.capabilities.tools.mcp.push('weather_*');
   registry.loadRoster(roster);
   expect(registry.catalogue().customMcpPatterns).toEqual([
+    'kthx_*',
+    'weather_*',
+    'tides_*',
+  ]);
+  expect(registry.catalogue().tierMcpPatterns?.member).toEqual([
     'weather_*',
     'tides_*',
   ]);
@@ -250,12 +260,19 @@ test('saved agents compose capabilities without changing existing grants', () =>
           skills: [],
         },
         notes: { ...empty, tools: ['read', 'weather_*'], skills: ['reviewer'] },
+        memberNotes: {
+          ...empty,
+          accessTier: 'member',
+          tools: ['read', 'weather_*'],
+          skills: ['reviewer'],
+        },
       },
       [],
     ),
   );
   const operator = agents.profiles.get('operator')!;
   const notes = agents.profiles.get('notes')!;
+  const memberNotes = agents.profiles.get('memberNotes')!;
   expect(operator.grants).toEqual(PROFILES.get('operator')!.grants);
   expect(operator.prompt).toBe('Speak plainly');
   expect(lists(operator, 'read')).toBe(true);
@@ -266,8 +283,16 @@ test('saved agents compose capabilities without changing existing grants', () =>
   );
   expect(grantsWithin(notes.grants, operator.grants)).toBe(true);
   expect(notes.workspace?.skills).toEqual(['reviewer']);
-  expect(notes.grants.kube).toBeNull();
-  expect(notes.grants.vault).toBe(false);
+  expect(notes.grants).toEqual(operator.grants);
+  expect(memberNotes.grants).toEqual({
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: true,
+    switchboard: false,
+    vault: true,
+  });
   expect(
     agents.validate('investigator', { ...empty, tools: ['kthx_*'] }),
   ).toMatch(/retired/);
@@ -663,7 +688,7 @@ test('custom agents can enable subagent and handoff tools and enforce worktree c
   const orchestrator = agents.profiles.get('orchestrator')!;
   const plain = agents.profiles.get('plain')!;
   const broken = agents.profiles.get('broken')!;
-  expect(orchestrator.tools.subagents).toBe('full');
+  expect(orchestrator.tools.subagents).toBe(true);
   expect(orchestrator.tools.worktree).toBe(true);
   expect(orchestrator.tools.handoff).toBe(true);
   expect(lists(orchestrator, 'subagent_run')).toBe(true);
@@ -993,4 +1018,58 @@ test('installation access follows the full V4 binding, never a name or a compose
   });
   expect(registry.profiles.get('active')?.installationAuthority).toBe(false);
   expect(registry.profiles.get('active')?.enginePolicy?.role).toBe('viewer');
+});
+
+test('custom agents switch cleanly between Owner and Member tiers and normalize legacy readonly subagents', () => {
+  const registry = new AgentRegistry([], null);
+  const roster = fixtureRoster(
+    {
+      helper: { ...empty, accessTier: 'owner' },
+      household: { ...empty, accessTier: 'member' },
+    },
+    [],
+  );
+  roster.entries.legacy = {
+    capabilities: {
+      ...roster.entries.household!.capabilities,
+      tools: {
+        ...roster.entries.household!.capabilities.tools,
+        subagents: 'readonly',
+      },
+    },
+    definition: { ...empty, tools: ['read', 'subagent_*'] },
+  };
+  registry.loadRoster(roster);
+  expect(registry.profiles.get('legacy')?.tools.subagents).toBe(true);
+  expect(registry.profiles.get('helper')?.grants).toEqual(
+    registry.profiles.get('operator')?.grants,
+  );
+  expect(registry.profiles.get('household')?.grants).toEqual({
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: true,
+    switchboard: false,
+    vault: true,
+  });
+  const switched = agentEntry(
+    { ...empty, accessTier: 'owner', tools: ['read', 'bash', 'kthx_*'] },
+    roster.entries.household,
+  );
+  expect(switched.capabilities.grants.kube).toBe('admin');
+  expect(switched.capabilities.tools.subagents).toBe(true);
+  expect(
+    registry.validate('household', {
+      ...empty,
+      accessTier: 'owner',
+      tools: ['read', 'bash', 'kthx_*'],
+    }),
+  ).toBeNull();
+  expect(
+    registry.catalogue().agents.find((a) => a.id === 'household')?.accessTier,
+  ).toBe('member');
+  expect(
+    registry.catalogue().agents.find((a) => a.id === 'helper')?.accessTier,
+  ).toBe('owner');
 });

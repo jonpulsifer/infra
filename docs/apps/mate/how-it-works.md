@@ -35,7 +35,7 @@ New `*@pulsifer.ca` logins resolve to the `member` tier automatically without re
 
 ## Agents
 
-Each `mate_threads` row keeps its target: Personal chat or a lightweight named custom agent. Personal chat resolves the caller's tier, instructions and private memory. Named custom agents carry their own model, instructions, communication preferences, delegation roles and MCP tool selections. A missing identity blocks work instead of selecting another agent.
+Each `mate_threads` row keeps its target: Personal chat or a named custom agent. Personal chat resolves the caller's tier, instructions and private memory. Named custom agents choose an access tier (`Owner` or `Member`, defaulting to `Owner`) and carry their own model, instructions, communication preferences, delegation roles and tool/MCP selections. A missing identity blocks work instead of selecting another agent.
 
 `agentRosterV4` in `mate_settings` holds the custom agent roster and retired IDs. GitOps controls the GitHub App credentials, checkout repository and `MATE_GITHUB_OPERATOR_ACTIONS_WRITE` setting.
 
@@ -182,7 +182,7 @@ Reconnecting a browser replays the display, not commands. A server restart can r
 
 ## Subagents and handoffs
 
-[Delegation](../mate.md#subagents) stops after one level. No child can exceed its parent's grants. Writers with the same profile can share a worker through separate git worktrees. Named peers run in isolated ephemeral Agent Substrate actors even when permissions match.
+[Delegation](../mate.md#subagents) stops after one level. Subagents inherit enabled tools (base, bash, MCP, site and recall) bounded by the parent's grants and tools, while roles guide prompt, model routing and default isolation. Workers with matching grants and workspace share a worker (or use separate git worktrees); peers with different grants, network or workspace run in isolated ephemeral Agent Substrate actors.
 
 A background handoff updates the assignment without starting a Coordinator turn. Use `subagent_wait` to include the result in the current answer.
 

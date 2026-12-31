@@ -14,6 +14,7 @@ export const areas = {
     'sitePalette',
   ],
   Access: [
+    'accessTier',
     'repositories',
     'setup',
     'sandboxPool',

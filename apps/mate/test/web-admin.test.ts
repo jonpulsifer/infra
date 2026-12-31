@@ -538,6 +538,7 @@ describe('web admin API', () => {
         call(path, {
           method: 'PUT',
           body: {
+            accessTier: 'member',
             tools,
             skills: null,
             prompt: '',
@@ -905,23 +906,23 @@ describe('web admin API', () => {
       mcpInventory: [voice],
     });
     const person = people.get('jo')!;
-    await admin.saveScopedAgent!(person, 'disco', { prompt: 'Music' });
+    await admin.saveScopedAgent!(person, 'disco-studio', { prompt: 'Music' });
     const definition = {
-      ...settings.get().agentRoster!.entries.disco!.definition,
+      ...settings.get().agentRoster!.entries['disco-studio']!.definition,
       tools: ['read', voice, 'site_create'],
     };
     await expect(
-      admin.saveScopedAgent!(person, 'disco', {
+      admin.saveScopedAgent!(person, 'disco-studio', {
         tools: definition.tools,
       } as never),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
-      admin.saveAgent!('disco', definition, false),
+      admin.saveAgent!('disco-studio', definition, false),
     ).rejects.toMatchObject({ status: 400 });
-    await admin.saveAgent!('disco', definition, true);
-    expect(admin.isScopedAgent?.('disco')).toBe(true);
+    await admin.saveAgent!('disco-studio', definition, true);
+    expect(admin.isScopedAgent?.('disco-studio')).toBe(true);
     await expect(
-      admin.saveScopedAgent!(person, 'disco', { prompt: 'Replace' }),
+      admin.saveScopedAgent!(person, 'disco-studio', { prompt: 'Replace' }),
     ).rejects.toMatchObject({ status: 400 });
   });
   test('a linked alias does not inherit the direct installation owner turn grant', async () => {
@@ -1016,7 +1017,7 @@ describe('web admin API', () => {
         ],
       ),
     );
-    await create('disco', { specialists });
+    await create('disco-studio', { specialists });
     agents.loadRoster((await settings.load(true)).agentRoster!);
     const patch = {
       tools: [...voice, 'site_read_files', 'site_create', 'site_write_files'],
@@ -1025,21 +1026,21 @@ describe('web admin API', () => {
       teammates: ['helper'],
       turnMinutes: 1,
     };
-    await create('disco', patch);
-    await create('disco', { prompt: 'Next' });
-    expect(agents.profiles.get('disco')).toMatchObject({
+    await create('disco-studio', patch);
+    await create('disco-studio', { prompt: 'Next' });
+    expect(agents.profiles.get('disco-studio')).toMatchObject({
       defaultModel: FALLBACK,
       privateMcp: voice,
       teammates: ['helper'],
       specialists,
       budget: { turnMinutes: 1 },
       sandbox: { pool: 'primary' },
-      tools: { mcp: [], subagents: 'readonly' },
+      tools: { mcp: [], subagents: true },
     });
     const schedule = {
       title: 'Music',
       prompt: 'Draft an idea',
-      profile: 'disco',
+      profile: 'disco-studio',
       enabled: false,
       model: FALLBACK,
       schedule: { time: '08:00', timezone: 'UTC', weekday: null },
@@ -1047,17 +1048,18 @@ describe('web admin API', () => {
     const saved = await command(access, 'kthx_crewSaveAutomation', schedule);
     expect(await command(access, 'kthx_crewList', {})).toMatchObject({
       automations: [
-        { ...saved, profile: 'disco', model: FALLBACK, enabled: false },
+        { ...saved, profile: 'disco-studio', model: FALLBACK, enabled: false },
       ],
     });
     expect(
-      (await settings.load(true)).agentRoster?.entries.disco?.definition,
+      (await settings.load(true)).agentRoster?.entries['disco-studio']
+        ?.definition,
     ).toMatchObject({
       defaultModel: FALLBACK,
       teammates: ['helper'],
       specialists,
     });
-    expect(agents.profiles.get('disco')?.siteAccess).toBeUndefined();
+    expect(agents.profiles.get('disco-studio')?.siteAccess).toBeUndefined();
     inventory.pop();
     expect(admin.scopedOptions?.(access.person).tools).not.toContain(
       'elevenlabs_account_get_usage',
@@ -1071,11 +1073,8 @@ describe('web admin API', () => {
       'kthx_crewSaveAgent',
       'elevenlabs_account_get_usage',
     ])
-      await expect(create('bad', { tools: [tool] })).rejects.toThrow();
+      await expect(create('disco-studio', { tools: [tool] })).rejects.toThrow();
     for (const input of [
-      {
-        specialists: { bad: { baseRole: 'implementer', description: 'Write' } },
-      },
       { turnMinutes: 99999 },
       { turnsPerThread: 1 },
       { sandboxPool: 'admin' },
@@ -1085,22 +1084,25 @@ describe('web admin API', () => {
       { teammates: ['operator'] },
     ])
       await expect(create('bad', input)).rejects.toThrow();
-    await create('disco', { tools: ['site_read_files', 'site_write_files'] });
-    expect(agents.profiles.get('disco')?.privateSiteTools).toEqual([
+    await create('disco-studio', {
+      tools: ['site_read_files', 'site_write_files'],
+    });
+    expect(agents.profiles.get('disco-studio')?.privateSiteTools).toEqual([
       'site_read_files',
       'site_write_files',
     ]);
-    await create('disco', {
+    await create('disco-studio', {
       tools: [],
-      readonlySubagents: false,
+      subagents: false,
     });
-    expect(admin.scopedSettings?.('disco')).toMatchObject({
+    expect(admin.scopedSettings?.('disco-studio')).toMatchObject({
       tools: [],
+      subagents: false,
       readonlySubagents: false,
     });
   });
-  test('scoped agent writes persist safe defaults and reject privilege changes', async () => {
-    const { admin, people, settings } = await mount({ owner: true });
+  test('owner-created custom agents default to Owner tier, support Member tier, and preserve UI fields', async () => {
+    const { admin, people, settings, agents } = await mount({ owner: true });
     const operator = people.get('jo')!;
     const save = admin.saveScopedAgent!;
     expect(admin.isScopedAgent?.('operator')).toBe(false);
@@ -1117,23 +1119,41 @@ describe('web admin API', () => {
     expect(settings.get().agentRoster?.entries.notes).toMatchObject({
       capabilities: {
         grants: {
-          kube: null,
-          github: false,
-          ssh: false,
-          talos: false,
-          kthxSites: false,
-          switchboard: false,
-          vault: false,
+          kube: 'admin',
+          github: true,
+          ssh: true,
+          talos: true,
+          kthxSites: true,
+          switchboard: true,
+          vault: true,
         },
-        tools: { mcp: [], subagents: 'readonly', worktree: false },
+        tools: { mcp: ['kthx_*'], subagents: true, worktree: true },
       },
       definition: {
+        accessTier: 'owner',
         prompt: 'Summarize notes',
         subagentDefaults: defaults,
-        tools: ['read', 'subagent_*'],
+        tools: null,
         repositories: [],
         setup: '',
       },
+    });
+    await save(operator, 'household-helper', {
+      accessTier: 'member',
+      displayName: 'Household Helper',
+      prompt: 'Help with sites and UniFi.',
+    });
+    expect(agents.profiles.get('household-helper')).toMatchObject({
+      grants: {
+        kube: null,
+        github: false,
+        ssh: false,
+        talos: false,
+        kthxSites: true,
+        switchboard: false,
+        vault: true,
+      },
+      tools: { subagents: true, worktree: true },
     });
     const sprite = {
       role: 'Wizard',
@@ -1179,7 +1199,6 @@ describe('web admin API', () => {
     expect(persisted.agentRoster?.entries.notes?.definition.teammates).toEqual(
       [],
     );
-    expect(admin.isScopedAgent?.('notes')).toBe(true);
     expect(persisted.agentRoster?.entries.notes?.definition.prompt).toBe(
       'Updated notes',
     );

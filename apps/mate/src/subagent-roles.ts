@@ -5,13 +5,9 @@ import {
   type ModelThinkingLevel as ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { ModelSetup } from './brain-inputs.ts';
+import { emptyGithubPolicy, type GithubPolicy } from './github-policy.ts';
 import {
-  EngineRoleSchema,
-  emptyGithubPolicy,
-  type GithubPolicy,
-  isGithubPolicyWithin,
-} from './github-policy.ts';
-import {
+  BASE_TOOLS,
   type BaseTool,
   grantsWithin,
   type Profile,
@@ -50,9 +46,7 @@ export interface SubagentRoleSpec {
   readonly allowRecall: boolean;
   readonly defaultMaxTurns: number;
   readonly modelTier: SubagentModelTier;
-  readonly readOnly: boolean;
   readonly instructions: string;
-  readonly readOnlyInstructions?: string;
 }
 
 export const SUBAGENT_ROLE_IDS: readonly SubagentRoleId[] = [
@@ -70,13 +64,10 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'researcher',
     label: 'Codebase Researcher',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: [...BASE_TOOLS],
     allowRecall: true,
     defaultMaxTurns: 30,
     modelTier: 'fast',
-    readOnly: false,
-    readOnlyInstructions:
-      'Research the request using available files and permitted recall. Cite paths and evidence. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are a researcher subagent. Inspect files, run search/git/kubectl/diagnostic commands via bash, and gather verified evidence with exact paths and line ranges. Finish by calling report_handoff with concise findings.',
   },
@@ -84,13 +75,10 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'planner',
     label: 'Implementation Planner',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
+    baseTools: [...BASE_TOOLS],
     allowRecall: true,
     defaultMaxTurns: 25,
     modelTier: 'strong',
-    readOnly: false,
-    readOnlyInstructions:
-      'Read the relevant files and produce an ordered plan with risks and validation steps. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are an implementation planner subagent. Read files and inspect the codebase with bash to produce a concrete, ordered plan naming exact file paths, edits, dependencies, risks, and validation commands. Finish by calling report_handoff.',
   },
@@ -98,11 +86,10 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'implementer',
     label: 'Isolated Implementer',
     defaultIsolation: 'worktree',
-    baseTools: ['read', 'write', 'edit', 'bash'],
-    allowRecall: false,
+    baseTools: [...BASE_TOOLS],
+    allowRecall: true,
     defaultMaxTurns: 40,
     modelTier: 'coding',
-    readOnly: false,
     instructions:
       'You are an implementer subagent working inside your own isolated workspace or git worktree. Edit the files for your assigned scope, run validation, and commit cleanly. Finish by calling report_handoff with files changed, commits, and verification output.',
   },
@@ -110,11 +97,10 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'verifier',
     label: 'Verification Runner',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
-    allowRecall: false,
+    baseTools: [...BASE_TOOLS],
+    allowRecall: true,
     defaultMaxTurns: 25,
     modelTier: 'fast',
-    readOnly: false,
     instructions:
       'You are a verification subagent. Run lint, typecheck, build, and test commands directly via bash and verify the results against the changed files. Finish by calling report_handoff with exact commands and pass/fail output.',
   },
@@ -122,13 +108,10 @@ export const SUBAGENT_ROLES: Readonly<
     id: 'reviewer',
     label: 'Independent Reviewer',
     defaultIsolation: 'shared',
-    baseTools: ['read', 'bash'],
-    allowRecall: false,
+    baseTools: [...BASE_TOOLS],
+    allowRecall: true,
     defaultMaxTurns: 25,
     modelTier: 'cross-family',
-    readOnly: false,
-    readOnlyInstructions:
-      'Review the supplied changes and files for correctness and security. Cite paths and lines. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are an independent reviewer subagent. Inspect diffs, branches, tests, and code directly with read and bash for correctness, edge cases, and security issues. Cite exact files and lines. Finish by calling report_handoff.',
   },
@@ -140,8 +123,7 @@ interface EnabledRole {
 }
 
 export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
-  const access = parent.tools.subagents;
-  if (!access) return [];
+  if (!parent.tools.subagents) return [];
   const roles: EnabledRole[] = [];
   for (const id of SUBAGENT_ROLE_IDS) {
     if (parent.disabledSubagentRoles?.includes(id)) continue;
@@ -158,22 +140,7 @@ export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
       defaults: specialist,
     });
   }
-  if (access !== 'readonly') return roles;
-  return roles.flatMap(({ roleSpec, defaults }): EnabledRole[] => {
-    const instructions = roleSpec.readOnlyInstructions;
-    if (!instructions) return [];
-    return [
-      {
-        defaults,
-        roleSpec: {
-          ...roleSpec,
-          instructions,
-          readOnly: true,
-          baseTools: ['read'],
-        },
-      },
-    ];
-  });
+  return roles;
 }
 
 const FAST_CANDIDATES: readonly string[] = [
@@ -359,7 +326,6 @@ export function peerToolBoundaryFingerprint(
       boundary(peerProfile),
       {
         id: roleSpec.id,
-        readOnly: roleSpec.readOnly,
         allowRecall: roleSpec.allowRecall,
         baseTools: roleSpec.baseTools,
       },
@@ -376,42 +342,14 @@ export function peerToolBoundaryFingerprint(
   return `v1:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
-function githubPolicyWithin(child: Profile, parent: Profile): boolean {
-  const requested = githubPolicy(child);
-  const limit = parent.personalCheckout?.workerPolicy ?? githubPolicy(parent);
-  if (!requested) return !limit;
-  return isGithubPolicyWithin(requested, limit ?? emptyGithubPolicy());
-}
-
-function enginePolicyWithin(child: Profile, parent: Profile): boolean {
-  const role = (profile: Profile) => profile.enginePolicy?.role ?? 'viewer';
-  const childRole = role(child);
-  if (childRole === 'none') return true;
-  const ranks = EngineRoleSchema.options;
-  const within = (scope: 'allowedApps' | 'allowedCommands') => {
-    const limit = parent.enginePolicy?.[scope];
-    if (!limit) return true;
-    const requested = child.enginePolicy?.[scope];
-    return Boolean(
-      requested?.length && requested.every((entry) => limit.includes(entry)),
-    );
-  };
-  return (
-    ranks.indexOf(childRole) <= ranks.indexOf(role(parent)) &&
-    within('allowedApps') &&
-    within('allowedCommands')
-  );
-}
-
 export function validateSubagentDelegation(options: {
   readonly parentProfile: Profile;
   readonly roleSpec: SubagentRoleSpec;
   readonly agentProfile?: Profile | null;
   readonly requestedIsolation?: SubagentIsolation | 'auto';
 }): string | null {
-  const { parentProfile, roleSpec, agentProfile, requestedIsolation } = options;
-  const access = parentProfile.tools.subagents ?? false;
-  if (!access) {
+  const { parentProfile, agentProfile, requestedIsolation } = options;
+  if (!parentProfile.tools.subagents) {
     return `Profile ${parentProfile.id} cannot launch subagents`;
   }
   if (agentProfile?.personalChat) return 'Personal chat is not a teammate.';
@@ -430,14 +368,6 @@ export function validateSubagentDelegation(options: {
       needsIsolatedSandbox(parentProfile, agentProfile)
     ) {
       return 'This delegation requires ephemeral-sandbox isolation';
-    }
-  }
-  if (access === 'readonly') {
-    if (!roleSpec.readOnly) {
-      return `Read-only profile ${parentProfile.id} cannot launch ${roleSpec.id} subagents`;
-    }
-    if (requestedIsolation === 'worktree') {
-      return `Read-only profile ${parentProfile.id} cannot create writable worktrees`;
     }
   }
   return null;

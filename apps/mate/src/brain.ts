@@ -149,6 +149,7 @@ import {
 } from './subagent-lifecycle.ts';
 import {
   enabledSubagentRoles,
+  needsIsolatedSandbox,
   peerToolBoundaryFingerprint,
   SUBAGENT_ROLES,
   validateSubagentDelegation,
@@ -3068,10 +3069,7 @@ Continue only the interrupted request from the saved conversation. Check the act
       !parent ||
       parent.id !== row.profile ||
       !peer ||
-      (!local &&
-        (peer.id !== meta.agent ||
-          peer.id !== meta.ephemeralProfileId ||
-          meta.isolation !== 'ephemeral-sandbox'))
+      (!local && peer.id !== meta.agent)
     ) {
       throw new ChildDelegationDenied('Child delegation unavailable');
     }
@@ -3079,10 +3077,26 @@ Continue only the interrupted request from the saved conversation. Check the act
       row,
       runProfile(parent, row.automationId),
     );
+    if (!local) {
+      if (
+        needsIsolatedSandbox(parentProfile, peer) &&
+        meta.isolation !== 'ephemeral-sandbox'
+      ) {
+        throw new ChildDelegationDenied('Child delegation unavailable');
+      }
+      if (
+        meta.isolation === 'ephemeral-sandbox'
+          ? meta.ephemeralProfileId !== peer.id
+          : meta.ephemeralProfileId !== undefined &&
+            meta.ephemeralProfileId !== peer.id
+      ) {
+        throw new ChildDelegationDenied('Child delegation unavailable');
+      }
+    }
     const role = enabledSubagentRoles(parentProfile).find(
       ({ roleSpec }) => roleSpec.id === meta.role,
     )?.roleSpec;
-    if (!role || role.readOnly !== meta.readOnly) {
+    if (!role) {
       throw new ChildDelegationDenied(
         'Child delegation role is no longer valid',
       );
@@ -3161,22 +3175,11 @@ Continue only the interrupted request from the saved conversation. Check the act
               ? jobProfile(rootProfile)
               : rootProfile);
         if (!targetProfile) throw Error('Child profile unavailable');
-        const scoped =
-          meta.readOnly && targetProfile.workspace
-            ? {
-                ...targetProfile,
-                workspace: {
-                  ...targetProfile.workspace,
-                  setup: '',
-                  skills: [],
-                },
-              }
-            : targetProfile;
         pending = this.deps.executor
           .ephemeralSandbox({
             parentRef: row.ref,
             subagentId: meta.subagentId,
-            profile: scoped,
+            profile: targetProfile,
             turnContext: this.defaultTurnContext(
               targetProfile,
               row,

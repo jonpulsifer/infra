@@ -119,28 +119,49 @@ describe('subagent roles and model routing', () => {
       'verifier',
     ]);
     expect(SUBAGENT_ROLES.researcher.defaultIsolation).toBe('shared');
-    expect(SUBAGENT_ROLES.researcher.readOnly).toBe(false);
-    expect(SUBAGENT_ROLES.researcher.baseTools).toEqual(['read', 'bash']);
+    expect(SUBAGENT_ROLES.researcher.baseTools).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+    ]);
     expect(SUBAGENT_ROLES.researcher.modelTier).toBe('fast');
-    expect(SUBAGENT_ROLES.planner.readOnly).toBe(false);
-    expect(SUBAGENT_ROLES.planner.baseTools).toEqual(['read', 'bash']);
+    expect(SUBAGENT_ROLES.planner.baseTools).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+    ]);
     expect(SUBAGENT_ROLES.planner.modelTier).toBe('strong');
     expect(SUBAGENT_ROLES.implementer.defaultIsolation).toBe('worktree');
-    expect(SUBAGENT_ROLES.implementer.readOnly).toBe(false);
     expect(SUBAGENT_ROLES.implementer.baseTools).toEqual([
       'read',
       'write',
       'edit',
       'bash',
     ]);
-    expect(SUBAGENT_ROLES.verifier.readOnly).toBe(false);
-    expect(SUBAGENT_ROLES.verifier.baseTools).toEqual(['read', 'bash']);
+    expect(SUBAGENT_ROLES.verifier.baseTools).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+    ]);
     expect(SUBAGENT_ROLES.verifier.modelTier).toBe('fast');
-    expect(SUBAGENT_ROLES.reviewer.readOnly).toBe(false);
-    expect(SUBAGENT_ROLES.reviewer.baseTools).toEqual(['read', 'bash']);
+    expect(SUBAGENT_ROLES.reviewer.baseTools).toEqual([
+      'read',
+      'write',
+      'edit',
+      'bash',
+    ]);
     expect(SUBAGENT_ROLES.reviewer.modelTier).toBe('cross-family');
     for (const id of SUBAGENT_ROLE_IDS) {
-      expect(SUBAGENT_ROLES[id].baseTools).toContain('bash');
+      expect(SUBAGENT_ROLES[id].baseTools).toEqual([
+        'read',
+        'write',
+        'edit',
+        'bash',
+      ]);
+      expect(SUBAGENT_ROLES[id].allowRecall).toBe(true);
     }
   });
 
@@ -308,21 +329,14 @@ describe('subagent roles and model routing', () => {
         parentProfile: investigator,
         roleSpec: SUBAGENT_ROLES.implementer,
       }),
-    ).toMatch(/cannot launch implementer/);
-    expect(
-      validateSubagentDelegation({
-        parentProfile: investigator,
-        roleSpec: { ...SUBAGENT_ROLES.researcher, readOnly: true },
-        requestedIsolation: 'shared',
-      }),
     ).toBeNull();
     expect(
       validateSubagentDelegation({
         parentProfile: investigator,
-        roleSpec: { ...SUBAGENT_ROLES.researcher, readOnly: true },
-        requestedIsolation: 'worktree',
+        roleSpec: SUBAGENT_ROLES.researcher,
+        requestedIsolation: 'shared',
       }),
-    ).toMatch(/writable worktrees/);
+    ).toBeNull();
     expect(
       validateSubagentDelegation({
         parentProfile: investigator,
@@ -341,7 +355,7 @@ describe('subagent roles and model routing', () => {
   });
 });
 
-test('read-only delegation narrows shared roles and specialists without changing full access', () => {
+test('all enabled roles and specialists are available whenever subagents are enabled', () => {
   const parent = PROFILES.get('investigator')!;
   const roles = enabledSubagentRoles({
     ...parent,
@@ -353,25 +367,18 @@ test('read-only delegation narrows shared roles and specialists without changing
   expect(roles.map(({ roleSpec }) => roleSpec.id)).toEqual([
     'researcher',
     'planner',
+    'implementer',
     'reviewer',
+    'verifier',
     'audit',
+    'build',
   ]);
   for (const { roleSpec } of roles) {
-    expect(roleSpec.readOnly).toBe(true);
-    expect(roleSpec.baseTools).toEqual(['read']);
-    expect(roleSpec.instructions).not.toContain('bash');
+    expect(roleSpec.baseTools).toEqual(['read', 'write', 'edit', 'bash']);
     expect(
       validateSubagentDelegation({ parentProfile: parent, roleSpec }),
     ).toBeNull();
-    expect(
-      validateSubagentDelegation({
-        parentProfile: parent,
-        roleSpec,
-        requestedIsolation: 'worktree',
-      }),
-    ).toMatch(/writable worktrees/);
   }
-  expect(SUBAGENT_ROLES.researcher.baseTools).toContain('bash');
   expect(
     enabledSubagentRoles({
       ...parent,
@@ -424,7 +431,7 @@ test('cross-profile delegation enforces grant, sandbox network, and isolation bo
   ).toMatch(/requires ephemeral-sandbox/);
   expect(
     validate(
-      { ...investigator, tools: { ...investigator.tools, subagents: 'full' } },
+      { ...investigator, tools: { ...investigator.tools, subagents: true } },
       {
         ...investigator,
         id: 'peer',
@@ -434,7 +441,7 @@ test('cross-profile delegation enforces grant, sandbox network, and isolation bo
   ).toMatch(/sandbox network/);
   expect(
     validate(
-      { ...investigator, tools: { ...investigator.tools, subagents: 'full' } },
+      { ...investigator, tools: { ...investigator.tools, subagents: true } },
       operator,
     ),
   ).toMatch(/exceeds investigator permission grants/);
@@ -495,7 +502,6 @@ describe('peer tool boundary fingerprint', () => {
     for (const changed of [
       { ...role, baseTools: [] },
       { ...role, allowRecall: !role.allowRecall },
-      { ...role, readOnly: !role.readOnly },
     ]) {
       expect(peerToolBoundaryFingerprint(parent, peer, changed)).not.toBe(
         launch,
