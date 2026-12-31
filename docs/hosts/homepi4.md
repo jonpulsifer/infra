@@ -30,4 +30,6 @@ Reach it at `homepi4-wifi.lolwtf.ca` or [`homepi4.<tailnet>`](index.md#reach-a-h
 
 The kiosk uses the hidden `lab` WLAN. Radio Folly accepts the Wi-Fi address of homepi4. Ethernet can provide SSH access during recovery.
 
-Generation 72 runs on the Pi. Generation 73 boots with the firmware device tree and loses Wi-Fi, touch input and VC4 graphics. The kiosk configuration in Git loads the generation's device tree through U-Boot. Auto-upgrade is disabled. The boot checks and automatic recovery need a deployment and a successful boot to establish a healthy generation. See [Repair a kiosk](../runbooks/repair-a-kiosk.md).
+U-Boot loads the device tree from each NixOS generation. The Pi 4 Model B tree provides Wi-Fi, touchscreen and VC4 graphics support. Auto-upgrade is disabled.
+
+After a successful boot, `kiosk-boot.service` records the healthy generation. If a newer generation fails its local checks, the Pi attempts one rollback. See [Repair a kiosk](../runbooks/repair-a-kiosk.md) for the recovery notice and limits.
