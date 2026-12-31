@@ -256,10 +256,7 @@ test('saved agents compose capabilities without changing existing grants', () =>
   );
   const operator = agents.profiles.get('operator')!;
   const notes = agents.profiles.get('notes')!;
-  expect(operator.grants).toEqual({
-    ...PROFILES.get('operator')!.grants,
-    unifi: true,
-  });
+  expect(operator.grants).toEqual(PROFILES.get('operator')!.grants);
   expect(operator.prompt).toBe('Speak plainly');
   expect(lists(operator, 'read')).toBe(true);
   expect(lists(operator, 'bash')).toBe(false);
@@ -301,9 +298,21 @@ test('a saved roster keeps the personal wire profile outside the named roster', 
   expect(registry.validate('builder', empty)).toMatch(/retired/);
   expect(registry.validate('default', empty)).toMatch(/retired/);
   expect(registry.validate('investigator', empty)).toMatch(/retired/);
-  expect(registry.profiles.get('operator')?.grants).toEqual({
-    ...PROFILES.get('operator')!.grants,
-    unifi: true,
+  expect(registry.profiles.get('operator')?.grants).toEqual(
+    PROFILES.get('operator')!.grants,
+  );
+});
+
+test('initialRoster grants member kthxSites and sandbox vault without cluster or GitHub access', () => {
+  const roster = initialRoster();
+  expect(roster.entries.member?.capabilities.grants).toEqual({
+    kube: null,
+    github: false,
+    ssh: false,
+    talos: false,
+    kthxSites: true,
+    switchboard: false,
+    vault: true,
   });
 });
 

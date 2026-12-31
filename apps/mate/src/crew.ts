@@ -101,7 +101,6 @@ import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, titleRouting, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
-import { type UnifiReader, unifiReader } from './unifi-read.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
 import { GithubPullRequests, PostgresWakeStore, Wakes } from './wakes.ts';
@@ -779,11 +778,9 @@ export class Crew {
         ? new Radio(db.sql, kthxSites, () => Bun.file(radioVerifier).text())
         : undefined;
     const audio = db.sql ? new AudioTakes(db.sql) : undefined;
-    const unifi = await this.openUnifi();
     const brain = new PiBrain({
       defaultProfile: () => agents.defaultAgent(),
       radio,
-      unifi,
       audio,
       promptSource,
       ...(scopedMemory ? { scopedMemory } : {}),
@@ -1422,24 +1419,6 @@ export class Crew {
       metrics.githubAppReady(false);
       log.error('the GitHub App could not be opened', {
         keyFile: app.keyFile,
-        error: plain(error),
-      });
-      return null;
-    }
-  }
-
-  private async openUnifi(): Promise<UnifiReader | null> {
-    const cfg = this.edges.config.unifi;
-    if (!cfg) return null;
-    try {
-      const readOnlyKey = (await Bun.file(cfg.apiKeyFile).text()).trim();
-      return unifiReader({
-        origin: cfg.origin,
-        siteId: cfg.siteId,
-        readOnlyKey,
-      });
-    } catch (error) {
-      this.edges.log.warn('UniFi read-only client could not be opened', {
         error: plain(error),
       });
       return null;

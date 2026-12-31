@@ -21,7 +21,14 @@ curl() {
   [[ ! " $* " =~ [[:space:]]-([a-zA-Z]*k|-insecure) ]] || return 1
   [[ $* != *canary* && $(cat) == *canary* ]] || return 1
   if [[ $* == *api/auth/login* ]]; then
-    touch "$TMPDIR/.unifi-cookies-$(id -u)"
+    local prev="" jar=""
+    for arg in "$@"; do
+      if [[ $prev == -c ]]; then
+        jar="$arg"; break
+      fi
+      prev="$arg"
+    done
+    touch "${jar:-$TMPDIR/.unifi-cookies-$(id -u)}"
     printf 'x-csrf-token: canary\r\n'
   elif [[ $* == *stat/sta* ]]; then
     echo '{"data":[{"hostname":"fixture","mac":"private-mac","ip":"private-ip"}]}'

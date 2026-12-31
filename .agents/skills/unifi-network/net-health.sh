@@ -9,8 +9,9 @@ HOST="${UNIFI_HOST:-https://fml.pulsifer.ca}"
 SITE="${UNIFI_SITE:-default}"
 DISH="${STARLINK_DISH:-192.168.100.1:9200}"
 LAB_TZ="${LAB_TZ:-America/Halifax}"
-JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)"
-CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)"
+HOST_KEY=$(printf '%s' "$HOST" | tr -c '[:alnum:]' '_')
+JAR="${TMPDIR:-/tmp}/.unifi-cookies-$(id -u)-${HOST_KEY}"
+CSRF_FILE="${TMPDIR:-/tmp}/.unifi-csrf-$(id -u)-${HOST_KEY}"
 WORK="${TMPDIR:-/tmp}/.net-health-$(id -u)"
 
 die() {

@@ -255,7 +255,6 @@ const CapabilitiesSchema = z.strictObject({
     kthxSites: z.boolean(),
     switchboard: z.boolean(),
     vault: z.boolean(),
-    unifi: z.boolean().optional(),
   }),
   sandbox: z.strictObject({ network: z.enum(NETWORKS), spares: z.boolean() }),
   budget: z.strictObject({
@@ -356,30 +355,11 @@ const DEFAULT_CEILING = {
     kthxSites: true,
     switchboard: true,
     vault: true,
-    unifi: true,
   },
 } as const;
 
-export function initialRoster(): AgentRoster {
-  const defaultEntry: AgentRoster['entries'][string] = {
-    capabilities: {
-      ...CUSTOM,
-      workspace: 'deployment',
-      defaultGithubAccess: 'contribute',
-      projectGithubAuthorization: true,
-      tools: {
-        ...CUSTOM.tools,
-        base: [...BASE_TOOLS],
-        mcp: ['kthx_*'],
-        wake: true,
-        recall: true,
-      },
-      grants: DEFAULT_CEILING.grants,
-      sandbox: { network: 'mate-sandbox', spares: true },
-    },
-    definition: { ...EMPTY, displayName: 'Default' },
-  };
-  const memberEntry: AgentRoster['entries'][string] = {
+export function memberRosterEntry(): AgentRoster['entries'][string] {
+  return {
     capabilities: {
       ...CUSTOM,
       workspace: 'repositories',
@@ -401,19 +381,39 @@ export function initialRoster(): AgentRoster {
         talos: false,
         kthxSites: true,
         switchboard: false,
-        vault: false,
-        unifi: true,
+        vault: true,
       },
       sandbox: { network: 'mate-sandbox', spares: false },
     },
     definition: {
       ...EMPTY,
       displayName: 'Member',
-      description: 'Build kthx websites and inspect UniFi wireless stats.',
+      description: 'Build kthx websites and inspect UniFi networks.',
     },
   };
+}
+
+export function initialRoster(): AgentRoster {
+  const defaultEntry: AgentRoster['entries'][string] = {
+    capabilities: {
+      ...CUSTOM,
+      workspace: 'deployment',
+      defaultGithubAccess: 'contribute',
+      projectGithubAuthorization: true,
+      tools: {
+        ...CUSTOM.tools,
+        base: [...BASE_TOOLS],
+        mcp: ['kthx_*'],
+        wake: true,
+        recall: true,
+      },
+      grants: DEFAULT_CEILING.grants,
+      sandbox: { network: 'mate-sandbox', spares: true },
+    },
+    definition: { ...EMPTY, displayName: 'Default' },
+  };
   return AgentRosterSchema.parse({
-    entries: { primary: defaultEntry, member: memberEntry },
+    entries: { primary: defaultEntry, member: memberRosterEntry() },
     defaultAgent: 'primary',
     retired: [],
   });
