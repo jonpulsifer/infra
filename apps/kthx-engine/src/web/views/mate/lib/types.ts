@@ -506,6 +506,7 @@ export type AgentCatalogue = {
     defaultMaxTurns: number;
     defaultIsolation: string;
     readOnly: boolean;
+    readOnlyInstructions?: string;
   }>;
   agents: {
     id: string;

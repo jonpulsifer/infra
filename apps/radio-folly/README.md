@@ -6,20 +6,14 @@ The radio does not need a kthx session, an ElevenLabs key or a working `phatbeat
 
 ## Disco Studio controls
 
-In Crew, sign in as the installation owner and open Agents → Disco Studio →
-Access. Under Terminal access, select `homepi4` and publish the definition.
-The host must be enabled in Rex. Choose one of these permissions:
+Disco Studio can [publish the feed](#one-time-owner-setup) without shell
+access. Publishing changes the catalogue, not the software on either Pi.
+Crew no longer has a Terminal access panel or Rex playback tools.
 
-- Refresh display only: `radio_reload_ui` checks that the studio page returns
-  HTTP 200 and the kiosk is running, then restarts `cage-tty1.service` on
-  homepi4. The display briefly blanks. Playback continues on radiopi0.
-- Playback + display: adds `radio_playback` for station, volume, voice and
-  transport controls. Ask for the physical player's state first. If a command
-  result is uncertain, check state before issuing another command.
-
-Anyone allowed to run Disco can request these actions in chat, including
-shared chats. Neither option requires shell access or a slash command.
-[Feed publishing](#one-time-owner-setup) is a separate permission.
+Run `radioctl` and `mise run radio:deploy` from a checkout with authorized
+SSH access through capsule. The Crew sandbox egress proxy does not carry
+raw SSH. Refreshing the kiosk reloads the local page from radiopi0, not the
+household site.
 
 ### Export a household instrumental
 

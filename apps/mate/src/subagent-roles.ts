@@ -52,6 +52,7 @@ export interface SubagentRoleSpec {
   readonly modelTier: SubagentModelTier;
   readonly readOnly: boolean;
   readonly instructions: string;
+  readonly readOnlyInstructions?: string;
 }
 
 export const SUBAGENT_ROLE_IDS: readonly SubagentRoleId[] = [
@@ -74,6 +75,8 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 30,
     modelTier: 'fast',
     readOnly: false,
+    readOnlyInstructions:
+      'Research the request using available files and permitted recall. Cite paths and evidence. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are a researcher subagent. Inspect files, run search/git/kubectl/diagnostic commands via bash, and gather verified evidence with exact paths and line ranges. Finish by calling report_handoff with concise findings.',
   },
@@ -86,6 +89,8 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 25,
     modelTier: 'strong',
     readOnly: false,
+    readOnlyInstructions:
+      'Read the relevant files and produce an ordered plan with risks and validation steps. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are an implementation planner subagent. Read files and inspect the codebase with bash to produce a concrete, ordered plan naming exact file paths, edits, dependencies, risks, and validation commands. Finish by calling report_handoff.',
   },
@@ -122,6 +127,8 @@ export const SUBAGENT_ROLES: Readonly<
     defaultMaxTurns: 25,
     modelTier: 'cross-family',
     readOnly: false,
+    readOnlyInstructions:
+      'Review the supplied changes and files for correctness and security. Cite paths and lines. Do not run commands. Finish by calling report_handoff.',
     instructions:
       'You are an independent reviewer subagent. Inspect diffs, branches, tests, and code directly with read and bash for correctness, edge cases, and security issues. Cite exact files and lines. Finish by calling report_handoff.',
   },
@@ -151,9 +158,22 @@ export function enabledSubagentRoles(parent: Profile): EnabledRole[] {
       defaults: specialist,
     });
   }
-  return access === 'readonly'
-    ? roles.filter(({ roleSpec }) => roleSpec.readOnly)
-    : roles;
+  if (access !== 'readonly') return roles;
+  return roles.flatMap(({ roleSpec, defaults }): EnabledRole[] => {
+    const instructions = roleSpec.readOnlyInstructions;
+    if (!instructions) return [];
+    return [
+      {
+        defaults,
+        roleSpec: {
+          ...roleSpec,
+          instructions,
+          readOnly: true,
+          baseTools: ['read'],
+        },
+      },
+    ];
+  });
 }
 
 const FAST_CANDIDATES: readonly string[] = [

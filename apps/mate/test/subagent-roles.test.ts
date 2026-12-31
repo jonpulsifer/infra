@@ -341,6 +341,45 @@ describe('subagent roles and model routing', () => {
   });
 });
 
+test('read-only delegation narrows shared roles and specialists without changing full access', () => {
+  const parent = PROFILES.get('investigator')!;
+  const roles = enabledSubagentRoles({
+    ...parent,
+    specialists: {
+      audit: { baseRole: 'reviewer', description: 'Audit' },
+      build: { baseRole: 'implementer', description: 'Build' },
+    },
+  });
+  expect(roles.map(({ roleSpec }) => roleSpec.id)).toEqual([
+    'researcher',
+    'planner',
+    'reviewer',
+    'audit',
+  ]);
+  for (const { roleSpec } of roles) {
+    expect(roleSpec.readOnly).toBe(true);
+    expect(roleSpec.baseTools).toEqual(['read']);
+    expect(roleSpec.instructions).not.toContain('bash');
+    expect(
+      validateSubagentDelegation({ parentProfile: parent, roleSpec }),
+    ).toBeNull();
+    expect(
+      validateSubagentDelegation({
+        parentProfile: parent,
+        roleSpec,
+        requestedIsolation: 'worktree',
+      }),
+    ).toMatch(/writable worktrees/);
+  }
+  expect(SUBAGENT_ROLES.researcher.baseTools).toContain('bash');
+  expect(
+    enabledSubagentRoles({
+      ...parent,
+      tools: { ...parent.tools, subagents: false },
+    }),
+  ).toEqual([]);
+});
+
 test('parents can enable a specialist independently of its base', () => {
   const parent = PROFILES.get('operator')!;
   const roles = enabledSubagentRoles({
