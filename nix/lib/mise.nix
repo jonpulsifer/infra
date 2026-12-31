@@ -5,15 +5,15 @@
 }:
 let
   # renovate: datasource=github-releases depName=jdx/mise
-  version = "2026.12.19";
+  version = "2026.12.20";
   assets = {
     x86_64-linux = {
       arch = "x64";
-      hash = "sha256-OwrviMO+4pRUuy3AUEA5VeV1Yz7yF6d9K9LgCwrMrgs=";
+      hash = "sha256-nJY4Umyf2qsDkcKw3rENU/3hlO8hh9NLBSuDsBXed3A=";
     };
     aarch64-linux = {
       arch = "arm64";
-      hash = "sha256-VQBfTQoWGXlZG4f6GSBz2/8avP/oaXbVHucfukSA6H8=";
+      hash = "sha256-pDpOac2hMXeIUCO8l2K2TOR+y+6ma5bT+NEULD0fXyQ=";
     };
   };
   system = stdenvNoCC.hostPlatform.system;
