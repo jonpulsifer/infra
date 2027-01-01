@@ -6,6 +6,8 @@ import { Input } from '../../ui/input.tsx';
 import { Options } from './crew-studio.tsx';
 import { api, type Connector } from './lib/api.ts';
 
+import { inheritedTools, publishTool } from './lib/tool-selection.ts';
+
 export function mcpPrefix(name: string) {
   return name.slice(0, name.indexOf('_') + 1);
 }
@@ -27,18 +29,19 @@ export function McpGrants({
 }) {
   const { data, error } = useChoices(api.connectors);
   const selected = value ?? defaults;
+  const connectorSelection = inheritedTools(selected);
   const eligible = [
     ...new Set([
       ...patterns.map(mcpPrefix),
       ...privatePrefixes.filter(
         (prefix) =>
           data?.canGrantPrivateMcp ||
-          selected.some((name) => name.startsWith(prefix)),
+          connectorSelection.some((name) => name.startsWith(prefix)),
       ),
     ]),
   ];
   const active = eligible.filter((prefix) =>
-    selected.some((name) => name.startsWith(prefix)),
+    connectorSelection.some((name) => name.startsWith(prefix)),
   );
   if (!eligible.length) return null;
   return (
@@ -95,7 +98,8 @@ function Group({
   const [query, setQuery] = useState('');
   const wildcard = `${prefix}*`;
   const all = selected.includes(wildcard);
-  const owns = (name: string) => name.startsWith(prefix);
+  const owns = (name: string) =>
+    name !== publishTool && name.startsWith(prefix);
   const id = prefix.slice(0, -1);
   const sources = servers.filter(
     (s) =>
@@ -109,7 +113,9 @@ function Group({
       return privateOnly
         ? []
         : (source.localTools ?? []).filter(
-            (name) => patterns.includes(wildcard) || patterns.includes(name),
+            (name) =>
+              owns(name) &&
+              (patterns.includes(wildcard) || patterns.includes(name)),
           );
     const approved =
       source.connected !== undefined

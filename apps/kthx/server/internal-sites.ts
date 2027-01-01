@@ -855,7 +855,6 @@ async function readFiles(
     !textOnly &&
     wanted?.size === 1 &&
     principalKind(request) === 'agent' &&
-    login === 'disco-studio-agent@kthx.dev' &&
     name === 'radio-folly' &&
     marker.visibility === 'household' &&
     /^(?:audio\/|vol2\/)?[a-z0-9-]+\.(mp3|wav)$/.test([...wanted][0] ?? '');

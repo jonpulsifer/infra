@@ -44,7 +44,7 @@ import {
   COMMUNICATION_PROGRESS,
   COMMUNICATION_VERBOSITY,
 } from './prompt-defaults.ts';
-import { RADIO_PRINCIPAL, RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
+import { PUBLISH_TOOL, RADIO_TOOL } from './radio.ts';
 import { RECALL_THREAD_TOOL } from './recall.ts';
 import {
   enabledSubagentRoles,
@@ -433,23 +433,14 @@ export function initialRoster(): AgentRoster {
   });
 }
 
+export function publishes(d?: AgentDefinition) {
+  return !!(d?.radioPublishing || d?.tools?.includes(PUBLISH_TOOL));
+}
+
 export function agentEntry(
   definition: AgentDefinition,
   existing?: AgentRoster['entries'][string],
 ): AgentRoster['entries'][string] {
-  if (
-    existing?.definition.radioPublishing &&
-    existing.definition.accessTier === 'owner' &&
-    !definition.accessTier
-  ) {
-    return {
-      capabilities: {
-        ...scopedCapabilities(),
-        budget: existing.capabilities.budget,
-      },
-      definition,
-    };
-  }
   if (!existing) {
     return {
       capabilities: capabilitiesForTier(definition.accessTier ?? 'owner'),
@@ -458,7 +449,7 @@ export function agentEntry(
   }
   if (
     definition.accessTier &&
-    (!definition.radioPublishing || definition.accessTier === 'owner') &&
+    (!publishes(definition) || definition.accessTier === 'owner') &&
     !definition.tools?.includes(RADIO_TOOL)
   ) {
     const tier = capabilitiesForTier(definition.accessTier);
@@ -628,7 +619,7 @@ const AGENT_SETTINGS = {
   radioPublishing: {
     label: 'Radio Folly publishing',
     description:
-      'Allow Disco Studio to publish or roll back the physical radio feed from the approved MP3 inbox without per-release approval. Off by default.',
+      'Allow this agent to publish or roll back the physical radio feed from the approved MP3 inbox without per-release approval. Off by default.',
   },
   terminalHosts: {
     label: 'Terminal access',
@@ -1111,8 +1102,7 @@ export class AgentRegistry {
     const existingEntry = this.roster?.entries[id];
     const capabilities = scopedCreate
       ? (this.capabilitiesFor(id) ?? scopedCapabilities())
-      : (value.accessTier || existingEntry?.definition.radioPublishing) &&
-          id !== this.roster?.defaultAgent
+      : value.accessTier && id !== this.roster?.defaultAgent
         ? agentEntry(value, existingEntry).capabilities
         : (this.capabilitiesFor(id) ??
           capabilitiesForTier(value.accessTier ?? 'owner'));
@@ -1120,10 +1110,10 @@ export class AgentRegistry {
       return 'invalid agent ID';
     if (
       value.accessTier &&
-      ((value.radioPublishing && value.accessTier !== 'owner') ||
+      ((publishes(value) && value.accessTier !== 'owner') ||
         value.tools?.includes(RADIO_TOOL))
     )
-      return 'Radio publishing requires the dedicated scoped Disco Studio.';
+      return 'Choose Owner access for publishing or a scoped agent for private approval.';
     const terminal = value.terminalHosts ?? [];
     if (
       terminal.length ||
@@ -1133,10 +1123,10 @@ export class AgentRegistry {
         terminal.some(
           (t) =>
             (t.access === 'kiosk' || t.access === 'radio') &&
-            (id !== RADIO_PROFILE || !t.host.startsWith('homepi4.')),
+            !t.host.startsWith('homepi4.'),
         )
       )
-        return 'Radio and kiosk access are only available to Disco Studio on homepi4.';
+        return 'Radio and kiosk access are only available on homepi4.';
       if (!owner || scopedCreate)
         return 'Only the installation owner can edit an agent with terminal access.';
       if (
@@ -1193,25 +1183,23 @@ export class AgentRegistry {
     const options = new Set([...toolsFor(ceiling), ...mcpPatterns]);
     const selected = new Set(value.tools);
     if (
-      (value.radioPublishing ||
-        this.roster?.entries[id]?.definition.radioPublishing) &&
+      (publishes(value) || publishes(existingEntry?.definition)) &&
       (!owner || scopedCreate)
     )
       return 'Only the installation owner can edit the radio publisher.';
-    if (
-      value.radioPublishing &&
-      (id !== RADIO_PROFILE ||
-        email !== RADIO_PRINCIPAL ||
-        (!isScopedCeiling(ceiling) && value.accessTier !== 'owner') ||
-        selected.has(RADIO_TOOL))
-    )
-      return 'Choose the Disco Studio identity without the private approval tool.';
+    if (publishes(value)) {
+      if (
+        (!isScopedCeiling(ceiling) &&
+          inferredAccessTier(ceiling) !== 'owner') ||
+        selected.has(RADIO_TOOL)
+      )
+        return 'Publishing requires owner or scoped access without private approval.';
+      options.add(PUBLISH_TOOL);
+    }
     if (
       selected.has(RADIO_TOOL) &&
       (!owner ||
         !isScopedCeiling(ceiling) ||
-        id !== RADIO_PROFILE ||
-        email !== RADIO_PRINCIPAL ||
         [...selected].some(
           (n) => n !== RADIO_TOOL && !scopedVoice.includes(n),
         ) ||
@@ -1236,7 +1224,7 @@ export class AgentRegistry {
       )
         return 'Only the owner can edit scoped integrations.';
       if (owner) {
-        if (id === RADIO_PROFILE) options.add(RADIO_TOOL);
+        options.add(RADIO_TOOL);
         for (const name of scopedSites) options.add(name);
         for (const name of scopedVoice)
           if (available.has(name) || previous?.includes(name))
@@ -1410,17 +1398,14 @@ export class AgentRegistry {
             privateTool(privatePrefixes, name) ||
             (scoped && scopedVoice.includes(name)),
         ),
-        ...(id === RADIO_PROFILE &&
-        definition.radioPublishing &&
-        (scoped || definition.accessTier === 'owner') &&
+        ...(publishes(definition) &&
+        (scoped || inferredAccessTier(capabilities) === 'owner') &&
         !enabled.has(RADIO_TOOL)
           ? { radioPublishing: true }
           : {}),
         ...(scoped
           ? {
-              ...(id === RADIO_PROFILE && enabled.has(RADIO_TOOL)
-                ? { radio: true }
-                : {}),
+              ...(enabled.has(RADIO_TOOL) ? { radio: true } : {}),
               privateSiteTools: scopedSites.filter((name) => enabled.has(name)),
             }
           : {}),
@@ -1490,11 +1475,21 @@ export class AgentRegistry {
   editorDefinition(
     definition: AgentDefinition,
     scoped: boolean,
+    capabilities?: Capabilities,
   ): AgentDefinition {
     const editable = {
       ...definition,
       skills: this.availableSkills(definition),
     };
+    if (editable.radioPublishing) {
+      editable.tools = [
+        ...new Set([
+          ...(editable.tools ?? (capabilities ? toolsFor(capabilities) : [])),
+          PUBLISH_TOOL,
+        ]),
+      ];
+      delete editable.radioPublishing;
+    }
     if (scoped) delete editable.siteAccess;
     return editable;
   }
@@ -1529,7 +1524,7 @@ export class AgentRegistry {
                 : undefined,
             requiredFor: this.requiredFor(id),
             inheritedEngineRole: 'viewer',
-            definition: this.editorDefinition(definition, scoped),
+            definition: this.editorDefinition(definition, scoped, capabilities),
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
             ...(scoped

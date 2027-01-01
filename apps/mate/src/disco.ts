@@ -10,15 +10,9 @@ import type { ExecutionEnv } from '@earendil-works/pi-durable/env';
 import type { TSchema } from 'typebox';
 import { z } from 'zod';
 import { AUDIO_LIMIT, audioReceipt, audioSeconds } from './audio-import.ts';
-import { RADIO_PRINCIPAL } from './radio.ts';
 import type { KthxSitesClient } from './site-tools.ts';
 
 const station = 'radio-folly';
-const caller = {
-  ownerLogin: RADIO_PRINCIPAL,
-  principalKind: 'agent',
-  role: 'member',
-} as const;
 const request = z.strictObject({
   source: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
   worker: z
@@ -109,9 +103,15 @@ const fail = (text: string) => ({
 });
 export function siteExportWav(
   sites: Pick<KthxSitesClient, 'readFiles' | 'importAudio'>,
+  ownerLogin: string,
   env: () => ExecutionEnv | undefined,
   guard: (api: ToolExecutionApi, context: Context) => () => Promise<void>,
 ): ToolRegistration {
+  const caller = {
+    ownerLogin,
+    principalKind: 'agent',
+    role: 'member',
+  } as const;
   const destination = async (path: string) => {
     const before = await sites.readFiles(caller, station, [path], true);
     check(

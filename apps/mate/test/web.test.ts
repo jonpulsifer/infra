@@ -1535,7 +1535,7 @@ describe('agent access', () => {
       (await (await r.call('/api/me')).json()).profileDescriptions,
     ).toMatchObject({
       janitor: 'Triages pull requests and follows up on failing checks',
-      studio: 'Creates music and audio clips',
+      studio: 'Works with project files · Sites · Follow-ups',
     });
   });
   test('the picker and existing sessions follow explicit grants after a roster change', async () => {

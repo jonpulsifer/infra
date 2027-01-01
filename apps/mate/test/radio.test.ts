@@ -29,7 +29,7 @@ test('radio imports only named MP3s, atomically publishes pinned bytes and rolls
     {
       readFiles: async (caller, site, paths) => {
         expect(caller).toEqual({
-          ownerLogin: 'disco-studio-agent@kthx.dev',
+          ownerLogin: 'dj-agent@example.test',
           role: 'member',
           principalKind: 'agent',
         });
@@ -59,7 +59,8 @@ test('radio imports only named MP3s, atomically publishes pinned bytes and rolls
       }),
     );
   expect((await feed()).status).toBe(404);
-  const run = (args: unknown) => radio.command(args, allow);
+  const run = (args: unknown) =>
+    radio.command('dj-agent@example.test', args, allow);
   const preview = await run({ action: 'preview', program: plan });
   if (!('preview' in preview)) throw Error('preview missing');
   const publish = {
@@ -73,7 +74,7 @@ test('radio imports only named MP3s, atomically publishes pinned bytes and rolls
   data = silent;
   let checks = 0;
   await expect(
-    radio.command(publish, async () => ++checks === 1),
+    radio.command('dj-agent@example.test', publish, async () => ++checks === 1),
   ).rejects.toThrow();
   const attempts = await Promise.allSettled([run(publish), run(publish)]);
   expect(attempts.filter((a) => a.status === 'fulfilled')).toHaveLength(1);
@@ -136,12 +137,17 @@ test('radio rejects out-of-contract data before reading any source', async () =>
   ])
     await expect(
       radio.command(
+        'dj-agent@example.test',
         { action: 'preview', program: { ...plan, ...change } },
         allow,
       ),
     ).rejects.toThrow();
   await expect(
-    radio.command({ action: 'preview', program: plan }, async () => false),
+    radio.command(
+      'dj-agent@example.test',
+      { action: 'preview', program: plan },
+      async () => false,
+    ),
   ).rejects.toThrow();
   expect(reads).toBe(0);
 });
@@ -175,7 +181,7 @@ async function studioRig(reader = async () => '') {
     },
     reader,
   );
-  const tool = radio.tool(allow, studio);
+  const tool = radio.tool(allow, studio, 'dj-agent@example.test');
   const run = async (args: Record<string, unknown>) => {
     const result = await tool.execute(args, {} as never, {} as never);
     if (result.kind !== undefined || result.isError)
@@ -193,7 +199,11 @@ test('direct programming requires a live reader and pinned preview, never stages
     verified ? 'a'.repeat(64) : '',
   );
   let remaining = Number.POSITIVE_INFINITY;
-  const tool = radio.publishingTool(() => async () => --remaining >= 0);
+  const tool = radio.publishingTool(
+    () => async () => --remaining >= 0,
+    'dj-agent@example.test',
+  );
+  expect(tool.name).toBe('radio_publish');
   const invoke = (args: unknown) =>
     tool.execute(args, {} as never, {} as never);
   const preview = await run({ action: 'preview', program: plan });
@@ -300,11 +310,20 @@ test('listen validates one inbox MP3 and rechecks access before attaching privat
   const listen = { action: 'listen', track: 'song' };
   const invoke = (tool: ReturnType<Radio['tool']>, args = listen) =>
     tool.execute(args, {} as never, {} as never);
-  const tool = radio.tool(allow, studio, audio);
+  const tool = radio.tool(allow, studio, 'dj-agent@example.test', audio);
   expect(
-    await invoke(radio.tool(allow, { ...studio, person: null }, audio)),
+    await invoke(
+      radio.tool(
+        allow,
+        { ...studio, person: null },
+        'dj-agent@example.test',
+        audio,
+      ),
+    ),
   ).toMatchObject({ isError: true });
-  expect(await invoke(radio.tool(allow, studio))).toMatchObject({
+  expect(
+    await invoke(radio.tool(allow, studio, 'dj-agent@example.test')),
+  ).toMatchObject({
     isError: true,
   });
   expect(await invoke(tool, { ...listen, track: '../song' })).toMatchObject({
@@ -316,7 +335,14 @@ test('listen validates one inbox MP3 and rechecks access before attaching privat
   inbox.data = silent;
   let checks = 0;
   expect(
-    await invoke(radio.tool(async () => ++checks === 1, studio, audio)),
+    await invoke(
+      radio.tool(
+        async () => ++checks === 1,
+        studio,
+        'dj-agent@example.test',
+        audio,
+      ),
+    ),
   ).toMatchObject({ isError: true });
   expect(saved).toHaveLength(0);
   const result = await invoke(tool);
@@ -417,7 +443,11 @@ test('household publication pins private approval, full WAV and exact rotation',
     async () => createHash('sha256').update(token).digest('hex'),
   );
   const run = () =>
-    radio.command({ action: 'preview', household: true }, allow);
+    radio.command(
+      'dj-agent@example.test',
+      { action: 'preview', household: true },
+      allow,
+    );
   const preview = await run();
   if (!('preview' in preview)) throw Error();
   expect(preview.program).toMatchObject({
@@ -426,6 +456,7 @@ test('household publication pins private approval, full WAV and exact rotation',
     volumes: catalogue.volumes,
   });
   await radio.command(
+    'dj-agent@example.test',
     {
       action: 'publish',
       household: true,

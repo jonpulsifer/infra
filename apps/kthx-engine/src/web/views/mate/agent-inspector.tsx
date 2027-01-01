@@ -19,7 +19,6 @@ export const areas = {
     'setup',
     'sandboxPool',
     'githubPolicy',
-    'radioPublishing',
     'tools',
     'skills',
     'enginePolicy',

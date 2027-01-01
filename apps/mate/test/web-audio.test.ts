@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { threadKey } from '../src/channel.ts';
 import { parsePeople } from '../src/people.ts';
-import { RADIO_PROFILE, RADIO_TOOL, type Radio } from '../src/radio.ts';
+import { RADIO_TOOL, type Radio } from '../src/radio.ts';
 import { PostgresMemberStore, PostgresThreadStore } from '../src/store.ts';
 import { WebChannel, webRef } from '../src/web.ts';
 import type { AdminControl } from '../src/web-admin.ts';
@@ -13,6 +13,9 @@ import {
 import { AudioTakes, TAKE_LIMIT } from '../src/web-audio.ts';
 import { MemoryWebStore } from '../src/web-store.ts';
 import { withDatabase } from './db.ts';
+
+const RADIO_PROFILE = 'night-dj';
+
 import { FIXTURE_PROFILES } from './fixtures-profiles.ts';
 import { silent } from './mp3-fixture.ts';
 import { FakeClock, RecordingInstruments, RecordingLog } from './support.ts';
