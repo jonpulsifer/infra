@@ -189,6 +189,9 @@ spec:
         - matchLabels:
             io.kubernetes.pod.namespace: ate-system
             app: atenet-egress
+        - matchLabels:
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: radio-preview
       toPorts:
         - ports:
             - port: "8080"
