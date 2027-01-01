@@ -4,31 +4,28 @@ description: The household radio on radiopi0, its homepi4 controls and the pHAT 
 status: live
 ---
 
-Radio Folly plays music and Pip's weather breaks through the pHAT BEAT speaker on [radiopi0](../hosts/radiopi0.md). The [homepi4](../hosts/homepi4.md) kiosk and the buttons on the radio control the same player. The household website plays audio in the browser independently.
+Radio Folly plays the household catalogue on [radiopi0](../hosts/radiopi0.md). The [homepi4](../hosts/homepi4.md) touchscreen and the radio buttons control one speaker. The household website plays independently in the browser.
 
 ## Use it
 
-The radio plays music on startup. Play toggles the music, the arrows change stations and the on/off button toggles Pip's voice. Only the kiosk can reach the local controls at `http://radiopi0.lolwtf.ca:8077/studio`.
+Only homepi4 can reach `http://radiopi0.lolwtf.ca:8077/studio`. The screen shows three stations and two volumes. Selecting a station in standby leaves the speaker silent. Tap Tune in to play it. A volume starts immediately and ends in standby. Retune to leave it early.
 
-`apps/radio-folly/radioctl` calls the private API over SSH through homepi4. Use `stations` to list stations, `station/1` to select one and `start` to play it.
+The arrows change stations. Play toggles music and the on/off button toggles Pip. Live radio mixes weather breaks and alert cues with music. During a volume the screen shows alerts without interrupting the recording.
 
-The rack speaker plays produced ads between songs. While music plays, notes signal changes in Folly’s highest active alert level: descending for warning, alternating for critical, and rising when clear. Stopping or muting the radio silences the cues.
+`apps/radio-folly/radioctl` calls the private API over SSH through homepi4. Use `state` to check the catalogue, controls and current cut.
+
+## Offline playback
+
+`radio-content.timer` runs the authenticated pull separately from playback. The receiver checks the V2 manifest, file sizes, SHA-256 digests and decoders before switching catalogues. If a pull fails, the player uses the last complete V2 cache. Without one, music stays off. Pip uses seven local recordings.
 
 ## How the meter works
 
-Radio Folly sends audio straight to `hw:0,0`. This bypasses the ALSA `pivumeter` plugin. The kiosk draws 80 segments from `/levels` and falls back to `/state` if the stream stalls. The household website shows 80 frequency bands from browser audio.
+`apps/radio-folly/meter.py` measures the mono mix in 50 ms windows. The sound card's playback position selects the window at the speaker. A reset drops stale windows. Both eight-LED bars show the same signal. The kiosk draws 80 segments from `/levels` and uses `/state` if the stream stalls.
 
-`apps/radio-folly/meter.py` measures the mix in 50 ms windows before the speaker volume cap. It uses the sound card's playback position (`hw_ptr`) to select the window at the speaker. Both eight-LED bars show the same mono signal. Mute and stop clear the bars.
-
-## Limits
-
-- The [pHAT BEAT Python library](https://github.com/homelab-ng/phat-beat) defines the button pins and LED wiring. Its `show()` also registers button interrupts through sysfs. The service sandbox makes sysfs read-only, so Radio Folly polls the buttons and writes LED frames directly to the library's data and clock pins.
-- The separate CloudEvents receiver handles light effects. During playback the meter checks its local `status` action once a second. An effect can overlap the meter until the next check. An active effect or a failed check suspends meter writes.
+If the screen meter moves but the LEDs stay dark, check the volume and the CloudEvents receiver. An active effect or a failed status check suspends LED writes.
 
 ## Operate
 
-`mise run radio:deploy` previews the release from `main` on the Raspbian card. Follow the install command it prints. `apps/radio-folly/README.md` covers the API, rollback and separate household release. Keep the media in `/opt/radio-folly/air/` and the CloudEvents receiver intact.
+`mise run radio:deploy -- --receiver` previews the receiver and timer from `main`. `mise run radio:deploy` previews the player and the complete kiosk page after a verified sync. Each install needs its own preview hash. See `apps/radio-folly/README.md` for checks and rollback. Keep `/opt/radio-folly/air/` media and the CloudEvents receiver intact.
 
-If the kiosk meter moves but the LED bars stay dark, check the volume and the CloudEvents receiver's `status` response. The meter needs `alive` to be `false`.
-
-For a blank control screen, see [Repair a kiosk](../runbooks/repair-a-kiosk.md).
+Check the screen on homepi4 after release. For a blank screen, see [Repair a kiosk](../runbooks/repair-a-kiosk.md).

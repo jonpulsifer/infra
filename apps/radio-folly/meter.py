@@ -21,14 +21,17 @@ class Meter:
         self.frames = 0
         self.history = deque(maxlen=40)
         self.previous = self.offset = 0
+        self.reset = False
         self.clock = threading.Lock()
 
     def record(self, data, muted):
         for start in range(0, len(data), WINDOW * 2):
             part = data[start:start + WINDOW * 2]
             rms = 0 if muted else audioop.rms(part, 2)
-            self.frames += len(part) // 2
-            self.history.append((self.frames, rms))
+            with self.clock:
+                first = self.frames
+                self.frames += len(part) // 2
+                self.history.append((first, self.frames, rms))
 
     def bars(self, pcm=PCM):
         return min(len(COLORS), round(self.rms(pcm) / RMS_PER_LED))
@@ -48,15 +51,29 @@ class Meter:
         for line in (pcm / 'status').read_text().splitlines():
             key, _, value = line.partition(':')
             status[key.strip()] = value.strip()
+        if status.get('state') == 'XRUN':
+            self.reset = True
         if status.get('state') != 'RUNNING' or int(status['owner_pid']) != self.pid:
             return 0
         frame = int(status['hw_ptr'])
-        if frame < self.previous:
-            params = (pcm / 'sw_params').read_text().splitlines()
-            self.offset += int(next(line.split(':')[1] for line in params if line.startswith('boundary:')))
+        if frame < self.previous and not self.reset:
+            try:
+                params = (pcm / 'sw_params').read_text().splitlines()
+                boundary = int(next(line.partition(':')[2] for line in params if line.startswith('boundary:')))
+            except (OSError, StopIteration, ValueError):
+                boundary = 0
+            if self.previous < boundary and self.offset + boundary + frame <= self.frames:
+                self.offset += boundary
+            else:
+                self.reset = True
         self.previous = frame
-        for end, rms in self.history.copy():
-            if frame + self.offset < end:
+        if self.reset:
+            self.reset = False
+            self.history.clear()
+            self.offset = self.frames - frame
+            return 0
+        for start, end, rms in self.history:
+            if start <= frame + self.offset < end:
                 return rms
         return 0
 
