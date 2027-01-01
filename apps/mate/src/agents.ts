@@ -437,6 +437,19 @@ export function agentEntry(
   definition: AgentDefinition,
   existing?: AgentRoster['entries'][string],
 ): AgentRoster['entries'][string] {
+  if (
+    existing?.definition.radioPublishing &&
+    existing.definition.accessTier === 'owner' &&
+    !definition.accessTier
+  ) {
+    return {
+      capabilities: {
+        ...scopedCapabilities(),
+        budget: existing.capabilities.budget,
+      },
+      definition,
+    };
+  }
   if (!existing) {
     return {
       capabilities: capabilitiesForTier(definition.accessTier ?? 'owner'),
@@ -445,7 +458,7 @@ export function agentEntry(
   }
   if (
     definition.accessTier &&
-    !definition.radioPublishing &&
+    (!definition.radioPublishing || definition.accessTier === 'owner') &&
     !definition.tools?.includes(RADIO_TOOL)
   ) {
     const tier = capabilitiesForTier(definition.accessTier);
@@ -1107,7 +1120,8 @@ export class AgentRegistry {
     const existingEntry = this.roster?.entries[id];
     const capabilities = scopedCreate
       ? (this.capabilitiesFor(id) ?? scopedCapabilities())
-      : value.accessTier && id !== this.roster?.defaultAgent
+      : (value.accessTier || existingEntry?.definition.radioPublishing) &&
+          id !== this.roster?.defaultAgent
         ? agentEntry(value, existingEntry).capabilities
         : (this.capabilitiesFor(id) ??
           capabilitiesForTier(value.accessTier ?? 'owner'));
@@ -1115,7 +1129,8 @@ export class AgentRegistry {
       return 'invalid agent ID';
     if (
       value.accessTier &&
-      (value.radioPublishing || value.tools?.includes(RADIO_TOOL))
+      ((value.radioPublishing && value.accessTier !== 'owner') ||
+        value.tools?.includes(RADIO_TOOL))
     )
       return 'Radio publishing requires the dedicated scoped Disco Studio.';
     const terminal = value.terminalHosts ?? [];
@@ -1196,10 +1211,10 @@ export class AgentRegistry {
       value.radioPublishing &&
       (id !== RADIO_PROFILE ||
         email !== RADIO_PRINCIPAL ||
-        !isScopedCeiling(ceiling) ||
+        (!isScopedCeiling(ceiling) && value.accessTier !== 'owner') ||
         selected.has(RADIO_TOOL))
     )
-      return 'Choose the scoped Disco Studio identity without the private approval tool.';
+      return 'Choose the Disco Studio identity without the private approval tool.';
     if (
       selected.has(RADIO_TOOL) &&
       (!owner ||
@@ -1405,13 +1420,14 @@ export class AgentRegistry {
             privateTool(privatePrefixes, name) ||
             (scoped && scopedVoice.includes(name)),
         ),
+        ...(id === RADIO_PROFILE &&
+        definition.radioPublishing &&
+        (scoped || definition.accessTier === 'owner') &&
+        !enabled.has(RADIO_TOOL)
+          ? { radioPublishing: true }
+          : {}),
         ...(scoped
           ? {
-              ...(id === RADIO_PROFILE &&
-              definition.radioPublishing &&
-              !enabled.has(RADIO_TOOL)
-                ? { radioPublishing: true }
-                : {}),
               ...(id === RADIO_PROFILE && enabled.has(RADIO_TOOL)
                 ? { radio: true }
                 : {}),

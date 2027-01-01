@@ -628,6 +628,7 @@ function AgentEditor({
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
   const baseOffered = agent?.tools ?? catalogue.customTools;
   const scopedSites =
+    !draft.accessTier &&
     !baseOffered.includes('site_*') &&
     fileTools.every((name) => baseOffered.includes(name));
   const activeTier = draft.accessTier ?? agent?.accessTier ?? 'owner';
@@ -1233,7 +1234,7 @@ function AgentEditor({
                     />
                   </Options>
                   {id === 'disco-studio' &&
-                    scopedSites &&
+                    (scopedSites || draft.accessTier === 'owner') &&
                     (catalogue.radioConfigured !== undefined ||
                       draft.radioPublishing) && (
                       <Options
@@ -1265,12 +1266,43 @@ function AgentEditor({
                           />
                           Publish and roll back the physical radio feed
                         </label>
+                        {scopedSites &&
+                          draft.radioPublishing &&
+                          versioning &&
+                          catalogue.radioConfigured && (
+                            <button
+                              type="button"
+                              className="rounded border p-2"
+                              disabled={busy}
+                              onClick={() =>
+                                change({
+                                  accessTier: 'owner',
+                                  tools: null,
+                                  repositories:
+                                    !draft.repositories.length &&
+                                    catalogue.repositories?.length === 1 &&
+                                    catalogue.repositories[0]
+                                      ? [
+                                          {
+                                            name: catalogue.repositories[0],
+                                            access: 'read-write',
+                                          },
+                                        ]
+                                      : draft.repositories,
+                                })
+                              }
+                            >
+                              Switch Disco to owner-only access with all owner
+                              tools and grants. Review repository and connector
+                              selections before publishing.
+                            </button>
+                          )}
                         <p className="text-sm text-muted-foreground">
                           Anyone who can run Disco Studio in chat can request
                           changes without further approval, including in shared
                           chats. Give Disco Viewer access to the private radio
-                          inbox for approved MP3s. This does not grant a shell
-                          or change playback controls.
+                          inbox for approved MP3s. Publishing alone grants
+                          neither shell access nor playback controls.
                         </p>
                         {catalogue.radioConfigured === false && (
                           <p className="text-sm">
