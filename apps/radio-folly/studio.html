@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#200941">
+<title>Radio Folly · Rack</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--rose:#ff80cd;--lime:#caff71;--ink:#17082c;--text:#fff7f9;--soft:#d7c2f3;--edge:#8156bd;--mono:ui-monospace,'DejaVu Sans Mono',monospace}
+body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 8% 8%,#672ba2,transparent 66%),linear-gradient(118deg,#381261,#1c093b 84%);color:var(--text);font:16px/1.2 system-ui,sans-serif}
+main{width:min(96vw,1160px);padding:clamp(6px,1.8vh,22px) 0;display:grid;gap:clamp(7px,1.7vh,22px)}
+header,.row,footer{display:flex;align-items:center;gap:12px}
+header{border-bottom:1px solid #ffffff36;padding:0 1px 8px}
+h1,h2,p{margin:0}h1{font-size:clamp(23px,3.4vw,44px);font-weight:950;line-height:1;letter-spacing:-.06em;margin-right:auto}h1 i{color:var(--rose)}
+small,time,#lamp,#dial,#count{font:700 clamp(11px,1.5vw,15px)/1.3 var(--mono);letter-spacing:.04em;color:var(--soft)}
+#lamp{background:#240b45;border:1px solid var(--edge);border-radius:40px;padding:5px 10px;color:var(--rose)}.live #lamp{color:var(--lime);border-color:#a6cb5a}
+section{display:grid;grid-template-columns:minmax(0,39fr) minmax(0,61fr);gap:clamp(12px,2.4vw,32px);align-items:center}
+.scene{border-radius:22px;overflow:hidden;background:#371463;border:1px solid #a775df;position:relative;height:clamp(194px,51vh,402px)}.scene>svg{height:100%;width:100%;display:block}
+#pip-head{transform-origin:204px 195px}.live #pip-head{animation:nod 2.4s ease-in-out infinite alternate}#eyes{transform-origin:201px 189px;animation:blink 6s linear infinite}.voice #smile{stroke:var(--lime);stroke-width:9}.live #signal{animation:signal 1.1s ease-in-out infinite alternate}
+@keyframes nod{to{transform:translateY(6px) rotate(-2deg)}}@keyframes blink{0%,47%,51%,100%{transform:scaleY(1)}49%{transform:scaleY(.08)}}@keyframes signal{to{opacity:.45}}
+article{min-width:0;display:grid;gap:clamp(5px,1.45vh,16px)}#dial{color:var(--rose)}h2{font-size:clamp(24px,4.55vw,54px);line-height:1.05;letter-spacing:-.052em;font-weight:900}#song{font-size:clamp(16px,2.35vw,28px);font-weight:550;line-height:1.18;min-height:2.36em;overflow-wrap:anywhere}#song.problem{color:#ffb2d9}
+canvas{background:#210c3f;border-radius:9px;width:100%;height:clamp(30px,7.5vh,75px);display:block}
+button,input{font:inherit;touch-action:manipulation;cursor:pointer;accent-color:var(--lime)}button{border:1px solid var(--edge);color:inherit;background:#3c1868;padding:8px 11px;min-height:46px;border-radius:13px;font-weight:750;line-height:1.13}button:active{transform:translateY(2px)}button:focus-visible,input:focus-visible{outline:3px solid white;outline-offset:2px}button:disabled:not([aria-pressed=true]),input:disabled{opacity:.56;cursor:default}
+#power{flex:1.3;background:var(--lime);color:var(--ink);border-color:var(--lime)}#talk{flex:1;color:#ffe5f6;background:#6a206a;border-color:#c86cac}#talk[aria-pressed=true]{background:var(--rose);color:var(--ink)}.row{gap:9px}label{font:700 14px var(--mono);color:var(--soft)}input{width:100%;height:42px;margin:0;min-width:0}output{min-width:4ch;text-align:right;font:700 16px var(--mono)}
+nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}nav button{background:#35135b;text-align:left;min-width:0;font-size:clamp(14px,2vw,21px)}nav small{display:block;margin-bottom:3px;color:#d3a5fb}nav button[aria-pressed=true]{border-color:var(--lime);color:var(--lime);background:#481e79;box-shadow:inset 4px 0 var(--lime)}nav button[aria-pressed=true] small{color:inherit}
+.volumes{grid-template-columns:repeat(2,minmax(0,1fr))}.volumes button{background:linear-gradient(105deg,#60217c,#491a72);border-color:#d076c7;display:flex;align-items:center;gap:10px}.volumes small{color:var(--rose);margin:0;white-space:nowrap}.volumes button[aria-pressed=true]{background:var(--rose);color:#220a40;border-color:#ffcfe3;box-shadow:none}.volumes span{margin-left:auto;border:6px solid transparent;border-left:10px solid currentColor;border-right:0}footer{min-height:22px;justify-content:space-between}#notice,#alert{color:#ffcaed;font-size:14px;line-height:1.1}#alert{color:var(--rose);font-weight:800}#count{white-space:nowrap;margin-left:auto}
+@media(min-width:641px) and (max-height:540px){main{gap:6px;padding:5px 0}.scene{height:48vh;min-height:198px}article{gap:4px}header{padding-bottom:5px}canvas{height:30px}input{height:36px}h1{font-size:25px}h2{font-size:min(4.2vw,36px)}#song{font-size:min(2.2vw,19px)}button{min-height:44px;padding:6px 10px}footer{min-height:18px}nav button{font-size:16px}}
+@media(max-width:640px){main{width:93vw}header{gap:7px}header small{display:none}section{grid-template-columns:1fr;gap:10px}.scene{height:25vh;min-height:146px}#song{min-height:1.2em}nav{gap:5px}nav button{padding:7px}nav small{font-size:10px}.volumes button{display:grid;gap:4px}.volumes span{display:none}footer{flex-wrap:wrap;gap:6px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<main aria-label="Radio Folly rack">
+<header><h1>Radio <i>Folly</i></h1><small>FOLLY MOUNTAIN · NS</small><time id="clock"></time><strong id="lamp">CONNECTING</strong></header>
+<section>
+<div class="scene">
+<svg viewBox="0 0 440 375" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Pip in headphones at the harbour studio" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#261057"/><stop offset=".46" stop-color="#9235bc"/><stop offset=".69" stop-color="#ff7ab6"/><stop offset="1" stop-color="#ffb27a"/></linearGradient>
+<linearGradient id="sea" x2="0" y2="1"><stop stop-color="#b861ae"/><stop offset="1" stop-color="#321552"/></linearGradient>
+<pattern id="lights" width="29" height="22" patternUnits="userSpaceOnUse"><path d="M2 4h6m4 7h6m4-6h4M1 17h6" stroke="#ffb08a" stroke-width="4"/></pattern>
+<path id="shore" d="M0 190h18v-32h17v31h14v-20h28v36h31v-33h27v32h28v-13h63v10h56v-27h25v19h14v-34h28v26h17v-49h26v54h13v-23h35v67H0Z"/>
+</defs>
+<rect width="440" height="375" fill="url(#sky)"/><g fill="#ffefcb"><circle cx="332" cy="78" r="49"/><circle cx="29" cy="64" r="2"/><circle cx="88" cy="41" r="2"/><circle cx="264" cy="69" r="1.7"/><circle cx="146" cy="26" r="2"/><circle cx="241" cy="38" r="2"/><path d="M55 83l2 9 8 2-8 2-2 9-2-9-8-2 8-2zM401 36l2 11 9 2-9 2-2 11-2-11-9-2 9-2z"/></g>
+<path fill="#623689" d="M0 155l83-45 73 46 59-17 47 12 88-37 90 49v55H0Z"/><use href="#shore" fill="#371656"/><use href="#shore" fill="url(#lights)" opacity=".78"/>
+<path d="M0 219h440v107H0Z" fill="url(#sea)"/><path d="M310 230h43m6 11h23m-43 12h34m-24 17h55M9 244h55m-21 18h31m-57 18h70" stroke="#ffb0ac" stroke-linecap="round" stroke-width="4"/>
+<g stroke="#241036" fill="none"><path d="M-8 158Q26 160 66 111Q224 258 390 120Q405 152 448 159" stroke-width="3"/><path d="M66 109v119m324-110v110M0 200h440" stroke-width="8"/><path d="M0 197h440" stroke="#ffd28b" stroke-width="2"/></g>
+<g stroke="#190e33" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+<rect x="126" y="241" width="168" height="105" rx="48" fill="#91e9cb"/>
+<g id="pip-head"><path d="M206 134L175 65"/><circle cx="175" cy="65" r="13" fill="#ff81bc"/><path d="M76 187C68 44 348 45 345 184" stroke-width="20" fill="none"/><rect x="100" y="119" width="220" height="147" rx="49" fill="#a1f6db"/><rect x="123" y="140" width="175" height="98" rx="37" fill="#211539"/><g fill="#ff875d"><rect x="73" y="165" width="42" height="78" rx="19"/><rect x="305" y="165" width="42" height="78" rx="19"/></g><g stroke="#ffe698" fill="none"><path id="eyes" d="M169 176v20m82-20v20"/><path id="smile" d="M196 201q14 14 28 0" stroke-width="5"/></g></g>
+<path d="M0 312h440v63H0Z" fill="#6e338c"/><rect x="119" y="315" width="183" height="48" rx="12" fill="#28133f"/><path id="signal" d="M142 339h139" stroke="#d8fd6f" stroke-linecap="butt" stroke-dasharray="8 10" stroke-width="18"/><path d="M52 315v-35M29 262v12q23 35 46 0v-12" fill="none"/><rect x="34" y="219" width="36" height="55" rx="18" fill="#ffc58b"/><path d="M380 278q36 2 0 27m-44-31h48v41h-48z" fill="#ff8bc0"/></g><text x="209" y="298" font-family="monospace" text-anchor="middle" font-weight="bold" font-size="24" fill="#211439">PIP</text>
+</svg></div>
+<article>
+<div id="dial">RACK SPEAKER</div>
+<h2 id="title">Radio Folly</h2>
+<p id="song" aria-live="polite">Checking the local catalogue…</p>
+<canvas id="vu" width="560" height="56" aria-label="Audio level"></canvas>
+<div class="row"><button id="power" disabled>Tune in</button><button id="talk" disabled>Hear Pip</button></div>
+<div class="row"><label for="gain">VOL</label><input id="gain" type="range" min="0" max="100" value="0" disabled><output id="value" for="gain">—</output></div>
+</article></section>
+<nav id="stations" aria-label="Live stations">
+<button data-action="station/0" disabled><small>107.7</small>Kettle &amp; Keys</button>
+<button data-action="station/1" disabled><small>92.3</small>Porch Lights</button>
+<button data-action="station/2" disabled><small>88.1</small>Sleepy Circuits</button>
+</nav>
+<nav class="volumes" aria-label="Play a full volume">
+<button data-action="album/mack" disabled><small>VOL 01</small>Mack’s First Shift<span aria-hidden="true"></span></button>
+<button data-action="album/vol2" disabled><small>VOL 02</small>You Still On?<span aria-hidden="true"></span></button>
+</nav>
+<footer><div id="notice" role="status">Waiting for the rack</div><strong id="alert" role="alert"></strong><small id="count">CATALOGUE · —</small></footer>
+</main>
+<script>
+'use strict';
+(function rack(){
+  const by = id => document.getElementById(id);
+  const stations = ['Kettle & Keys', 'Porch Lights', 'Sleepy Circuits'];
+  const volumes = {mack:'Mack’s First Shift',vol2:'You Still On?'};
+  const buttons = Array.from(document.querySelectorAll('[data-action]'));
+  const clock = new Intl.DateTimeFormat('en-GB',{timeZone:'America/Halifax',hour:'2-digit',minute:'2-digit'});
+  function tick(){by('clock').textContent = clock.format(new Date()) + ' ATL'}
+  tick(); setInterval(tick,10000);
+  if(location.pathname !== '/studio'){
+    by('lamp').textContent='OFFLINE'; by('song').textContent='Open the rack’s studio to control the speaker.';
+    by('notice').textContent='No device connection';return;
+  }
+  let state=null, online=false, busy=false, dragging=false, poll=null, reading=null;
+  let sample=0, received=-Infinity, events=null, peak=0, last=0, warning='';
+  function ready(){return !!state && state.catalogue===2 && state.songs>0 && state.volumes.includes('vol2') && state.volumes.includes('mack')}
+  function render(){
+    const s=state, full=ready(), active=online && (s.playing || !!s.voice), lock=busy || !online;
+    document.body.classList.toggle('live',!!active);
+    document.body.classList.toggle('voice',!!(online && s.voice));
+    by('lamp').textContent=!online?'LINK LOST':s.error?'ATTENTION':!s.volume?'MUTED':s.voice?'PIP LIVE':!s.playing?'STANDBY':s.album?'ON DEMAND':'ON AIR';
+    by('power').disabled=lock || (!full && !active);
+    by('power').textContent=active?'Stop':'Tune in';
+    by('talk').disabled=lock || !!s.album;
+    by('talk').textContent=online && s.voice?'Stop Pip':'Hear Pip';
+    by('talk').setAttribute('aria-pressed',String(!!(online && s.voice)));
+    by('gain').disabled=lock;
+    if(!dragging && online){by('gain').value=s.volume;by('value').textContent=s.volume+'%'}
+    for(const button of buttons){
+      const [mode,key]=button.dataset.action.split('/');
+      const selected=online && (mode==='album'?s.album===key:!s.album && s.station===Number(key));
+      button.setAttribute('aria-pressed',String(!!selected));
+      button.disabled=lock || !full || !!selected || (mode==='album' && !!s.voice);
+    }
+    by('dial').textContent=!online?'RACK SPEAKER':s.album?(s.album==='vol2'?'VOL 02':'VOL 01')+' · ON DEMAND':'LIVE RADIO · '+['107.7','92.3','88.1'][s.station];
+    by('title').textContent=online?(volumes[s.album]||stations[s.station]):'Radio Folly';
+    by('song').textContent=!online?'Waiting for the speaker…':s.error || (s.voice && !s.playing?'Pip on the mic':!full?'Waiting for the full catalogue':s.playing?(s.now_playing || (s.album?'On demand':'Tuning…')):'Ready to tune in');
+    by('song').classList.toggle('problem',!online || !full || !!s.error);
+    by('count').textContent=!online?'RACK · OFFLINE':full?'FULL SET · '+s.songs+' SONGS':'CATALOGUE · PENDING';
+    by('notice').textContent=warning || (!online?'Reconnecting automatically':s.weather||'Mack + Pip · Nova Scotia');
+    by('alert').textContent=online && ['critical','warning'].includes(s.alert)?'Rack alert: '+s.alert:'';
+  }
+  function accept(next){
+    if(!Number.isInteger(next.station)||!stations[next.station]||typeof next.playing!=='boolean'||
+       !['','mack','vol2'].includes(next.album)||!Array.isArray(next.volumes)||
+       !Number.isInteger(next.volume)||next.volume<0||next.volume>100||!Number.isInteger(next.songs)||
+       !Number.isFinite(next.level)||next.level<0||next.level>1)throw Error('state');
+    if(!online || next.station!==state.station || next.album!==state.album || !next.volume || !(next.playing||next.voice)){
+      received=-Infinity;peak=0;
+    }
+    state=next;online=true;
+  }
+  async function call(action,controller){
+    const deadline=setTimeout(()=>controller.abort(),3800);
+    try{
+      const r=await fetch(action?'/cmd/'+action:'/state',{method:action?'POST':'GET',cache:'no-store',redirect:'error',signal:controller.signal});
+      if(!r.ok)throw Error(String(r.status));
+      return await r.json();
+    }finally{clearTimeout(deadline)}
+  }
+  function later(ms){clearTimeout(poll);poll=setTimeout(refresh,ms)}
+  async function refresh(){
+    if(busy||reading)return;
+    const c=new AbortController();reading=c;
+    try{const next=await call('',c);if(reading===c)accept(next)}
+    catch(e){if(reading===c){online=false;dragging=false}}
+    finally{if(reading===c){reading=null;render();later(online&&(state.playing||state.voice)?950:2200)}}
+  }
+  async function command(action){
+    if(busy||!online)return;
+    clearTimeout(poll);if(reading){reading.abort();reading=null}
+    busy=true;warning='';render();
+    try{accept(await call(action,new AbortController()))}
+    catch(e){if(e.message==='400')warning='Selection unavailable · check catalogue';else{warning='Command uncertain · checking speaker';online=false}}
+    finally{busy=false;render();later(250);if(warning){const old=warning;setTimeout(()=>{if(warning===old){warning='';render()}},5000)}}
+  }
+  buttons.forEach(button=>button.onclick=()=>command(button.dataset.action));
+  by('power').onclick=()=>command(state.playing||state.voice?'stop':'start');
+  by('talk').onclick=()=>command('talk');
+  by('gain').oninput=e=>{dragging=true;by('value').textContent=e.target.value+'%'};
+  by('gain').onchange=e=>{const value=Number(e.target.value);dragging=false;command('vol/'+value)};
+  by('gain').onpointercancel=()=>{dragging=false;render()};
+  const canvas=by('vu'),ctx=canvas.getContext('2d');
+  function connect(){
+    if(events)events.close();events=null;received=-Infinity;
+    if(document.hidden||!window.EventSource)return;
+    events=new EventSource('/levels');
+    events.onmessage=e=>{const n=Number(e.data);if(Number.isFinite(n)){sample=Math.max(0,Math.min(1,n));received=performance.now()}};
+    events.onerror=()=>{received=-Infinity};
+  }
+  function resize(){canvas.width=Math.max(80,Math.round(canvas.clientWidth*devicePixelRatio));canvas.height=Math.max(16,Math.round(canvas.clientHeight*devicePixelRatio))}
+  function draw(now){
+    requestAnimationFrame(draw);if(now-last<40)return;
+    const elapsed=now-last;last=now;
+    const audible=online&&state.volume>0&&(state.playing||state.voice);
+    const level=audible?(now-received<320?sample:state.level):0;
+    peak=audible?Math.max(level,peak-elapsed/1600):0;
+    const w=canvas.width/80,h=canvas.height;ctx.clearRect(0,0,canvas.width,h);
+    for(let i=0;i<80;i++){
+      const lit=i<level*80,mark=i===Math.ceil(peak*80)-1;
+      ctx.fillStyle=mark?'#fff4da':!lit?'#593685':i>65?'#ff70bb':i>52?'#ffe789':'#caff71';
+      ctx.fillRect(Math.round((i+.17)*w),h*.14,Math.max(1,Math.round(w*.62)),h*.72);
+    }
+  }
+  window.addEventListener('resize',resize);document.addEventListener('visibilitychange',connect);
+  resize();connect();refresh();requestAnimationFrame(draw);
+})();
+</script>
+</body></html>

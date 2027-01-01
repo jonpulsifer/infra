@@ -1,6 +1,9 @@
-"""Radio Folly's optional, read-only studio rotation. Python 3.7 on radiopi0."""
+"""Verified offline catalogue and WAV decoder. Python 3.7 on radiopi0."""
 
+import functools
+import hashlib
 import json
+import stat
 import sys
 import re
 from pathlib import Path
@@ -89,7 +92,7 @@ def validate(program):
     return program
 
 
-def read_state(root):
+def read_state(root, recover=False):
     try:
         with (root / 'state.json').open('rb') as handle:
             raw = handle.read(2 * MAX_MANIFEST + 1024)
@@ -98,7 +101,15 @@ def read_state(root):
     require(len(raw) < 2 * MAX_MANIFEST + 1024)
     pair = parse(raw)
     require(isinstance(pair, list) and len(pair) == 2)
-    return [validate(p) if p is not None else None for p in pair]
+    for index, program in enumerate(pair):
+        if program is not None:
+            try:
+                validate(program)
+            except ValueError:
+                if not recover:
+                    raise
+                pair[index] = None
+    return pair
 
 
 def location(root, asset):
@@ -111,18 +122,39 @@ def decoder(path, asset):
     return ['mpg123', '-qy', '-s', '-m', '-r', '44100', str(path)]
 
 
-def present(root, asset):
-    path = location(root, asset)
-    return not path.is_symlink() and path.is_file() and path.stat().st_size == asset['bytes']
+@functools.lru_cache(maxsize=384)
+def digest(path, identity):
+    total = hashlib.sha256()
+    with path.open('rb') as source:
+        for part in iter(lambda: source.read(65536), b''):
+            total.update(part)
+    require(identity == fingerprint(path))
+    return total.hexdigest()
+
+
+def fingerprint(path):
+    meta = path.lstat()
+    require(stat.S_ISREG(meta.st_mode))
+    return meta.st_dev, meta.st_ino, meta.st_ctime_ns, meta.st_mtime_ns, meta.st_size
+
+
+def intact(path, asset):
+    try:
+        identity = fingerprint(path)
+        return identity[-1] == asset['bytes'] and digest(path, identity) == asset['sha256']
+    except (OSError, ValueError):
+        return False
+
+
+def complete(root, program):
+    return bool(program and program['version'] == 2 and all(
+        intact(location(root, item), item) for item in program['assets']))
 
 
 def active(root=ROOT):
     try:
-        current, previous = read_state(root)
-        for program in (current, previous):
-            if program is None:
-                return None
-            if all(present(root, item) for item in program['assets']):
+        for program in read_state(root, recover=True):
+            if complete(root, program):
                 return program
     except (OSError, ValueError, RecursionError):
         return None

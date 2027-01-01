@@ -17,12 +17,14 @@ AUDIO = SILENT_MP3_FRAME * 40
 
 
 def asset(key, kind, data=AUDIO):
-    return dict(id=key, kind=kind, title=key.title(), bytes=len(data),
+    return dict(id=key, kind=kind, format='mp3', title=key.title(), bytes=len(data),
                 sha256=hashlib.sha256(data).hexdigest())
 
 
 def manifest():
-    return dict(version=1, songsPerBreak=2, stations=[['song'], [], []],
+    return dict(version=2, songsPerBreak=2, songsBetweenLinks=2, stations=[['song']] * 3,
+                volumes=[dict(id=v, title=v, order=['song'], pauseAfter={})
+                         for v in ('mack', 'vol2')],
                 ads=['spot'], dayOnly=[], links={'song': 'intro'},
                 assets=[asset('song', 'music'), asset('spot', 'ad'), asset('intro', 'dj')])
 
@@ -45,6 +47,36 @@ class ContentTest(unittest.TestCase):
     def pull(self):
         with patch('sync_radio.download', self.download):
             return sync_radio.update(self.root)
+
+    def test_release_check_requires_authenticated_current_and_decodable_blobs(self):
+        self.pull()
+        with patch('sync_radio.download', self.download):
+            summary = sync_radio.check(self.root)
+            self.assertEqual((summary['songs'], summary['ads'], summary['dj']), (1, 1, 1))
+            self.assertEqual(len(summary['sha256']), 64)
+            self.program['songsPerBreak'] += 1
+            with self.assertRaises(ValueError):
+                sync_radio.check(self.root)
+            self.program['songsPerBreak'] -= 1
+            path = content.location(self.root, self.program['assets'][0])
+            path.write_bytes(bytes(len(AUDIO)))
+            with self.assertRaises(ValueError):
+                sync_radio.check(self.root)
+        with patch('sync_radio.download', side_effect=OSError), self.assertRaises(OSError):
+            sync_radio.check(self.root)
+
+    def test_storage_pressure_preserves_cache_and_other_media(self):
+        other = self.root / ('a' * 64 + '.wav')
+        other.write_bytes(b'unchanged')
+        self.pull()
+        current = (self.root / 'state.json').read_bytes()
+        self.program['assets'][0] = asset('song', 'music', AUDIO + AUDIO)
+        with patch('sync_radio.shutil.disk_usage', return_value=Mock(free=0)):
+            with self.assertRaises(ValueError):
+                self.pull()
+        self.assertEqual((self.root / 'state.json').read_bytes(), current)
+        self.assertEqual(content.active(self.root), manifest())
+        self.assertEqual(other.read_bytes(), b'unchanged')
 
     def test_strict_schema(self):
         for changes in [dict(version=True), dict(stations=[[]]), dict(stations=[['spot'], [], []]),
@@ -103,9 +135,9 @@ class ContentTest(unittest.TestCase):
         self.assertIsNone(content.active(self.root))
         self.assertTrue(self.pull())
         self.assertFalse(self.pull())
-        self.assertTrue(sync_radio.update(self.root, rollback=True))
-        self.assertIsNone(content.active(self.root))
-        self.assertTrue(self.pull())
+        with self.assertRaises(ValueError):
+            sync_radio.update(self.root, rollback=True)
+        self.assertEqual(content.active(self.root), self.program)
         first = copy.deepcopy(self.program)
         self.audio = AUDIO + AUDIO
         self.program['assets'][0] = asset('song', 'music', self.audio)
@@ -123,10 +155,33 @@ class ContentTest(unittest.TestCase):
         self.assertIsNone(content.active(self.root))
         self.pull()
         self.assertEqual(content.active(self.root), self.program)
-        self.assertTrue(sync_radio.update(self.root, rollback=True))
-        self.assertIsNone(content.active(self.root))
+        with self.assertRaises(ValueError):
+            sync_radio.update(self.root, rollback=True)
+        self.assertEqual(content.active(self.root), self.program)
 
-    def test_rotation_updates_preserve_controls_and_originals(self):
+    def test_corrupt_current_uses_previous_and_survives_failed_repair(self):
+        self.pull()
+        first = copy.deepcopy(self.program)
+        self.audio = AUDIO + AUDIO
+        item = asset('song', 'music', self.audio)
+        self.program['assets'][0] = item
+        self.pull()
+        self.assertEqual(content.active(self.root), self.program)
+        path = content.location(self.root, item)
+        path.write_bytes(bytes(len(self.audio)))
+        before = (self.root / 'state.json').read_bytes()
+        self.assertEqual(content.active(self.root), first)
+        with patch('sync_radio.download', side_effect=OSError('offline')), self.assertRaises(OSError):
+            sync_radio.update(self.root)
+        self.assertEqual((self.root / 'state.json').read_bytes(), before)
+        self.assertEqual(content.active(self.root), first)
+        self.assertTrue(self.pull())
+        self.assertEqual(content.read_state(self.root), [self.program, first])
+        self.assertEqual(path.read_bytes(), self.audio)
+        self.assertTrue(sync_radio.update(self.root, rollback=True))
+        self.assertEqual(content.active(self.root), first)
+
+    def test_rotation_updates_preserve_controls(self):
         player = radio.Player()
         player.command('start')
         player.command('vol/25')
@@ -136,14 +191,14 @@ class ContentTest(unittest.TestCase):
             self.assertEqual(rotation.tune(0, 8), ('studio-intro', True))
             self.assertEqual(rotation.advance(0, True), ('studio-song', False))
             self.assertFalse(player.refresh())
-            self.assertEqual(rotation.advance(0, False), ('0', False))
+            self.assertEqual(rotation.advance(0, False), ('studio-song', False))
             self.assertEqual(rotation.advance(0, False), ('studio-spot', True))
             player.on_air = 'studio-spot'
             self.assertEqual(player.state()['now_playing'], 'Spot')
-            self.assertEqual(rotation.tune(2, 8), ('2', False))
+            self.assertEqual(rotation.tune(2, 8), ('studio-intro', True))
         with patch('content.active', return_value=None):
-            self.assertTrue(player.refresh())
-            self.assertFalse(player.rotation.assets)
+            with self.assertRaises(radio.CatalogueUnavailable):
+                player.refresh()
         self.assertTrue(player.playing)
         self.assertEqual(player.volume, 25)
 
@@ -160,8 +215,9 @@ class ContentTest(unittest.TestCase):
 
         with patch('content.active', side_effect=[self.program, None]), patch('radio.MEDIA', self.root), \
                 patch('radio.subprocess.Popen'), patch('radio.decoder', decoder), patch('radio.Meter'):
-            radio.stream(player, 'mock')
-        self.assertEqual(tracks, ['studio-intro', 'studio-song', '0'])
+            with self.assertRaises(radio.CatalogueUnavailable):
+                radio.stream(player, 'mock')
+        self.assertEqual(tracks, ['studio-intro', 'studio-song'])
 
     def test_catalogue_wav_and_album(self):
         import wave
@@ -191,9 +247,12 @@ class ContentTest(unittest.TestCase):
             return Mock(stdout=io.BytesIO(bytes(radio.CHUNK)), wait=Mock(return_value=0))
         with patch('content.active', return_value=content.active(self.root)), \
                 patch('radio.subprocess.Popen'), patch('radio.decoder', decoder), patch('radio.Meter'):
+            radio.subprocess.Popen.return_value.wait.return_value = 0
             player.command('album/vol2')
             radio.stream(player, 'mock')
-        self.assertEqual(tracks, ['studio-spot', 'studio-0', 'studio-0'])
+        self.assertEqual(tracks, ['studio-spot', 'studio-0'])
+        self.assertFalse(player.playing)
+        self.assertEqual(player.album, '')
         self.assertEqual(player.rotation.ads, ['studio-spot'])
         self.assertEqual(player.rotation.stations, [['studio-0']] * 3)
         self.assertIsNone(player.meter)
