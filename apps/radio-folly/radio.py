@@ -1,4 +1,4 @@
-"""Radio Folly: a local transport for the household station's /studio page."""
+"""Radio Folly: rack player and touchscreen controls."""
 
 import audioop
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import content
 from meter import Meter, display
-from programming import CUES, Rotation, alert_level, cue_for, title
+from programming import CUES, Rotation, alert_level, cue_for
 
 HOST = 'radiopi0.lolwtf.ca'
 KIOSK = 'homepi4-wifi.lolwtf.ca'
@@ -69,6 +69,19 @@ def alerts(player):
         time.sleep(30)
 
 
+class CatalogueUnavailable(OSError):
+    pass
+
+
+def rack_state(state):
+    # Keep filesystem work out of the 100 ms mixing loop.
+    program = content.active()
+    if not program:
+        return dict(state, catalogue=0, volumes=[], songs=0)
+    return dict(state, catalogue=2, volumes=[v['id'] for v in program['volumes']],
+                songs=sum(a['kind'] == 'music' for a in program['assets']))
+
+
 class Player:
     def __init__(self):
         self.lock = threading.RLock()
@@ -93,7 +106,7 @@ class Player:
             cue = cue_for(self.alert_level, level)
             self.alert_level = level
             self.alert_feed = True
-            if self.playing and self.volume and cue:
+            if self.playing and not self.album and self.volume and cue:
                 self.pending_cue = cue
 
     def alerts_unavailable(self):
@@ -117,9 +130,11 @@ class Player:
 
     def refresh(self):
         program = content.active()
+        if not program or program['version'] != 2:
+            raise CatalogueUnavailable('no complete household catalogue')
         if self.rotation is not None and self.rotation.program == program:
             return False
-        self.rotation = Rotation(lambda name: (MEDIA / (name + '.mp3')).is_file(), program)
+        self.rotation = Rotation(program)
         return True
 
     def state(self):
@@ -128,7 +143,7 @@ class Player:
             return dict(station=self.station, album=self.album, selection=self.selection, playing=self.playing, volume=self.volume,
                         voice=self.voice, level=self.level, weather=self.reading[0],
                         pick=self.pick(), error=self.error, on_air=self.on_air,
-                        now_playing=asset['title'] if asset else title(self.on_air),
+                        now_playing=asset['title'] if asset else '',
                         alert=('clear', 'warning', 'critical')[self.alert_level]
                         if self.alert_feed else 'unavailable')
 
@@ -138,13 +153,15 @@ class Player:
                 self.album = ''
             if action in ('album/mack', 'album/vol2'):
                 album = action.split('/')[1]
-                if not any(v['id'] == album for v in (content.active() or {}).get('volumes', [])):
+                if self.voice or not any(v['id'] == album for v in (content.active() or {}).get('volumes', [])):
                     raise ValueError('volume unavailable')
+                self.pending_cue = ''
                 self.album = album
                 self.selection += 1
                 self.playing = True
             elif action == 'play':
                 self.playing = not self.playing
+                self.album = ''
             elif action == 'start':
                 self.playing = True
             elif action in ('prev', 'next'):
@@ -152,6 +169,8 @@ class Player:
             elif action.startswith('station/') and action[8:] in map(str, range(len(STATIONS))):
                 self.station = int(action[8:])
             elif action == 'talk':
+                if self.album:
+                    raise ValueError('volume in progress')
                 if self.voice:
                     self.voice = ''
                 else:
@@ -198,14 +217,51 @@ def decoder(name, rotation=None):
     asset = rotation and rotation.assets.get(name)
     if asset:
         return subprocess.Popen(content.decoder(content.location(content.ROOT, asset), asset), stdout=subprocess.PIPE)
+    if rotation is not None or name not in ('pip', 'morning', 'afternoon', 'evening', 'wind', 'rain', 'cold'):
+        raise CatalogueUnavailable('missing catalogue cut')
     path = MEDIA / (name + '.mp3')
     return subprocess.Popen(args + [str(path)], stdout=subprocess.PIPE)
 
 
+def volume_pcm(rotation, volume_id):
+    volume = rotation.volumes.get(volume_id)
+    if not volume:
+        raise CatalogueUnavailable('missing volume')
+    for key in volume['order']:
+        name = 'studio-' + key
+        source = decoder(name, rotation)
+        try:
+            played = False
+            for block in iter(lambda: source.stdout.read(CHUNK), b''):
+                if len(block) % 2:
+                    raise OSError('incomplete PCM sample')
+                played = True
+                yield name, block
+            if source.wait() != 0 or not played:
+                raise OSError('catalogue decoder failed')
+        finally:
+            close(source)
+        # Do not pad a short decoder tail or count pause frames as the next cut.
+        remaining = 88200 * volume['pauseAfter'].get(key, 0)
+        while remaining:
+            size = min(remaining, CHUNK)
+            yield '', bytes(size)
+            remaining -= size
+
+
+def drain(sink):
+    sink.stdin.close()
+    try:
+        result = sink.wait(timeout=10)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError('speaker drain timed out') from exc
+    if result != 0:
+        raise OSError('speaker drain failed')
+
+
 def stream(player, device):
-    bed = speech = sink = None
-    track = clip = album = selection = None
-    silence = 0
+    bed = speech = sink = album = None
+    track = clip = selection = None
     in_break = played = False
     cue = b''
     try:
@@ -217,7 +273,7 @@ def stream(player, device):
             if not (state['playing'] or state['voice']):
                 return
             if not sink:
-                sink = subprocess.Popen(['aplay', '-q', '-D', device, '-f', 'S16_LE',
+                sink = subprocess.Popen(['aplay', '-q', '-D', device, '-t', 'raw', '-f', 'S16_LE',
                                          '-c', '2', '-r', '44100', '--buffer-time=150000'],
                                         stdin=subprocess.PIPE)
                 player.meter = Meter(sink.pid)
@@ -225,45 +281,45 @@ def stream(player, device):
                 close(speech)
                 clip = state['voice']
                 speech = decoder(clip) if clip else None
+            requested = state['album'], state['selection']
+            if selection != requested:
+                if album:
+                    album.close()
+                    album = None
+                close(bed)
+                bed = None
+                in_break = False
+                cue = b''
+                selection = requested
+                if state['album']:
+                    player.refresh()
+                    album = volume_pcm(player.rotation, state['album'])
             data = bytes(CHUNK)
-            if state['playing']:
+            if album:
+                try:
+                    player.on_air, data = next(album)
+                except StopIteration:
+                    drain(sink)
+                    sink = None
+                    with player.lock:
+                        if (player.album, player.selection) == selection:
+                            player.command('stop')
+                    return
+            elif state['playing']:
                 defer = bool(speech or cue or player.pending_cue or not state['volume'])
-                requested = state['album'], state['selection']
-                if requested != selection or track != state['station'] or bed is None or (speech and in_break):
+                if track != state['station'] or bed is None or (speech and in_break):
                     close(bed)
                     track = state['station']
                     player.refresh()
-                    selection = requested
-                    album = player.rotation.volumes.get(state['album'])
-                    index = silence = 0
-                    if album:
-                        player.on_air, in_break = 'studio-' + album['order'][0], False
-                    else:
-                        player.on_air, in_break = player.rotation.tune(track, hour, defer)
+                    player.on_air, in_break = player.rotation.tune(track, hour, defer)
                     bed = decoder(player.on_air, player.rotation)
                     played = False
-                if silence:
-                    silence = max(0, silence - CHUNK)
-                else:
-                    data = bed.stdout.read(CHUNK)
+                data = bed.stdout.read(CHUNK)
                 if not data:
-                    failed = bed.wait() != 0 or not played
+                    if bed.wait() != 0 or not played:
+                        raise OSError('catalogue decoder failed')
                     close(bed)
-                    bed = None
-                    if failed and player.on_air == str(track):
-                        raise OSError('station track failed')
-                    if album:
-                        silence = 88200 * album['pauseAfter'].get(album['order'][index], 0)
-                        index += 1
-                        if failed or index == len(album['order']):
-                            with player.lock:
-                                if (player.album, player.selection) == selection:
-                                    player.album = ''
-                            continue
-                        player.on_air = 'studio-' + album['order'][index]
-                    elif failed and not in_break:
-                        player.on_air, in_break = str(track), False
-                    elif not in_break and player.refresh():
+                    if not in_break and player.refresh():
                         player.on_air, in_break = player.rotation.tune(track, hour, defer)
                     else:
                         player.on_air, in_break = player.rotation.advance(track, in_break, defer, hour)
@@ -271,14 +327,14 @@ def stream(player, device):
                     played = False
                     continue
                 played = True
-                data = data.ljust(CHUNK, b'\0')
                 if not in_break and not speech and state['volume'] and not cue:
                     cue = player.take_cue()
                 if speech or cue:
                     data = audioop.mul(data, 2, .16 if speech else .32)
                 if cue and not speech and not in_break and state['volume']:
-                    data = audioop.add(data, cue[:CHUNK].ljust(CHUNK, b'\0'), 2)
-                    cue = cue[CHUNK:]
+                    size = len(data)
+                    data = audioop.add(data, cue[:size].ljust(size, b'\0'), 2)
+                    cue = cue[size:]
             else:
                 close(bed)
                 bed = None
@@ -286,14 +342,18 @@ def stream(player, device):
                 cue = b''
                 player.on_air = ''
             if speech:
-                voice = speech.stdout.read(CHUNK)
+                voice = speech.stdout.read(len(data))
                 if not voice:
                     if speech.wait() != 0:
                         raise OSError('voice failed')
                     with player.lock:
                         if player.voice == clip:
                             player.voice = ''
-                data = audioop.add(data, voice.ljust(len(data), b'\0')[:len(data)], 2)
+                    if not state['playing']:
+                        drain(sink)
+                        sink = None
+                        return
+                data = audioop.add(data, voice.ljust(len(data), b'\0'), 2)
             gain = .18 * state['volume'] / 100
             player.level = min(1, audioop.rms(data, 2) / 4400) if gain else 0
             player.meter.record(data, muted=not gain)
@@ -302,6 +362,8 @@ def stream(player, device):
         player.on_air = ''
         player.meter = None
         player.level = 0
+        if album:
+            album.close()
         close(bed)
         close(speech)
         close(sink)
@@ -315,7 +377,8 @@ def audio(player, device):
             print('audio:', exc, flush=True)
             with player.lock:
                 player.command('stop')
-                player.error = 'Check speaker · tap to retry'
+                player.error = ('Check catalogue' if isinstance(exc, CatalogueUnavailable)
+                                else 'Check speaker · tap to retry')
         time.sleep(.15)
 
 
@@ -385,7 +448,7 @@ class Request(BaseHTTPRequestHandler):
             stations = [dict(id=i, name=name) for i, name in enumerate(STATIONS)]
             return self.reply(json.dumps(stations).encode())
         if self.path == '/state':
-            return self.reply(json.dumps(self.server.player.state()).encode())
+            return self.reply(json.dumps(rack_state(self.server.player.state())).encode())
         self.send_error(404)
 
     def do_POST(self):
@@ -397,7 +460,7 @@ class Request(BaseHTTPRequestHandler):
             state = self.server.player.command(self.path[5:])
         except ValueError:
             return self.send_error(400)
-        self.reply(json.dumps(state).encode())
+        self.reply(json.dumps(rack_state(state)).encode())
 
 
 if __name__ == '__main__':
@@ -407,7 +470,8 @@ if __name__ == '__main__':
     server.kiosk = socket.gethostbyname(KIOSK)
     server.page = (MEDIA / 'index.html').read_bytes()
     server.player = Player()
-    server.player.command('start')
+    if not Path('/run/radio-folly-standby').exists() and content.active():
+        server.player.command('start')
     for target in (weather, alerts, buttons):
         threading.Thread(target=target, args=(server.player,), daemon=True).start()
     threading.Thread(target=audio, args=(server.player, 'hw:0,0'), daemon=True).start()

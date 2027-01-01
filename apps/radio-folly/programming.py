@@ -3,73 +3,25 @@
 import math
 from array import array
 
-STATIONS = (
-    ('side-b', 'last-plow', 'fan-duet', '0', 'spare-change', 'quiet-blocks',
-     'tin-roof', 'overworld', 'ferry-cart', 'salt-window', 'porch-signs'),
-    ('one-good-cable', 'midnight', 'kitchen-kick', 'spare-change', 'boom-bap',
-     'error-budget', 'last-plow', 'dub-room', 'three-votes', '1', 'switchyard',
-     'tin-roof', 'porch-signs', 'salt-window', 'fan-duet'),
-    ('three-votes', 'half-heart', 'save-point', 'switchyard', '2', 'spare-change',
-     'ferry-cart', 'pixel', 'kitchen-kick', 'porch-signs', 'side-b', 'error-budget',
-     'fan-duet'),
-)
-DAY_ONLY = ('one-good-cable', 'kitchen-kick', 'error-budget', 'three-votes', 'switchyard', 'pixel')
-LINKS = {
-    'side-b': 'mic-side-b', 'fan-duet': 'mic-fan', 'one-good-cable': 'mic-cable',
-    'kitchen-kick': 'mic-kitchen', 'three-votes': 'mic-votes', 'save-point': 'mic-town',
-    'switchyard': 'mic-elbow', 'tin-roof': 'mic-driveway', 'porch-signs': 'mic-pip',
-}
-ADS = ('donairs', 'rack-pinion', 'bring-the-graph', 'folly-mutual', 'five-nines')
-SONGS_PER_BREAK = 4
-TITLES = {
-    'side-b': 'Quiet Blocks · Side B', 'fan-duet': 'Fan Duet in B-flat',
-    'save-point': 'Save Point by the Lake', 'half-heart': 'Half a Heart',
-    'ferry-cart': 'Ferry Cartridge', 'tin-roof': 'Tin Roof Receiver',
-    'salt-window': 'Salt on the Windows', 'last-plow': 'Last Plow to Truro',
-    'switchyard': 'Switchyard Shuffle', 'donairs': 'Kubernetes Family Restaurant',
-    'rack-pinion': 'Folly Rack & Pinion', 'bring-the-graph': 'Bring the Graph',
-    'midnight': 'Midnight FM', 'pixel': 'Pixel Relay', 'overworld': 'First Light on the Ridge',
-}
-
-
-def title(name):
-    if name.isdigit():
-        return ''
-    if name.startswith('mic-'):
-        return 'Mack on the mic'
-    return TITLES.get(name, name.replace('-', ' ').title())
-
 
 class Rotation:
-    def __init__(self, available, program=None):
+    def __init__(self, program):
+        if not program or program.get('version') != 2:
+            raise ValueError('full catalogue required')
+
+        def studio(name):
+            return 'studio-' + name
+
         self.program = program
-        self.assets = {}
-        self.songs_per_break = SONGS_PER_BREAK
-        self.day_only = set(DAY_ONLY)
-        self.stations = []
-        for index, station in enumerate(STATIONS):
-            cuts = [name for name in station if available(name)]
-            if not any(name not in DAY_ONLY for name in cuts):
-                cuts.append(str(index))
-            self.stations.append(cuts)
-        self.ads = [name for name in ADS if available(name)]
-        self.links = {song: link for song, link in LINKS.items() if available(link)}
-        if program:
-            def studio(name):
-                return 'studio-' + name
-            self.assets = {studio(item['id']): item for item in program['assets']}
-            for cuts, additions in zip(self.stations, program['stations']):
-                cuts[:0] = map(studio, additions)
-            self.day_only.update(map(studio, program['dayOnly']))
-            self.ads[:0] = map(studio, program['ads'])
-            self.links.update({studio(k): studio(v) for k, v in program['links'].items()})
-            self.songs_per_break = program['songsPerBreak']
-            if program['version'] == 2:
-                self.stations = [list(map(studio, station)) for station in program['stations']]
-                self.ads = list(map(studio, program['ads']))
-        self.cadence = (program or {}).get('songsBetweenLinks', 2)
-        self.volumes = {v['id']: v for v in (program or {}).get('volumes', [])}
-        self.cuts = [0] * len(STATIONS)
+        self.assets = {studio(item['id']): item for item in program['assets']}
+        self.stations = [list(map(studio, s)) for s in program['stations']]
+        self.ads = list(map(studio, program['ads']))
+        self.links = {studio(k): studio(v) for k, v in program['links'].items()}
+        self.songs_per_break = program['songsPerBreak']
+        self.day_only = set(map(studio, program['dayOnly']))
+        self.cadence = program['songsBetweenLinks']
+        self.volumes = {v['id']: v for v in program['volumes']}
+        self.cuts = [0] * len(self.stations)
         self.opened = set()
         self.songs = self.spot = self.since_link = 0
 

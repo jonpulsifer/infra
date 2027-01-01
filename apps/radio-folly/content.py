@@ -1,6 +1,9 @@
-"""Radio Folly's optional, read-only studio rotation. Python 3.7 on radiopi0."""
+"""Verified offline catalogue and WAV decoder. Python 3.7 on radiopi0."""
 
+import functools
+import hashlib
 import json
+import stat
 import sys
 import re
 from pathlib import Path
@@ -111,18 +114,40 @@ def decoder(path, asset):
     return ['mpg123', '-qy', '-s', '-m', '-r', '44100', str(path)]
 
 
-def present(root, asset):
-    path = location(root, asset)
-    return not path.is_symlink() and path.is_file() and path.stat().st_size == asset['bytes']
+@functools.lru_cache(maxsize=384)
+def digest(path, identity):
+    # Polls share one hash until the inode or its contents change.
+    total = hashlib.sha256()
+    with path.open('rb') as source:
+        for part in iter(lambda: source.read(65536), b''):
+            total.update(part)
+    require(identity == fingerprint(path))
+    return total.hexdigest()
+
+
+def fingerprint(path):
+    meta = path.lstat()
+    require(stat.S_ISREG(meta.st_mode))
+    return meta.st_dev, meta.st_ino, meta.st_ctime_ns, meta.st_mtime_ns, meta.st_size
+
+
+def intact(path, asset):
+    try:
+        identity = fingerprint(path)
+        return identity[-1] == asset['bytes'] and digest(path, identity) == asset['sha256']
+    except (OSError, ValueError):
+        return False
+
+
+def complete(root, program):
+    return bool(program and program['version'] == 2 and all(
+        intact(location(root, item), item) for item in program['assets']))
 
 
 def active(root=ROOT):
     try:
-        current, previous = read_state(root)
-        for program in (current, previous):
-            if program is None:
-                return None
-            if all(present(root, item) for item in program['assets']):
+        for program in read_state(root):
+            if complete(root, program):
                 return program
     except (OSError, ValueError, RecursionError):
         return None

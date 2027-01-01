@@ -1,16 +1,17 @@
 """One authenticated pull, or an offline rollback. Never runs inside the player."""
 
 import fcntl
-import hashlib
 import http.client
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from content import DIGEST, MAX_MANIFEST, ROOT, decoder, location, parse, present, read_state, require, validate
+from content import (DIGEST, MAX_MANIFEST, ROOT, complete, decoder, intact, location,
+                     parse, read_state, require, validate)
 
 HOST = 'crew.kthx.dev'
 PREFIX = '/api/mate/radio-folly/'
@@ -39,12 +40,7 @@ def download(key, limit, write):
 
 
 def verify(path, asset):
-    require(not path.is_symlink() and path.is_file() and path.stat().st_size == asset['bytes'])
-    digest = hashlib.sha256()
-    with path.open('rb') as data:
-        for chunk in iter(lambda: data.read(65536), b''):
-            digest.update(chunk)
-    require(digest.hexdigest() == asset['sha256'])
+    require(intact(path, asset))
     pcm = 0
     limit = 600 if asset['kind'] == 'music' else 120
     with subprocess.Popen(decoder(path, asset),
@@ -64,36 +60,42 @@ def save(path, fill):
         os.fsync(handle.fileno())
 
 
+def published():
+    raw = bytearray()
+    download('manifest.json', MAX_MANIFEST, raw.extend)
+    program = validate(parse(raw))
+    require(program['version'] == 2)
+    return program
+
+
 def update(root=ROOT, rollback=False):
     with (root / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         current, previous = read_state(root)
-        candidate = previous
-        if not rollback:
-            raw = bytearray()
-            download('manifest.json', MAX_MANIFEST, raw.extend)
-            candidate = validate(parse(raw))
+        candidate = previous if rollback else published()
+        require(candidate is not None and candidate['version'] == 2)
         unchanged = candidate == current
-        if unchanged and (not candidate or all(present(root, item) for item in candidate['assets'])):
+        if unchanged and complete(root, current):
             return False
-
-        keep = {a['sha256'] for p in (current, previous) if p for a in p['assets']}
-        for path in list(root.glob('*.mp3')) + list(root.glob('*.wav')):
-            if DIGEST.fullmatch(path.stem) and path.stem not in keep:
-                path.unlink()
+        backup = next((p for p in (current, previous)
+                       if p != candidate and complete(root, p)), None)
         pending = root / '.pending'
         if pending.exists():
             pending.unlink()
-        for asset in candidate['assets'] if candidate else ():
-            key = asset['sha256']
+        for asset in candidate['assets']:
             path = location(root, asset)
-            if present(root, asset) or rollback:
+            if intact(path, asset) or rollback:
                 verify(path, asset)
             else:
-                save(pending, lambda write: download(key, asset['bytes'], write))
+                save(pending, lambda write: download(asset['sha256'], asset['bytes'], write))
                 verify(pending, asset)
+                if path.exists():
+                    require(not path.is_symlink() and path.is_file())
+                    archive = Path(tempfile.mkdtemp(prefix='.damaged-', dir=str(root)))
+                    os.link(str(path), str(archive / path.name))
                 pending.replace(path)
-        pair = json.dumps([candidate, previous if unchanged else current], ensure_ascii=False, separators=(',', ':'))
+        require(complete(root, candidate))
+        pair = json.dumps([candidate, backup], ensure_ascii=False, separators=(',', ':'))
         save(pending, lambda write: write(pair.encode('utf-8')))
         directory = os.open(str(root), os.O_DIRECTORY)
         try:
