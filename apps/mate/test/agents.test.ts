@@ -1073,3 +1073,19 @@ test('custom agents switch cleanly between Owner and Member tiers and normalize 
     registry.catalogue().agents.find((a) => a.id === 'helper')?.accessTier,
   ).toBe('owner');
 });
+
+test('retired skills do not block edits or turn explicit selections into inheritance', () => {
+  const agents = new AgentRegistry(['current'], null);
+  const saved = { ...empty, skills: ['retired', 'current'] };
+  agents.loadRoster(fixtureRoster({ notes: saved }, []));
+  const edited = agents
+    .catalogue()
+    .agents.find((a) => a.id === 'notes')!.definition;
+  expect(edited.skills).toEqual(['current']);
+  expect(agents.validate('notes', edited)).toBeNull();
+  expect(agents.validate('notes', saved)).toBe('unknown skill: retired');
+  expect(
+    agents.editorDefinition({ ...empty, skills: ['retired'] }, true).skills,
+  ).toEqual([]);
+  expect(agents.editorDefinition(empty, false).skills).toBeNull();
+});
