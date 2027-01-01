@@ -18,7 +18,7 @@ export type Mode = 'interactive' | 'automation' | 'job';
 export const LANES = ['interactive', 'automation'] as const;
 export type Lane = (typeof LANES)[number];
 export type BaseTool = 'read' | 'write' | 'edit' | 'bash';
-export type SubagentAccess = false | 'readonly' | 'full';
+export type SubagentAccess = boolean;
 export const SUBAGENT_RUN_TOOL = 'subagent_run';
 export const SUBAGENT_SPAWN_TOOL = 'subagent_spawn';
 export const SUBAGENT_MESSAGE_TOOL = 'subagent_message';
@@ -240,9 +240,9 @@ export const MEMBER_PROFILE: Profile = {
     mcp: ['weather_*'],
     wake: true,
     recall: true,
-    subagents: 'full',
+    subagents: true,
     handoff: true,
-    worktree: false,
+    worktree: true,
   },
   grants: {
     kube: null,
@@ -347,9 +347,7 @@ export function lists(profile: Profile, name: string): boolean {
   if (RECALL_TOOLS.includes(name)) return profile.tools.recall;
   if (SUBAGENT_TOOLS.includes(name)) return Boolean(profile.tools.subagents);
   if (name === WORKTREE_TOOL) {
-    return (
-      Boolean(profile.tools.worktree) && profile.tools.subagents === 'full'
-    );
+    return Boolean(profile.tools.worktree) && Boolean(profile.tools.subagents);
   }
   if (name === HANDOFF_TOOL) return Boolean(profile.tools.handoff);
   if (SITE_TOOL_SET.has(name))

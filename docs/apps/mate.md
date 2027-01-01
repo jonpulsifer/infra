@@ -53,7 +53,7 @@ Choose a chat model separately from the [call voice](mate/how-it-works.md#voice)
 
 Personal chat uses your access tier, instructions and private memory. Choose a named custom agent for focused prompts, model defaults and tool toggles.
 
-In Agents → Agent Builder, configure a lightweight custom agent with its model, instructions, communication preferences, delegation roles and MCP tool selection. Changes apply immediately on save. Before deletion, reassign sites and remove dependencies. Deletion reserves the ID and preserves chats.
+In Agents → Agent Builder, configure a custom agent with its access tier (`Owner` or `Member`, defaulting to `Owner`), model, instructions, communication preferences, delegation roles and tool/MCP selections. Changes apply immediately on save. Before deletion, reassign sites and remove dependencies. Deletion reserves the ID and preserves chats.
 
 ## Alerts
 

@@ -7,8 +7,10 @@ import {
   AgentDefinitionSchema,
   type AgentRegistry,
   agentEntry,
+  capabilitiesForTier,
   checkBlockPins,
   editorDefinition,
+  inferredAccessTier,
   isScopedCeiling,
   linksRevision,
   scopedCapabilities,
@@ -161,6 +163,7 @@ export interface AdminOverview {
 }
 
 export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
+  accessTier: true,
   description: true,
   displayName: true,
   defaultModel: true,
@@ -179,13 +182,15 @@ export const ScopedAgentSettingsSchema = AgentDefinitionSchema.pick({
   .partial()
   .extend({
     tools: z
-      .array(z.enum(['read', ...scopedVoice, ...scopedSites, RADIO_TOOL]))
-      .max(1 + scopedVoice.length + scopedSites.length)
+      .array(z.string().min(1).max(100))
+      .max(1024)
       .refine((names) => new Set(names).size === names.length)
+      .nullable()
       .optional()
       .describe(
-        'Replace exact tools. Private integrations run only in private owner chats, never on schedules.',
+        'Replace exact tools, or null to inherit all tools for the access tier.',
       ),
+    subagents: z.boolean().optional(),
     readonlySubagents: z.boolean().optional(),
     turnMinutes: z.number().int().positive().nullable().optional(),
   });
@@ -256,6 +261,7 @@ export interface AdminControl {
   scopedOptions?(person: PersonEntry): {
     tools: string[];
     sandboxPools: readonly string[];
+    subagents: boolean;
     readonlySubagents: boolean;
     maxTurnMinutes: number;
   };
@@ -446,7 +452,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       sandboxPools: registry.sandboxPools.filter(
         (pool) => !operator.sandbox.pool || operator.sandbox.pool === pool,
       ),
-      readonlySubagents: !!operator.tools.subagents,
+      subagents: Boolean(operator.tools.subagents),
+      readonlySubagents: Boolean(operator.tools.subagents),
       maxTurnMinutes: Math.floor(deps.config.sandbox.turnTimeoutMs / 60000),
     };
   };
@@ -872,20 +879,39 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
           isScopedAgent,
           scopedOptions,
           scopedSettings(id: string) {
-            if (!isScopedAgent(id))
-              throw new AdminError(403, 'Restricted agents only.');
+            const roster = rosterForWrite();
+            const entry =
+              roster.defaultAgent !== id && Object.hasOwn(roster.entries, id)
+                ? roster.entries[id]
+                : undefined;
+            if (!entry || roster.retired.includes(id) || id === 'custodian')
+              throw new AdminError(404, 'Agent unavailable.');
             const {
               definition,
               capabilities: { budget },
-            } = rosterForWrite().entries[id]!;
+            } = entry;
+            const scoped = isScopedCeiling(entry.capabilities);
+            const hasSubagents = definition.tools
+              ? definition.tools.includes('subagent_*')
+              : Boolean(entry.capabilities.tools.subagents);
             return ScopedAgentSettingsSchema.parse({
               ...Object.fromEntries(
                 Object.entries(definition).filter(([key]) =>
                   Object.hasOwn(ScopedAgentSettingsSchema.shape, key),
                 ),
               ),
-              tools: definition.tools!.filter((n) => n !== 'subagent_*'),
-              readonlySubagents: definition.tools!.includes('subagent_*'),
+              ...(!scoped
+                ? {
+                    accessTier:
+                      definition.accessTier ??
+                      inferredAccessTier(entry.capabilities),
+                  }
+                : {}),
+              tools: definition.tools
+                ? definition.tools.filter((n) => n !== 'subagent_*')
+                : null,
+              subagents: hasSubagents,
+              readonlySubagents: hasSubagents,
               turnMinutes: budget.turnMinutes,
             });
           },
@@ -901,41 +927,63 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 roster.defaultAgent === id ||
                 roster.retired.includes(id) ||
                 Object.hasOwn(Object.prototype, id) ||
-                (Object.hasOwn(roster.entries, id) && !isScopedAgent(id))
+                id === 'custodian'
               )
-                throw new AdminError(403, 'Restricted agents only.');
+                throw new AdminError(403, 'Agent cannot be edited here.');
               const existing = roster.entries[id];
+              if (
+                existing?.definition.radioPublishing ||
+                existing?.definition.terminalHosts?.length
+              )
+                throw new AdminError(
+                  403,
+                  'Use the installation owner’s versioned editor for terminal or radio access.',
+                );
               const parsed = ScopedAgentSettingsSchema.safeParse(input);
               if (!parsed.success)
-                throw new AdminError(400, 'Invalid scoped agent settings.');
-              const { tools, readonlySubagents, turnMinutes, ...fields } =
-                parsed.data;
+                throw new AdminError(400, 'Invalid agent settings.');
+              const {
+                tools,
+                subagents,
+                readonlySubagents,
+                turnMinutes,
+                ...fields
+              } = parsed.data;
               const old = existing?.definition;
+              const wantsRadio =
+                id === RADIO_PROFILE &&
+                (tools?.includes(RADIO_TOOL) ||
+                  (!fields.accessTier &&
+                    (!existing || isScopedCeiling(existing.capabilities))));
+              const keepScoped =
+                wantsRadio ||
+                (!fields.accessTier &&
+                  existing !== undefined &&
+                  isScopedCeiling(existing.capabilities));
               const pool =
                 fields.sandboxPool === undefined
                   ? (old?.sandboxPool ??
                     agentProfiles.get(person.profile)?.sandbox.pool)
                   : fields.sandboxPool;
-              const selected = tools ??
-                old?.tools?.filter((n) => n !== 'subagent_*') ?? ['read'];
-              const delegate =
-                readonlySubagents ?? old?.tools?.includes('subagent_*') ?? true;
+              const delegateFlag = subagents ?? readonlySubagents;
               const operator = agentProfiles.get(person.profile)!;
               if (
-                Object.values(fields.specialists ?? {}).some(
-                  (role) => role.baseRole === 'implementer',
-                ) ||
-                selected.some((n) => !options.tools.includes(n)) ||
                 (pool && !options.sandboxPools.includes(pool)) ||
                 (operator.sandbox.pool && pool !== operator.sandbox.pool) ||
-                (delegate && !options.readonlySubagents) ||
-                (fields.teammates ?? old?.teammates)?.some(
-                  (peer) => !isScopedAgent(peer),
-                )
+                (delegateFlag && !options.subagents)
               )
-                throw new AdminError(400, 'Unavailable scoped grant.');
+                throw new AdminError(400, 'Unavailable agent grant.');
+              const baseCaps = keepScoped
+                ? capabilities
+                : capabilitiesForTier(
+                    fields.accessTier ??
+                      old?.accessTier ??
+                      (existing
+                        ? inferredAccessTier(existing.capabilities)
+                        : 'owner'),
+                  );
               const budget = {
-                ...(existing?.capabilities.budget ?? capabilities.budget),
+                ...(existing?.capabilities.budget ?? baseCaps.budget),
                 ...(turnMinutes !== undefined ? { turnMinutes } : {}),
               };
               if ((budget.turnMinutes ?? 0) > options.maxTurnMinutes)
@@ -943,30 +991,91 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   400,
                   'Turn timeout exceeds the process limit.',
                 );
+              if (keepScoped) {
+                const selected = tools ??
+                  old?.tools?.filter((n) => n !== 'subagent_*') ?? ['read'];
+                const delegate =
+                  delegateFlag ?? old?.tools?.includes('subagent_*') ?? true;
+                if (selected.some((n) => !options.tools.includes(n)))
+                  throw new AdminError(400, 'Unavailable scoped grant.');
+                const definition: AgentDefinition = {
+                  prompt: '',
+                  teammates: [],
+                  skills: [],
+                  repositories: [],
+                  setup: '',
+                  ...old,
+                  ...fields,
+                  sandboxPool: pool,
+                  tools: [...selected, ...(delegate ? ['subagent_*'] : [])],
+                  siteAccess: undefined,
+                };
+                const checked = AgentDefinitionSchema.safeParse(definition);
+                if (!checked.success)
+                  throw new AdminError(400, 'Invalid agent defaults.');
+                const error = registry.validate(id, checked.data, true, true);
+                if (error) throw new AdminError(400, error);
+                const saved = {
+                  ...roster,
+                  entries: {
+                    ...roster.entries,
+                    [id]: {
+                      capabilities: { ...capabilities, budget },
+                      definition: checked.data,
+                    },
+                  },
+                };
+                if (
+                  !(await deps.settings.commitAgentVersion(
+                    id,
+                    undefined,
+                    { actor: person.id, label: 'Scoped settings' },
+                    saved,
+                  ))
+                )
+                  throw conflict();
+                registry.loadRoster(saved);
+                return registry.catalogue();
+              }
+              const tier =
+                fields.accessTier ??
+                old?.accessTier ??
+                (existing
+                  ? inferredAccessTier(existing.capabilities)
+                  : 'owner');
+              let nextTools: string[] | null =
+                tools !== undefined ? tools : (old?.tools ?? null);
+              if (delegateFlag !== undefined) {
+                const tierTools = registry.catalogue().tierTools?.[tier] ?? [];
+                const baseList = nextTools ?? [...tierTools];
+                nextTools = delegateFlag
+                  ? [...new Set([...baseList, 'subagent_*'])]
+                  : baseList.filter((n) => n !== 'subagent_*');
+              }
               const definition: AgentDefinition = {
                 prompt: '',
-                teammates: [],
-                skills: [],
+                skills: null,
                 repositories: [],
                 setup: '',
                 ...old,
                 ...fields,
+                accessTier: tier,
                 sandboxPool: pool,
-                tools: [...selected, ...(delegate ? ['subagent_*'] : [])],
-                siteAccess: undefined,
+                tools: nextTools,
               };
               const checked = AgentDefinitionSchema.safeParse(definition);
               if (!checked.success)
                 throw new AdminError(400, 'Invalid agent defaults.');
-              const error = registry.validate(id, checked.data, true, true);
+              const error = registry.validate(id, checked.data, true, false);
               if (error) throw new AdminError(400, error);
+              const entry = agentEntry(checked.data, existing);
               const saved = {
                 ...roster,
                 entries: {
                   ...roster.entries,
                   [id]: {
-                    capabilities: { ...capabilities, budget },
-                    definition: checked.data,
+                    ...entry,
+                    capabilities: { ...entry.capabilities, budget },
                   },
                 },
               };
@@ -974,7 +1083,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 !(await deps.settings.commitAgentVersion(
                   id,
                   undefined,
-                  { actor: person.id, label: 'Scoped settings' },
+                  { actor: person.id, label: 'Agent settings' },
                   saved,
                 ))
               )

@@ -70,6 +70,7 @@ function avatar(entry: AgentCatalogue['agents'][number]) {
 }
 
 const NEW: AgentDefinition = {
+  accessTier: 'owner',
   prompt: '',
   tools: null,
   skills: null,
@@ -625,10 +626,16 @@ function AgentEditor({
   const [error, setError] = useState('');
   const dirty =
     id !== (agent?.id ?? '') || draft !== (agent?.definition ?? NEW);
-  const offered = agent?.tools ?? catalogue.customTools;
-  const siteTools = offered.includes('site_*');
+  const baseOffered = agent?.tools ?? catalogue.customTools;
   const scopedSites =
-    !siteTools && fileTools.every((name) => offered.includes(name));
+    !baseOffered.includes('site_*') &&
+    fileTools.every((name) => baseOffered.includes(name));
+  const activeTier = draft.accessTier ?? agent?.accessTier ?? 'owner';
+  const useTierCatalogue = !scopedSites && (!agent || draft.accessTier != null);
+  const offered =
+    (useTierCatalogue ? catalogue.tierTools?.[activeTier] : undefined) ??
+    baseOffered;
+  const siteTools = offered.includes('site_*');
   const fileTool = (name: string) => scopedSites && fileTools.includes(name);
   const tools = offered.filter((name) => !fileTool(name));
   const selected = draft.tools ?? tools;
@@ -636,10 +643,15 @@ function AgentEditor({
     ? `${draft.siteAccess?.maxRole ?? 'admin'} ceiling`
     : 'No site access';
   const privatePrefixes =
+    (useTierCatalogue
+      ? catalogue.tierPrivateMcpPrefixes?.[activeTier]
+      : undefined) ??
     (agent ? agent.privateMcpPrefixes : catalogue.customPrivateMcpPrefixes) ??
     [];
   const patterns =
-    (agent ? agent.mcpPatterns : catalogue.customMcpPatterns) ?? [];
+    (useTierCatalogue ? catalogue.tierMcpPatterns?.[activeTier] : undefined) ??
+    (agent ? agent.mcpPatterns : catalogue.customMcpPatterns) ??
+    [];
   const prefixes = new Set([...patterns.map(mcpPrefix), ...privatePrefixes]);
   const isMcp = (name: string) => prefixes.has(mcpPrefix(name));
   const hasMcp = prefixes.size > 0;
@@ -1149,6 +1161,58 @@ function AgentEditor({
                   {agent && (
                     <PublishedPermissions permissions={agent.permissions} />
                   )}
+                  {!scopedSites && !agent?.requiredFor && (
+                    <div
+                      data-setting="accessTier"
+                      className="rounded-xl border bg-background/50 p-3"
+                    >
+                      <SettingSelect<'owner' | 'member'>
+                        label="Access tier"
+                        value={activeTier}
+                        disabled={busy}
+                        options={[
+                          {
+                            value: 'owner',
+                            title: 'Owner · Full installation grants',
+                            note: 'Kubernetes, GitHub, SSH, Talos, sites, Vault, Switchboard, and all tools. Owner-only.',
+                            icon: <ShieldCheck />,
+                          },
+                          {
+                            value: 'member',
+                            title: 'Member · Sites & Vault',
+                            note: 'kthx sites and Agent Sandbox Vault (UniFi) with full workspace tools and subagents. Runnable by household members.',
+                            icon: <Globe />,
+                          },
+                        ]}
+                        onChange={(nextTier) => {
+                          const nextOffered =
+                            catalogue.tierTools?.[nextTier] ?? offered;
+                          const nextPatterns =
+                            catalogue.tierMcpPatterns?.[nextTier] ?? patterns;
+                          const nextPrivate =
+                            catalogue.tierPrivateMcpPrefixes?.[nextTier] ??
+                            privatePrefixes;
+                          const nextPrefixes = new Set([
+                            ...nextPatterns.map(mcpPrefix),
+                            ...nextPrivate,
+                          ]);
+                          change({
+                            accessTier: nextTier,
+                            ...(draft.tools !== null
+                              ? {
+                                  tools: draft.tools.filter(
+                                    (name) =>
+                                      nextOffered.includes(name) ||
+                                      nextPatterns.includes(name) ||
+                                      nextPrefixes.has(mcpPrefix(name)),
+                                  ),
+                                }
+                              : {}),
+                          });
+                        }}
+                      />
+                    </div>
+                  )}
                   <Options
                     icon={FolderGit2}
                     title="Workspace"
@@ -1415,9 +1479,8 @@ function AgentEditor({
                     open={area === 'Delegation'}
                     settings={settings}
                     access={
-                      (draft.tools ?? tools).includes('subagent_*')
-                        ? (agent?.subagentAccess ?? 'full')
-                        : false
+                      (draft.tools ?? tools).includes('subagent_*') &&
+                      Boolean(agent ? agent.subagentAccess : true)
                     }
                     models={catalogue.models ?? []}
                     specs={catalogue.subagentRoles}
@@ -1662,7 +1725,7 @@ function SubagentOptions({
   settings: AgentCatalogue['settings'];
   open: boolean;
   models: string[];
-  access: false | 'readonly' | 'full';
+  access: boolean;
   specs: AgentCatalogue['subagentRoles'];
   flow: string | undefined;
   onFlowChange(value: string | undefined): void;
@@ -1686,17 +1749,10 @@ function SubagentOptions({
     settings?.routing?.options?.find((o) => o.value === value);
   const [id, setId] = useState('');
   const entries = Object.entries(specialists);
-  const available = (role: SubagentRole) =>
-    access === 'full' ||
-    (access === 'readonly' &&
-      specs?.some(
-        (spec) =>
-          spec.id === role && (spec.readOnly || spec.readOnlyInstructions),
-      ));
-  const enabled =
-    roles.filter((role) => available(role) && !disabled.includes(role)).length +
-    entries.filter(([, item]) => available(item.baseRole) && !item.disabled)
-      .length;
+  const enabled = access
+    ? roles.filter((role) => !disabled.includes(role)).length +
+      entries.filter(([, item]) => !item.disabled).length
+    : 0;
   const invalid = !/^[a-z][a-z0-9-]{0,30}$/.test(id)
     ? 'Start with a lowercase letter. Use up to 31 lowercase letters, digits or hyphens.'
     : roles.some((role) => role === id) || id in specialists
@@ -1768,11 +1824,7 @@ function SubagentOptions({
           <summary className="cursor-pointer font-medium">
             <span className="inline-flex w-[calc(100%-1.5rem)] flex-wrap items-center gap-2 align-middle">
               <span className="break-all text-sm">{name}</span>
-              {!available(role) && <Badge variant="outline">Unavailable</Badge>}
-              {(spec?.readOnly ||
-                (access === 'readonly' && available(role))) && (
-                <Badge variant="outline">Read-only</Badge>
-              )}
+              {!access && <Badge variant="outline">Unavailable</Badge>}
               <span className="ml-auto break-all text-muted-foreground">
                 {model
                   ? `Fixed · ${modelDisplayName(model)}`
@@ -1859,9 +1911,7 @@ function SubagentOptions({
                 <div className="rounded-lg border bg-background p-3">
                   <h4 className="font-medium">Built-in prompt</h4>
                   <p className="mt-1 whitespace-pre-wrap break-words leading-relaxed text-muted-foreground">
-                    {access === 'readonly'
-                      ? (spec.readOnlyInstructions ?? spec.instructions)
-                      : spec.instructions}
+                    {spec.instructions}
                   </p>
                 </div>
               </>
@@ -2001,13 +2051,6 @@ function SubagentOptions({
               launch roles.
             </span>
           )}
-          {access === 'readonly' && (
-            <span>
-              This agent can delegate file research, planning and review.
-              Implementing changes and running checks require write or shell
-              access.
-            </span>
-          )}
           <span className="leading-relaxed text-muted-foreground">
             Suggest when to delegate and in what order. The coordinator can
             adapt this guidance to the task.
@@ -2047,10 +2090,8 @@ function SubagentOptions({
         <div className="space-y-2 border-t pt-4">
           <h4 className="font-medium">Specialists · {entries.length}/12</h4>
           <p className="leading-relaxed text-muted-foreground">
-            Specialists inherit the base role’s permissions and prompt, even if
-            it’s off. They don’t inherit your overrides. Read-only specialists
-            can read files and use permitted recall, but cannot run shell
-            commands.
+            Specialists inherit the base role’s prompt and defaults, even if
+            it’s off. They don’t inherit your overrides.
           </p>
           <div className="divide-y">
             {entries.map(([key, item]) => row(item.baseRole, key))}

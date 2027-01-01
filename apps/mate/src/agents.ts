@@ -121,6 +121,9 @@ export type CommunicationPreferences = z.infer<
 
 const MAX_TEAMMATES = 32;
 
+export const AgentAccessTierSchema = z.enum(['owner', 'member']);
+export type AgentAccessTier = z.infer<typeof AgentAccessTierSchema>;
+
 export const SpriteRecipeSchema = z.strictObject({
   role: z.enum(roles),
   body: z.enum(bodies),
@@ -129,6 +132,7 @@ export const SpriteRecipeSchema = z.strictObject({
 });
 
 const AgentFields = z.strictObject({
+  accessTier: AgentAccessTierSchema.optional(),
   radioPublishing: z.literal(true).optional(),
   terminalHosts: z
     .array(
@@ -241,9 +245,7 @@ const CapabilitiesSchema = z.strictObject({
     mcp: z.array(z.string()),
     wake: z.boolean(),
     recall: z.boolean(),
-    subagents: z
-      .union([z.literal(false), z.enum(['readonly', 'full'])])
-      .optional(),
+    subagents: z.union([z.boolean(), z.enum(['readonly', 'full'])]).optional(),
     handoff: z.boolean().optional(),
     worktree: z.boolean().optional(),
   }),
@@ -317,32 +319,6 @@ function validBinding(
 
 const SITE_GROUP = 'site_*';
 const SUBAGENT_GROUP = 'subagent_*';
-const CUSTOM = {
-  mode: 'interactive',
-  model: null,
-  tools: {
-    base: BASE_TOOLS,
-    mcp: [],
-    wake: false,
-    recall: false,
-    subagents: 'full',
-    handoff: true,
-    worktree: true,
-  },
-  grants: {
-    kube: null,
-    github: true,
-    ssh: false,
-    talos: false,
-    kthxSites: false,
-    switchboard: false,
-    vault: false,
-  },
-  sandbox: { network: 'mate-sandbox', spares: false },
-  budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
-  workspace: 'repositories',
-  defaultGithubAccess: null,
-} as const;
 
 const DEFAULT_CEILING = {
   mode: 'interactive',
@@ -358,35 +334,81 @@ const DEFAULT_CEILING = {
   },
 } as const;
 
+export function ownerCapabilities(): Capabilities {
+  return CapabilitiesSchema.parse({
+    mode: 'interactive',
+    model: null,
+    tools: {
+      base: [...BASE_TOOLS],
+      mcp: ['kthx_*'],
+      wake: true,
+      recall: true,
+      subagents: true,
+      handoff: true,
+      worktree: true,
+    },
+    grants: { ...DEFAULT_CEILING.grants },
+    sandbox: { network: 'mate-sandbox', spares: false },
+    budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+    workspace: 'repositories',
+    defaultGithubAccess: 'contribute',
+  });
+}
+
+export function memberCapabilities(): Capabilities {
+  return CapabilitiesSchema.parse({
+    mode: 'interactive',
+    model: null,
+    tools: {
+      base: [...BASE_TOOLS],
+      mcp: ['weather_*'],
+      wake: true,
+      recall: true,
+      subagents: true,
+      handoff: true,
+      worktree: true,
+    },
+    grants: {
+      kube: null,
+      github: false,
+      ssh: false,
+      talos: false,
+      kthxSites: true,
+      switchboard: false,
+      vault: true,
+    },
+    sandbox: { network: 'mate-sandbox', spares: false },
+    budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+    workspace: 'repositories',
+    defaultGithubAccess: null,
+  });
+}
+
+export function capabilitiesForTier(tier: AgentAccessTier): Capabilities {
+  return tier === 'member' ? memberCapabilities() : ownerCapabilities();
+}
+
+export function inferredAccessTier(
+  capabilities: Capabilities,
+): AgentAccessTier {
+  const { grants } = capabilities;
+  return grants.kube === 'admin' ||
+    grants.github ||
+    grants.ssh ||
+    grants.talos ||
+    grants.switchboard
+    ? 'owner'
+    : 'member';
+}
+
+const CUSTOM = ownerCapabilities();
+
 export function memberRosterEntry(): AgentRoster['entries'][string] {
   return {
-    capabilities: {
-      ...CUSTOM,
-      workspace: 'repositories',
-      defaultGithubAccess: null,
-      tools: {
-        ...CUSTOM.tools,
-        base: [...BASE_TOOLS],
-        mcp: ['weather_*'],
-        wake: true,
-        recall: true,
-        subagents: 'full',
-        handoff: true,
-        worktree: false,
-      },
-      grants: {
-        kube: null,
-        github: false,
-        ssh: false,
-        talos: false,
-        kthxSites: true,
-        switchboard: false,
-        vault: true,
-      },
-      sandbox: { network: 'mate-sandbox', spares: false },
-    },
+    capabilities: memberCapabilities(),
     definition: {
       ...EMPTY,
+      accessTier: 'member',
       displayName: 'Member',
       description: 'Build kthx websites and inspect UniFi networks.',
     },
@@ -396,18 +418,10 @@ export function memberRosterEntry(): AgentRoster['entries'][string] {
 export function initialRoster(): AgentRoster {
   const defaultEntry: AgentRoster['entries'][string] = {
     capabilities: {
-      ...CUSTOM,
+      ...ownerCapabilities(),
       workspace: 'deployment',
       defaultGithubAccess: 'contribute',
       projectGithubAuthorization: true,
-      tools: {
-        ...CUSTOM.tools,
-        base: [...BASE_TOOLS],
-        mcp: ['kthx_*'],
-        wake: true,
-        recall: true,
-      },
-      grants: DEFAULT_CEILING.grants,
       sandbox: { network: 'mate-sandbox', spares: true },
     },
     definition: { ...EMPTY, displayName: 'Default' },
@@ -423,28 +437,57 @@ export function agentEntry(
   definition: AgentDefinition,
   existing?: AgentRoster['entries'][string],
 ): AgentRoster['entries'][string] {
+  if (!existing) {
+    return {
+      capabilities: capabilitiesForTier(definition.accessTier ?? 'owner'),
+      definition,
+    };
+  }
+  if (
+    definition.accessTier &&
+    !definition.radioPublishing &&
+    !definition.tools?.includes(RADIO_TOOL)
+  ) {
+    const tier = capabilitiesForTier(definition.accessTier);
+    const deployment = existing.capabilities.workspace === 'deployment';
+    return {
+      capabilities: CapabilitiesSchema.parse({
+        ...tier,
+        budget: existing.capabilities.budget,
+        ...(deployment
+          ? {
+              workspace: 'deployment' as const,
+              sandbox: existing.capabilities.sandbox,
+              ...(existing.capabilities.instructions
+                ? { instructions: existing.capabilities.instructions }
+                : {}),
+              ...(definition.accessTier === 'owner' &&
+              existing.capabilities.projectGithubAuthorization
+                ? { projectGithubAuthorization: true }
+                : {}),
+            }
+          : {}),
+      }),
+      definition,
+    };
+  }
   return {
-    capabilities: existing?.capabilities ?? CapabilitiesSchema.parse(CUSTOM),
+    capabilities: existing.capabilities,
     definition,
   };
 }
 
-export function scopedCapabilities() {
-  const custom = agentEntry({
-    prompt: '',
-    tools: ['read', 'subagent_*'],
-    skills: [],
-    repositories: [],
-    setup: '',
-  });
-  const capabilities = {
-    ...custom.capabilities,
+export function scopedCapabilities(): Capabilities {
+  return CapabilitiesSchema.parse({
+    mode: 'interactive',
+    model: null,
     tools: {
-      ...custom.capabilities.tools,
-      base: ['read' as const],
+      base: ['read'],
       mcp: [],
+      wake: false,
+      recall: false,
+      subagents: true,
       handoff: false,
-      subagents: 'readonly' as const,
       worktree: false,
     },
     grants: {
@@ -456,14 +499,22 @@ export function scopedCapabilities() {
       switchboard: false,
       vault: false,
     },
-  };
-  return capabilities;
+    sandbox: { network: 'mate-sandbox', spares: false },
+    budget: { turnMinutes: null, turnsPerThread: null, turnsPerDay: null },
+    workspace: 'repositories',
+    defaultGithubAccess: null,
+  });
 }
-export function isScopedCeiling(value: Capabilities | typeof CUSTOM) {
+export function isScopedCeiling(value: Capabilities) {
   const base = scopedCapabilities();
+  const normalize = (cap: Capabilities) => ({
+    ...cap,
+    budget: base.budget,
+    tools: { ...cap.tools, subagents: Boolean(cap.tools.subagents) },
+  });
   return (
     value.budget.turnsPerDay === null &&
-    isDeepStrictEqual({ ...value, budget: base.budget }, base)
+    isDeepStrictEqual(normalize(value), normalize(base))
   );
 }
 export function editorDefinition(
@@ -495,7 +546,7 @@ export const flowHelpers = [
 ];
 export const scopedVoice = [...originalElevenLabsTools, ...flowHelpers];
 
-function toolsFor(profile: Pick<Profile, 'tools' | 'grants'>): string[] {
+function toolsFor(profile: Pick<Capabilities, 'tools' | 'grants'>): string[] {
   return [
     ...profile.tools.base,
     ...profile.tools.mcp,
@@ -554,6 +605,22 @@ function settingOptions<T extends string>(
 }
 
 const AGENT_SETTINGS = {
+  accessTier: {
+    label: 'Access tier',
+    description:
+      'Choose the grant ceiling for this custom agent. Owner grants full homelab access (Kubernetes, GitHub, SSH, Talos, sites, Vault, Switchboard). Member grants household access (sites and Agent Sandbox Vault) so household members can run and schedule it.',
+    options: settingOptions(AgentAccessTierSchema.options, {
+      owner: [
+        'Owner',
+        'Full homelab grants (Kubernetes, GitHub, SSH, Talos, sites, Vault, Switchboard) and all tools. Owner-only.',
+      ],
+      member: [
+        'Member',
+        'Household grants (sites and Agent Sandbox Vault/UniFi) with full workspace tools and subagents. Runnable by owners and household members.',
+      ],
+    }),
+    defaultValue: 'owner',
+  },
   radioPublishing: {
     label: 'Radio Folly publishing',
     description:
@@ -602,12 +669,12 @@ const AGENT_SETTINGS = {
   disabledSubagentRoles: {
     label: 'Disabled built-in roles',
     description:
-      'Hide built-in roles that do not fit this agent without deleting their saved settings. Enabled roles still require delegation access; read-only delegation cannot launch writable roles.',
+      'Hide built-in roles that do not fit this agent without deleting their saved settings. Enabled roles require delegation tools.',
   },
   specialists: {
     label: 'Specialists',
     description:
-      'Add named variants for recurring assignments. Each inherits its base role’s tool, isolation, and read-only rules; its settings are separate from overrides for the built-in role. Disable a specialist to keep its configuration without offering it for delegation.',
+      'Add named variants for recurring assignments. Each inherits its base role’s prompt and defaults; its settings are separate from overrides for the built-in role. Disable a specialist to keep its configuration without offering it for delegation.',
   },
   subagentDefaults: {
     label: 'Built-in role settings',
@@ -842,9 +909,10 @@ export interface AgentCatalogue {
     identityEmail: string;
     mode: Mode;
     workspace: Capabilities['workspace'];
+    accessTier?: AgentAccessTier;
     inheritedGithubPolicy?: GithubPolicy;
     peerOptions?: Array<{ id: string; roles: string[]; reason?: string }>;
-    subagentAccess: NonNullable<Profile['tools']['subagents']>;
+    subagentAccess: boolean;
     requiredFor?: string;
     inheritedEngineRole: 'admin' | 'viewer';
     definition: AgentDefinition;
@@ -859,6 +927,13 @@ export interface AgentCatalogue {
   readonly customTools: readonly string[];
   readonly customMcpPatterns: readonly string[];
   readonly customPrivateMcpPrefixes: readonly string[];
+  readonly tierTools?: Readonly<Record<AgentAccessTier, readonly string[]>>;
+  readonly tierMcpPatterns?: Readonly<
+    Record<AgentAccessTier, readonly string[]>
+  >;
+  readonly tierPrivateMcpPrefixes?: Readonly<
+    Record<AgentAccessTier, readonly string[]>
+  >;
 }
 
 export class AgentRegistry {
@@ -996,19 +1071,15 @@ export class AgentRegistry {
     for (const [id, profile] of compiled) this.profiles.set(id, profile);
   }
 
-  private mcpAccess(
-    capabilities: Capabilities | typeof CUSTOM,
-    isDefault: boolean,
-  ) {
+  private mcpAccess(capabilities: Capabilities, isDefault: boolean) {
     const { tools } = capabilities;
     const readOnly = this.inventory?.readOnlyPrefixes ?? [];
     const ownerOnly = this.inventory?.ownerPrefixes ?? [];
     const custom =
       !isDefault &&
-      isDeepStrictEqual(
-        { ...capabilities, tools: { ...tools, mcp: [] } },
-        CUSTOM,
-      ) &&
+      !isScopedCeiling(capabilities) &&
+      capabilities.sandbox.network === 'mate-sandbox' &&
+      tools.base.length === BASE_TOOLS.length &&
       tools.mcp.every((pattern) => pattern.endsWith('_*'));
     const mcpPatterns = new Set(
       tools.mcp.filter(
@@ -1033,11 +1104,20 @@ export class AgentRegistry {
     owner = false,
     scopedCreate = false,
   ): string | null {
-    const capabilities =
-      this.capabilitiesFor(id) ??
-      (scopedCreate ? scopedCapabilities() : undefined);
+    const existingEntry = this.roster?.entries[id];
+    const capabilities = scopedCreate
+      ? (this.capabilitiesFor(id) ?? scopedCapabilities())
+      : value.accessTier && id !== this.roster?.defaultAgent
+        ? agentEntry(value, existingEntry).capabilities
+        : (this.capabilitiesFor(id) ??
+          capabilitiesForTier(value.accessTier ?? 'owner'));
     if (!AgentId.safeParse(id).success || id === 'custodian')
       return 'invalid agent ID';
+    if (
+      value.accessTier &&
+      (value.radioPublishing || value.tools?.includes(RADIO_TOOL))
+    )
+      return 'Radio publishing requires the dedicated scoped Disco Studio.';
     const terminal = value.terminalHosts ?? [];
     if (
       terminal.length ||
@@ -1312,11 +1392,9 @@ export class AgentRegistry {
           wake: template.tools.wake && enabled.has(WAKE_TOOL),
           recall: template.tools.recall && enabled.has(RECALL_THREAD_TOOL),
           subagents:
-            template.tools.subagents &&
+            Boolean(template.tools.subagents) &&
             (enabled.has(SUBAGENT_GROUP) ||
-              SUBAGENT_TOOLS.some((name) => enabled.has(name)))
-              ? template.tools.subagents
-              : false,
+              SUBAGENT_TOOLS.some((name) => enabled.has(name))),
           worktree:
             Boolean(template.tools.worktree) && enabled.has(WORKTREE_TOOL),
           handoff: Boolean(template.tools.handoff) && enabled.has(HANDOFF_TOOL),
@@ -1398,13 +1476,16 @@ export class AgentRegistry {
       });
   }
   catalogue(): AgentCatalogue {
-    const custom = this.mcpAccess(CUSTOM, false);
+    const ownerCap = ownerCapabilities();
+    const memberCap = memberCapabilities();
+    const ownerMcp = this.mcpAccess(ownerCap, false);
+    const memberMcp = this.mcpAccess(memberCap, false);
     return {
       agents: [...this.profiles.values()]
         .filter((profile) => !profile.personalChat)
         .map((profile) => {
           const { id, mode } = profile;
-          const capabilities = this.capabilitiesFor(id) ?? CUSTOM;
+          const capabilities = this.capabilitiesFor(id) ?? ownerCap;
           const definition = this.roster?.entries[id]?.definition ?? EMPTY;
           const scoped = isScopedCeiling(capabilities);
           return {
@@ -1412,6 +1493,12 @@ export class AgentRegistry {
             identityEmail: agentEmail(id, this.identityDomain),
             mode,
             workspace: capabilities.workspace,
+            ...(!scoped
+              ? {
+                  accessTier:
+                    definition.accessTier ?? inferredAccessTier(capabilities),
+                }
+              : {}),
             inheritedGithubPolicy:
               capabilities.workspace === 'deployment'
                 ? this.resolveGithubPolicy(capabilities, EMPTY)
@@ -1428,7 +1515,7 @@ export class AgentRegistry {
                 }
               : {}),
             peerOptions: this.peerOptions(profile),
-            subagentAccess: capabilities.tools.subagents ?? false,
+            subagentAccess: Boolean(capabilities.tools.subagents),
           };
         }),
       ...(this.inventory?.defaultPersonas
@@ -1443,9 +1530,21 @@ export class AgentRegistry {
       subagentRoles: Object.values(SUBAGENT_ROLES),
       settings: AGENT_SETTINGS,
       linksRevision: linksRevision(this.roster),
-      customTools: toolsFor(CUSTOM),
-      customMcpPatterns: custom.mcpPatterns,
-      customPrivateMcpPrefixes: custom.privateMcpPrefixes,
+      customTools: toolsFor(ownerCap),
+      customMcpPatterns: ownerMcp.mcpPatterns,
+      customPrivateMcpPrefixes: ownerMcp.privateMcpPrefixes,
+      tierTools: {
+        owner: toolsFor(ownerCap),
+        member: toolsFor(memberCap),
+      },
+      tierMcpPatterns: {
+        owner: ownerMcp.mcpPatterns,
+        member: memberMcp.mcpPatterns,
+      },
+      tierPrivateMcpPrefixes: {
+        owner: ownerMcp.privateMcpPrefixes,
+        member: memberMcp.privateMcpPrefixes,
+      },
     };
   }
 }

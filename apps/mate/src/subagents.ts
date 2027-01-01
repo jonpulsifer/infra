@@ -276,23 +276,18 @@ export function resolveChildTools(
   const coreExt = snapshot.extension(coreExtensionName);
   if (!coreExt?.tools) return [];
   const effectiveProfile = agentProfile ?? parentProfile;
-  const restricted = roleSpec.readOnly;
   const allowedBase = new Set<string>(
-    roleSpec.baseTools.filter((name) => {
-      if (restricted && name !== 'read') return false;
-      if (roleSpec.readOnly && (name === 'write' || name === 'edit')) {
-        return false;
-      }
-      return lists(parentProfile, name) && lists(effectiveProfile, name);
-    }),
+    roleSpec.baseTools.filter(
+      (name) => lists(parentProfile, name) && lists(effectiveProfile, name),
+    ),
   );
   const allowRecall =
     roleSpec.allowRecall &&
     parentProfile.tools.recall &&
     effectiveProfile.tools.recall;
   const allowSite =
-    !roleSpec.readOnly &&
     parentProfile.grants.kthxSites &&
+    parentProfile.siteTools !== false &&
     effectiveProfile.grants.kthxSites &&
     effectiveProfile.siteTools !== false;
 
@@ -310,14 +305,12 @@ export function resolveChildTools(
       if (allowedBase.has(tool.name)) selected.push(tool);
       continue;
     }
-    if (agentProfile && agentProfile.id !== parentProfile.id) continue;
     if (RECALL_TOOLS.includes(tool.name)) {
       if (allowRecall && lists(effectiveProfile, tool.name)) {
         selected.push(tool);
       }
       continue;
     }
-    if (restricted) continue;
     if (tool.name.startsWith('site_')) {
       if (allowSite && lists(effectiveProfile, tool.name)) {
         selected.push(tool);
@@ -325,7 +318,7 @@ export function resolveChildTools(
       continue;
     }
     if (tool.name === 'attach_image') continue;
-    if (lists(effectiveProfile, tool.name)) {
+    if (lists(parentProfile, tool.name) && lists(effectiveProfile, tool.name)) {
       selected.push(tool);
     }
   }
@@ -1097,22 +1090,9 @@ async function resolveLaunchPlan(
   if (crossBoundary) {
     isolation = 'ephemeral-sandbox';
   } else if (args.isolation && args.isolation !== 'auto') {
-    if (
-      parent.profile.tools.subagents === 'readonly' &&
-      args.isolation === 'worktree'
-    ) {
-      return {
-        ok: false,
-        error: `Read-only profile ${parent.profile.id} cannot create writable worktrees`,
-      };
-    }
     isolation = args.isolation;
   } else {
-    isolation =
-      parent.profile.tools.subagents === 'readonly' &&
-      roleSpec.defaultIsolation === 'worktree'
-        ? 'shared'
-        : roleSpec.defaultIsolation;
+    isolation = roleSpec.defaultIsolation;
   }
 
   const snapshot = await api.commit(async (tx) => {
@@ -1187,12 +1167,13 @@ async function resolveLaunchPlan(
       !initialPeerAllowed(peer, {
         subagentId,
         role: roleSpec.id,
-        readOnly: roleSpec.readOnly,
         agent: profile.id,
         title,
         isolation,
         cwd,
-        ephemeralProfileId: profile.id,
+        ...(isolation === 'ephemeral-sandbox'
+          ? { ephemeralProfileId: profile.id }
+          : {}),
         instructions,
         peerToolBoundaryFingerprint: peer.fingerprint,
       })
@@ -1271,7 +1252,7 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
     const byRole = [...groups].map(
       ([names, ids]) => `${ids.join(', ')}: ${names}`,
     );
-    return ` Eligible teammates by role (ephemeral-sandbox): ${byRole.join('; ')}.`;
+    return ` Eligible teammates by role: ${byRole.join('; ')}.`;
   };
   const runTool: ToolRegistration<typeof parameters.run> = {
     name: SUBAGENT_RUN_TOOL,
@@ -1460,10 +1441,11 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
-        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
-          meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+          if (plan.isolation === 'ephemeral-sandbox') {
+            meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+          }
         }
         if (plan.peer) meta.peerToolBoundaryFingerprint = plan.peer.fingerprint;
         meta.title = plan.title;
@@ -1626,10 +1608,11 @@ export function subagentTools(deps: SubagentToolsDeps): ToolRegistration[] {
         const meta = await tx.doc(SubagentMetaDoc, childRec.id);
         meta.subagentId = plan.subagentId;
         meta.role = plan.roleSpec.id;
-        meta.readOnly = plan.roleSpec.readOnly;
         if (plan.agentBrainProfile) {
           meta.agent = plan.agentBrainProfile.profile.id;
-          meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+          if (plan.isolation === 'ephemeral-sandbox') {
+            meta.ephemeralProfileId = plan.agentBrainProfile.profile.id;
+          }
         }
         if (plan.peer) meta.peerToolBoundaryFingerprint = plan.peer.fingerprint;
         meta.title = plan.title;

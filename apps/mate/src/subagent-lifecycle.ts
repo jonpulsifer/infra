@@ -132,7 +132,10 @@ export function matchesWorker(item: SubagentRecord, meta: SubagentMetaState) {
     meta.subagentId === item.id &&
     meta.role === item.role &&
     meta.agent === item.agent &&
-    meta.ephemeralProfileId === item.agent &&
+    (item.isolation === 'ephemeral-sandbox'
+      ? meta.ephemeralProfileId === item.agent
+      : meta.ephemeralProfileId === undefined ||
+        meta.ephemeralProfileId === item.agent) &&
     item.ephemeralProfileId ===
       (item.isolation === 'ephemeral-sandbox' ? item.agent : undefined) &&
     meta.isolation === item.isolation
@@ -515,9 +518,7 @@ export async function admitMessage(
       try {
         if (
           peer &&
-          (!item.agent ||
-            item.isolation !== 'ephemeral-sandbox' ||
-            request.currentPeer?.(meta)?.id !== item.agent)
+          (!item.agent || request.currentPeer?.(meta)?.id !== item.agent)
         )
           return reject(denied);
         if (
