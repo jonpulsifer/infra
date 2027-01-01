@@ -144,7 +144,8 @@ class ControlTest(unittest.TestCase):
         obs.update(temperature=7, windSpeed=8)
         self.assertEqual(radio.observation(snapshot, 1001, None)[0][1], 'wind')
 
-    def test_kiosk(self):
+    @unittest.mock.patch('content.active', return_value=None)
+    def test_kiosk(self, active):
         with radio.Kiosk(('127.0.0.1', 0), radio.Request) as server:
             server.player = self.player
             server.kiosk = '127.0.0.1'

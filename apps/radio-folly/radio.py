@@ -393,7 +393,11 @@ def buttons(player):
     while True:
         down = {pin for pin in keys if not gpio.input(pin)}
         for pin in down - held:
-            player.command(keys[pin])
+            try:
+                player.command(keys[pin])
+            except ValueError:
+                # Talk is unavailable during an uninterrupted volume.
+                continue
         held = down
         time.sleep(.075)
 
@@ -470,7 +474,7 @@ if __name__ == '__main__':
     server.kiosk = socket.gethostbyname(KIOSK)
     server.page = (MEDIA / 'index.html').read_bytes()
     server.player = Player()
-    if not Path('/run/radio-folly-standby').exists() and content.active():
+    if content.active() and not Path('/run/radio-folly-standby').exists():
         server.player.command('start')
     for target in (weather, alerts, buttons):
         threading.Thread(target=target, args=(server.player,), daemon=True).start()

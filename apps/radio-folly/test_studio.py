@@ -50,6 +50,30 @@ class StudioTest(unittest.TestCase):
             content.location(root, program['assets'][0]).unlink()
             self.assertIsNone(content.active(root))
 
+    def test_talk_button_during_album_does_not_disable_hardware_keys(self):
+        from types import SimpleNamespace
+        player = radio.Player()
+        with patch('content.active', return_value=manifest()):
+            player.command('album/vol2')
+        hat = SimpleNamespace(BTN_PLAYPAUSE=1, BTN_FASTFWD=2, BTN_REWIND=3,
+                              BTN_VOLUP=4, BTN_VOLDN=5, BTN_ONOFF=6)
+        pins = iter([6, 4, 1])
+        pressed = next(pins)
+        gpio = Mock()
+        gpio.input.side_effect = lambda pin: pin != pressed
+
+        def tick(_):
+            nonlocal pressed
+            pressed = next(pins)
+
+        modules = {'phatbeat': hat, 'RPi': SimpleNamespace(GPIO=gpio), 'RPi.GPIO': gpio}
+        with patch.dict('sys.modules', modules), patch('radio.time.sleep', tick):
+            with self.assertRaises(StopIteration):
+                radio.buttons(player)
+        self.assertEqual(player.volume, 35)
+        self.assertFalse(player.playing)
+        self.assertFalse(player.voice)
+
     def test_availability_and_controls(self):
         player = radio.Player()
         with patch('content.active', return_value=None):

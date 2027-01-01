@@ -48,6 +48,23 @@ class ContentTest(unittest.TestCase):
         with patch('sync_radio.download', self.download):
             return sync_radio.update(self.root)
 
+    def test_release_check_requires_authenticated_current_and_decodable_blobs(self):
+        self.pull()
+        with patch('sync_radio.download', self.download):
+            summary = sync_radio.check(self.root)
+            self.assertEqual((summary['songs'], summary['ads'], summary['dj']), (1, 1, 1))
+            self.assertEqual(len(summary['sha256']), 64)
+            self.program['songsPerBreak'] += 1
+            with self.assertRaises(ValueError):
+                sync_radio.check(self.root)
+            self.program['songsPerBreak'] -= 1
+            path = content.location(self.root, self.program['assets'][0])
+            path.write_bytes(bytes(len(AUDIO)))
+            with self.assertRaises(ValueError):
+                sync_radio.check(self.root)
+        with patch('sync_radio.download', side_effect=OSError), self.assertRaises(OSError):
+            sync_radio.check(self.root)
+
     def test_strict_schema(self):
         for changes in [dict(version=True), dict(stations=[[]]), dict(stations=[['spot'], [], []]),
                         dict(songsPerBreak=0), dict(songsPerBreak=4.0), dict(links={'song': 'spot'}),

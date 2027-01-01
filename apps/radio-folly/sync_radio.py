@@ -1,6 +1,7 @@
 """One authenticated pull, or an offline rollback. Never runs inside the player."""
 
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -68,6 +69,21 @@ def published():
     return program
 
 
+def check(root=ROOT):
+    # Compare the current slot, not a fallback, with a fresh authenticated read.
+    with (root / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        program = published()
+        require(read_state(root)[0] == program and complete(root, program))
+        for item in program['assets']:
+            verify(location(root, item), item)
+        raw = json.dumps(program, sort_keys=True, separators=(',', ':')).encode('utf-8')
+        return dict(sha256=hashlib.sha256(raw).hexdigest(),
+                    songs=sum(a['kind'] == 'music' for a in program['assets']),
+                    wavs=sum(a['format'] == 'wav' for a in program['assets']),
+                    ads=len(program['ads']), dj=sum(a['kind'] == 'dj' for a in program['assets']))
+
+
 def update(root=ROOT, rollback=False):
     with (root / 'lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -108,9 +124,12 @@ def update(root=ROOT, rollback=False):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] not in ([], ['--rollback']):
-        sys.exit('usage: sync_radio.py [--rollback]')
+    if sys.argv[1:] not in ([], ['--rollback'], ['--check']):
+        sys.exit('usage: sync_radio.py [--rollback | --check]')
     try:
+        if sys.argv[1:] == ['--check']:
+            print(json.dumps(check(), sort_keys=True))
+            sys.exit(0)
         changed = update(rollback=len(sys.argv) == 2)
     except (OSError, http.client.HTTPException, ValueError, RecursionError):
         sys.exit('Radio content update failed; check feed, audio and local storage')
