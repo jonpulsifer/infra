@@ -40,6 +40,23 @@ public class WindowsExporterTests
         Assert.Contains(state.Problems, p => p.StartsWith("service runs other collectors"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MsiReleaseRevisionMatchesOnlyTheDeclaredRelease(bool sameRelease)
+    {
+        var system = new FakeSystem();
+        var bundle = Fixtures.Bundle();
+        system.InstallEverything(bundle);
+        var version = Version.Parse(bundle.Policy.WindowsExporter.Version);
+        var patch = sameRelease ? version.Build : version.Build + 1;
+        system.Versions[Paths.ExporterExe(system)] = $"{version.Major}.{version.Minor}.{patch}.1000";
+
+        var state = await new WindowsExporterReconciler(system).ObserveAsync(bundle, CancellationToken.None);
+
+        Assert.Equal(sameRelease, state.Current);
+    }
+
     [Fact]
     public async Task AVPrefixOnTheProductVersionIsNotDrift()
     {

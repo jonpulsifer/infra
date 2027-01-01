@@ -10,7 +10,8 @@ public sealed class WindowsExporterReconciler(ISystem system) : IComponentReconc
         var problems = new List<string>();
 
         var installedVersion = system.FileProductVersion(Paths.ExporterExe(system));
-        var installed = Versions.Matches(installedVersion, policy.Version);
+        var installed = Versions.Matches(installedVersion, policy.Version) ||
+            Versions.Matches(installedVersion, $"{policy.Version}.1000");
         if (!installed)
         {
             problems.Add(installedVersion is null ? "not installed" : $"version {installedVersion}, want {policy.Version}");
