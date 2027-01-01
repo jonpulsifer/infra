@@ -1844,7 +1844,7 @@ describe('profiles', () => {
   test('radio checks the private owner turn, live grant and exact studio principal', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
-    const id = 'disco-studio';
+    const id = 'night-dj';
     const { CHAT_ONLY } = await import('../src/profiles.ts');
     const studio = {
       ...profiles.get('short')!,
@@ -1916,10 +1916,10 @@ describe('profiles', () => {
     await run('revoked');
     expect(count).toBe(1);
   });
-  test('Disco can program from a shared chat only with the active publishing grant', async () => {
+  test('An agent can program from a shared chat only with the active publishing grant', async () => {
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
-    const id = 'disco-studio';
+    const id = 'night-dj';
     const registry = new AgentRegistry([], null);
     const roster = initialRoster();
     roster.entries[id] = {
@@ -1930,11 +1930,13 @@ describe('profiles', () => {
         skills: [],
         tools: ['site_read_files', 'site_write_files'],
         repositories: [{ name: 'example/studio', access: 'read-write' }],
-        radioPublishing: true,
       },
     };
     registry.loadRoster(roster);
-    const profile = registry.profiles.get(id)!;
+    const profile = {
+      ...registry.profiles.get(id)!,
+      radioPublishing: true as const,
+    };
     profiles.set(id, { ...profiles.get('short')!, profile });
     const access = {
       person: {
@@ -1955,7 +1957,7 @@ describe('profiles', () => {
           throw Error('Unexpected approval tool');
         },
         publishingTool: (guard) => ({
-          name: 'radio_folly',
+          name: 'radio_publish',
           description: 'test',
           parameters: { type: 'object', properties: {} } as never,
           execute: async (_, api) => {
@@ -1974,7 +1976,7 @@ describe('profiles', () => {
     const ref = { ...thread(), channel: 'web' as const };
     await built.store.create(ref, id, 'u1', null, { visibility: 'household' });
     const { session } = await opened(built, ref, id);
-    model.script(tool('radio_folly', {}), fauxAssistantMessage('done'));
+    model.script(tool('radio_publish', {}), fauxAssistantMessage('done'));
     const result = await built.brain.prompt(
       session,
       'program',
@@ -1982,7 +1984,7 @@ describe('profiles', () => {
       { ...ASKER, asker: 'u2' },
     );
     expect(result.stopReason).toBe('end_turn');
-    expect(checks).toEqual([true, true]);
+    expect(checks).toEqual([true, false]);
   });
   test('scoped file tools run as the agent only for a direct owner and recheck tool revocation', async () => {
     const model = faux();
@@ -2084,11 +2086,11 @@ describe('profiles', () => {
     expect(seenSites).toEqual(['radio', 'short-agent@kthx.dev:radio']);
   });
   const workspaces = ['empty', 'repository'];
-  test.each(workspaces)('Disco: %s workspace', async (workspace) => {
+  test.each(workspaces)('Publisher: %s workspace', async (workspace) => {
     const withRepo = workspace === 'repository';
     const model = faux();
     const profiles = new Map(profilesFor(model.setup));
-    const id = 'disco-studio';
+    const id = 'night-dj';
     const tools = ['site_read_files', 'site_write_files'];
     const registry = new AgentRegistry([], null);
     const roster = initialRoster();
@@ -2105,7 +2107,10 @@ describe('profiles', () => {
       },
     };
     registry.loadRoster(roster);
-    const profile = registry.profiles.get(id)!;
+    const profile = {
+      ...registry.profiles.get(id)!,
+      radioPublishing: true as const,
+    };
     expect(profile.grants.github).toBe(false);
     expect(profile.githubPolicy?.mode).toBe(withRepo ? 'selected' : 'none');
     profiles.set(id, { ...profiles.get('short')!, profile });
@@ -2163,7 +2168,7 @@ describe('profiles', () => {
       if (step === 'revoked')
         profiles.set(id, {
           ...profiles.get(id)!,
-          profile: { ...profile, privateSiteTools: [] },
+          profile: { ...profile, radioPublishing: undefined },
         });
       model.script(
         tool(

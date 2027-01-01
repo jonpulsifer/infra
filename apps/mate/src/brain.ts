@@ -105,12 +105,7 @@ import {
   sweepable,
 } from './profiles.ts';
 import { CHECKPOINT_GUIDANCE } from './prompt-defaults.ts';
-import {
-  RADIO_PRINCIPAL,
-  RADIO_PROFILE,
-  RADIO_TOOL,
-  type Radio,
-} from './radio.ts';
+import { RADIO_TOOL, type Radio } from './radio.ts';
 import {
   privateRecall,
   RECALL_THREAD_TOOL,
@@ -2526,6 +2521,7 @@ Continue only the interrupted request from the saved conversation. Check the act
         return;
       return access;
     };
+    const ownerLogin = this.identityEmailForRow(profile, row);
     const studio = (
       current: ThreadRow | undefined,
       agent: Profile | undefined,
@@ -2533,9 +2529,9 @@ Continue only the interrupted request from the saved conversation. Check the act
       if (
         !current?.person ||
         !agent?.radio ||
-        current.profile !== RADIO_PROFILE ||
-        agent.id !== RADIO_PROFILE ||
-        authorizationId(agent) !== RADIO_PROFILE ||
+        current.profile !== profile.id ||
+        agent.id !== profile.id ||
+        authorizationId(agent) !== profile.id ||
         current.automationId ||
         current.automationOrigin ||
         current.archived ||
@@ -2549,13 +2545,13 @@ Continue only the interrupted request from the saved conversation. Check the act
         agent.tools.subagents ||
         agent.tools.mcp.length ||
         agent.privateSiteTools?.length ||
-        this.identityEmailForRow(agent, current) !== RADIO_PRINCIPAL
+        this.identityEmailForRow(agent, current) !== ownerLogin
       )
         return false;
       return !!connectorAccess(
         current.person,
         RADIO_TOOL,
-      )?.admin.isScopedAgent?.(RADIO_PROFILE);
+      )?.admin.isScopedAgent?.(profile.id);
     };
     const radio = profile.radio
       ? this.deps.radio?.tool(
@@ -2573,8 +2569,8 @@ Continue only the interrupted request from the saved conversation. Check the act
             ).identity;
             if (
               identity.kind !== 'agent' ||
-              identity.email !== RADIO_PRINCIPAL ||
-              identity.agentId !== RADIO_PROFILE ||
+              identity.email !== ownerLogin ||
+              identity.agentId !== profile.id ||
               identity.automationSlug
             )
               return false;
@@ -2589,6 +2585,7 @@ Continue only the interrupted request from the saved conversation. Check the act
             );
           },
           row,
+          ownerLogin,
           this.deps.audio,
         )
       : undefined;
@@ -2753,14 +2750,13 @@ Continue only the interrupted request from the saved conversation. Check the act
       sites &&
       read &&
       write &&
-      profile.id === RADIO_PROFILE &&
-      this.identityEmailForRow(profile, row) === RADIO_PRINCIPAL &&
-      !row.automationOrigin &&
+      this.canPublish(row, profile) &&
       !row.spaceId
     ) {
       registrations.push(
         siteExportWav(
           sites,
+          ownerLogin,
           () => this.threads.get(row.key)?.executor.env,
           (api, context) => {
             const authorize = guard([read, write], api.conversationId, context);
@@ -2769,9 +2765,9 @@ Continue only the interrupted request from the saved conversation. Check the act
               if (
                 !live ||
                 live.spaceId ||
-                this.identityEmailForRow(profile, live) !== RADIO_PRINCIPAL
+                !this.canPublish(live, this.declaredProfile(live)?.profile)
               )
-                throw Error('Private studio required');
+                throw Error('Private publisher required');
             };
           },
         ),
@@ -2780,28 +2776,48 @@ Continue only the interrupted request from the saved conversation. Check the act
     return [...registrations, ...this.agentActions(row, profile)];
   }
 
+  private canPublish(row: ThreadRow, profile?: Profile): boolean {
+    return !!(
+      profile?.radioPublishing &&
+      !profile.radio &&
+      !profile.personalChat &&
+      profile.id === row.profile &&
+      authorizationId(profile) === profile.id &&
+      !row.automationId &&
+      !row.automationOrigin &&
+      !row.archived
+    );
+  }
+
   private agentActions(row: ThreadRow, profile: Profile): BridgedTool[] {
-    if (
-      !profile.radioPublishing ||
-      profile.radio ||
-      profile.id !== RADIO_PROFILE ||
-      row.automationId ||
-      row.automationOrigin ||
-      this.identityEmailForRow(profile, row) !== RADIO_PRINCIPAL ||
-      !this.deps.radio
-    )
-      return [];
+    if (!this.canPublish(row, profile) || !this.deps.radio) return [];
+    const ownerLogin = this.identityEmailForRow(profile, row);
     return [
-      this.deps.radio.publishingTool((conversation) => async () => {
+      this.deps.radio.publishingTool((conversation) => {
         const turn = this.threads.get(row.key)?.turn;
-        return Boolean(
-          turn &&
-            conversation === ROOT_CONVERSATION_ID &&
+        return async () => {
+          if (!turn || conversation !== ROOT_CONVERSATION_ID) return false;
+          const current = await this.deps.store.get(row.key);
+          const identity = (
+            turn.turnContext ??
+            this.defaultTurnContext(profile, row, turn.asker)
+          ).identity;
+          return !!(
+            current &&
+            current.sessionId === row.sessionId &&
+            current.profile === row.profile &&
+            this.canPublish(current, this.declaredProfile(current)?.profile) &&
+            identity.kind === 'agent' &&
+            identity.agentId === profile.id &&
+            identity.email === ownerLogin &&
+            !identity.automationSlug &&
+            this.threads.get(row.key)?.turn === turn &&
             !turn.stopped &&
             !turn.cancelRequested &&
-            !turn.abandoned,
-        );
-      }),
+            !turn.abandoned
+          );
+        };
+      }, ownerLogin),
     ];
   }
 

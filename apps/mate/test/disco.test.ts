@@ -109,6 +109,7 @@ function studio(mode = '') {
         };
       },
     },
+    'dj-agent@example.test',
     () => sandbox,
     () => async () => {
       if (!authorized) throw Error('revoked');
@@ -129,7 +130,7 @@ test('Disco reads a private worker, passes index zero, verifies all WAV chunks a
   const result = await f.run();
   expect(f.reads).toEqual(
     ['radio-folly', 'preview', 'preview'].map((name) => [
-      'disco-studio-agent@kthx.dev',
+      'dj-agent@example.test',
       name,
       [name === 'preview' ? input.worker : input.filename],
       true,
@@ -151,7 +152,7 @@ test('Disco reads a private worker, passes index zero, verifies all WAV chunks a
   expect(f.writes).toEqual([
     [
       {
-        ownerLogin: 'disco-studio-agent@kthx.dev',
+        ownerLogin: 'dj-agent@example.test',
         principalKind: 'agent',
         role: 'member',
       },

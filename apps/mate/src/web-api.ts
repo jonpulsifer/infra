@@ -65,7 +65,7 @@ import {
   profileIdentities,
   profileTag,
 } from './profiles.ts';
-import { RADIO_PROFILE, RADIO_TOOL, type Radio } from './radio.ts';
+import { RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
 import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
@@ -1296,19 +1296,20 @@ export class WebApi {
     const { row } = access.current;
     const scope = { owner: who.id, thread: row.key };
     const studio = async (): Promise<boolean> => {
-      if (!radio || row.profile !== RADIO_PROFILE) return false;
+      if (!radio) return false;
       const live = await this.audioAccess(who, request, thread);
       if (!live) return false;
       const { actor, current } = live;
       const { admin } = this.deps;
       return !!(
         this.directOwner(actor, request) &&
-        this.profiles.get(RADIO_PROFILE)?.radio &&
+        this.profiles.get(row.profile)?.radio &&
+        current.row.profile === row.profile &&
         sameThreadSession(row, current.row) &&
         current.authorize('reply') &&
         admin &&
         managesConnectors(admin, actor) &&
-        admin.isScopedAgent?.(RADIO_PROFILE) &&
+        admin.isScopedAgent?.(row.profile) &&
         admin.scopedOptions?.(actor).tools.includes(RADIO_TOOL)
       );
     };
@@ -1905,7 +1906,6 @@ export class WebApi {
       ].filter(Boolean);
     return {
       ...catalogue,
-      ...(owner ? { radioConfigured: !!this.deps.radio } : {}),
       agents: catalogue.agents.map((agent) => {
         const profile = this.profiles.get(agent.id);
         if (!profile || profile.personalChat) return agent;
@@ -2030,8 +2030,6 @@ export class WebApi {
               id,
               'Triages pull requests and follows up on failing checks',
             ];
-          if (/^disco[- ]studio$/i.test(name))
-            return [id, 'Creates music and audio clips'];
           const areas = [
             agent?.workspace && 'Works with project files',
             agent?.siteTools && 'Sites',

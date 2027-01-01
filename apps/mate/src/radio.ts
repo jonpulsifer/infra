@@ -167,12 +167,15 @@ export class Radio {
     private reader: () => Promise<string>,
   ) {}
 
-  private async load(requested: z.infer<typeof program>['assets']) {
+  private async load(
+    ownerLogin: string,
+    requested: z.infer<typeof program>['assets'],
+  ) {
     const paths = requested.map((a) => `${a.id}.mp3`);
     const files = paths.length
       ? await this.sites.readFiles(
           {
-            ownerLogin: RADIO_PRINCIPAL,
+            ownerLogin,
             principalKind: 'agent',
             role: 'member',
           },
@@ -211,9 +214,9 @@ export class Radio {
     return { assets, blobs };
   }
 
-  private async household() {
+  private async household(ownerLogin: string) {
     const caller = {
-      ownerLogin: RADIO_PRINCIPAL,
+      ownerLogin,
       principalKind: 'agent',
       role: 'member',
     } as const;
@@ -311,9 +314,9 @@ export class Radio {
     return { manifest, blobs, preview: sha(manifest) };
   }
 
-  private async prepare(plan: z.infer<typeof program>) {
+  private async prepare(ownerLogin: string, plan: z.infer<typeof program>) {
     validate(plan);
-    const { assets, blobs } = await this.load(plan.assets);
+    const { assets, blobs } = await this.load(ownerLogin, plan.assets);
     const manifest = JSON.stringify({ version: 1, ...plan, assets });
     check(Buffer.byteLength(manifest) <= 65536);
     return { manifest, blobs, preview: sha(manifest) };
@@ -332,6 +335,7 @@ export class Radio {
   }
 
   async command(
+    ownerLogin: string,
     args: unknown,
     authorize: () => Promise<boolean>,
     propose?: Studio,
@@ -349,7 +353,7 @@ export class Radio {
     if (input.action === 'listen') {
       check(propose?.person && audio);
       const track = id.parse(input.track);
-      const { blobs } = await this.load([
+      const { blobs } = await this.load(ownerLogin, [
         { id: track, title: track, kind: 'music' },
       ]);
       const [data] = blobs.values();
@@ -374,8 +378,8 @@ export class Radio {
       input.action === 'rollback'
         ? null
         : input.household
-          ? await this.household()
-          : await this.prepare(program.parse(input.program));
+          ? await this.household(ownerLogin)
+          : await this.prepare(ownerLogin, program.parse(input.program));
     if (input.action === 'preview' && candidate)
       return {
         revision,
@@ -408,6 +412,7 @@ export class Radio {
   tool(
     authorize: () => Promise<boolean>,
     studio: Studio,
+    ownerLogin: string,
     audio?: Pick<AudioTakes, 'add'>,
   ): ToolRegistration {
     return {
@@ -422,7 +427,13 @@ export class Radio {
       execute: async (args) => {
         try {
           check(studio.person);
-          const result = await this.command(args, authorize, studio, audio);
+          const result = await this.command(
+            ownerLogin,
+            args,
+            authorize,
+            studio,
+            audio,
+          );
           return { output: [{ type: 'text', text: JSON.stringify(result) }] };
         } catch {
           return {
@@ -441,9 +452,10 @@ export class Radio {
 
   publishingTool(
     guard: (id: ConversationId) => () => Promise<boolean>,
+    ownerLogin: string,
   ): ToolRegistration {
     return {
-      name: RADIO_TOOL,
+      name: 'radio_publish',
       description:
         'Use household=true without program for preview and publish of the approved household catalogue including both volumes. Legacy overlays: program the physical Radio Folly feed using approved radio-folly-inbox MP3 IDs without extensions (2 MiB each, 32 MiB total). Three ordered station lists prepend music to local songs. Links map music IDs to DJ IDs. Read status, preview the complete program, then publish the same program with expected=revision and preview hash. Rollback uses expected=revision. Changes are immediate on the feed, not proof the speaker synced. Check status before retrying.',
       parameters: z.toJSONSchema(publishingRequest, {
@@ -459,6 +471,7 @@ export class Radio {
           !context.abortSignal?.aborted;
         try {
           const result = await this.command(
+            ownerLogin,
             publishingRequest.parse(args),
             authorize,
           );
