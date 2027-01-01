@@ -63,6 +63,10 @@ release() {
   fi
   current=$(snapshot "${files[@]}")
   target=$(sha256sum "${files[@]}")
+  metadata() {
+    if [[ -f $cache/state.json ]]; then sha256sum "$cache/state.json"; else echo "no cache"; fi
+  }
+  before=$(metadata)
   catalogue=''
   if [[ $mode == player ]]; then
     if [[ $(snapshot "${receiver[@]}") != "$(sha256sum "${receiver[@]}")" ]]; then
@@ -82,10 +86,9 @@ release() {
     }
     echo 'Receiver only: install units, enable timer, pull and verify the feed. No player restart.' >&2
   fi
-  metadata() {
-    if [[ -f $cache/state.json ]]; then sha256sum "$cache/state.json"; else echo 'no cache'; fi
+  [[ $(metadata) == "$before" ]] || {
+    echo 'Cache changed during verification. Preview again.' >&2; exit 1
   }
-  before=$(metadata)
   key=$(printf '%s\n' "$mode" "$current" "$target" "$catalogue" "$before" | sha256sum | cut -d' ' -f1)
   if [[ $request != preview && $request != "$key" ]]; then
     echo 'Release changed. Preview again.' >&2
@@ -195,7 +198,6 @@ if [[ $key != preview ]]; then
   jq -e '.voice == "" and .error == "" and .playing == false and (.album // "") == ""' <<<"$state" >/dev/null
   ssh "${ssh_opts[@]}" "$kiosk" 'systemctl is-active cage-tty1 && sudo -n true'
 fi
-# Send the release function and the validated mode and hash to the Pi.
 remote="$(declare -f release); release $mode $key"
 # shellcheck disable=SC2029
 result=$(git archive "$ref" radio.py programming.py meter.py test_radio.py test_meter.py \

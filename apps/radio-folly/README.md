@@ -205,7 +205,7 @@ Keep the inbox private and grant Disco Studio Viewer there. The inbox owner
 pins the reviewed household site generation as a string in `household.json`
 (`{"generation":"123"}`). This pins the whole release, not just `program.json`.
 Do not copy the recordings or publish the inbox. Disco needs read access to
-both sites. Deploy kthx, Crew and the player before publishing.
+both sites. Verify the feed service before publishing. The receiver needs a published catalogue before its first pull.
 
 Preview with `action: "preview", household: true` without a `program` argument.
 Review the manifest, then publish with `action: "publish", household: true`,

@@ -65,6 +65,19 @@ class ContentTest(unittest.TestCase):
         with patch('sync_radio.download', side_effect=OSError), self.assertRaises(OSError):
             sync_radio.check(self.root)
 
+    def test_storage_pressure_preserves_cache_and_other_media(self):
+        other = self.root / ('a' * 64 + '.wav')
+        other.write_bytes(b'unchanged')
+        self.pull()
+        current = (self.root / 'state.json').read_bytes()
+        self.program['assets'][0] = asset('song', 'music', AUDIO + AUDIO)
+        with patch('sync_radio.shutil.disk_usage', return_value=Mock(free=0)):
+            with self.assertRaises(ValueError):
+                self.pull()
+        self.assertEqual((self.root / 'state.json').read_bytes(), current)
+        self.assertEqual(content.active(self.root), manifest())
+        self.assertEqual(other.read_bytes(), b'unchanged')
+
     def test_strict_schema(self):
         for changes in [dict(version=True), dict(stations=[[]]), dict(stations=[['spot'], [], []]),
                         dict(songsPerBreak=0), dict(songsPerBreak=4.0), dict(links={'song': 'spot'}),

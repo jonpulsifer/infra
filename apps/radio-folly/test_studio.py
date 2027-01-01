@@ -37,7 +37,7 @@ class StudioTest(unittest.TestCase):
             self.assertIsNone(content.active(root))
             for item in program['assets']:
                 content.location(root, item).write_bytes(AUDIO)
-            for current in (None, old):
+            for current in (None, old, {'version': 2}):
                 state.write_text(json.dumps([current, program]))
                 self.assertEqual(content.active(root), program)
             state.write_text(json.dumps([program, old]))

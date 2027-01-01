@@ -74,7 +74,6 @@ class CatalogueUnavailable(OSError):
 
 
 def rack_state(state):
-    # Keep filesystem work out of the 100 ms mixing loop.
     program = content.active()
     if not program:
         return dict(state, catalogue=0, volumes=[], songs=0)
@@ -241,7 +240,6 @@ def volume_pcm(rotation, volume_id):
                 raise OSError('catalogue decoder failed')
         finally:
             close(source)
-        # Do not pad a short decoder tail or count pause frames as the next cut.
         remaining = 88200 * volume['pauseAfter'].get(key, 0)
         while remaining:
             size = min(remaining, CHUNK)
@@ -396,7 +394,6 @@ def buttons(player):
             try:
                 player.command(keys[pin])
             except ValueError:
-                # Talk is unavailable during an uninterrupted volume.
                 continue
         held = down
         time.sleep(.075)

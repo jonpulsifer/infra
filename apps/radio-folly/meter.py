@@ -29,9 +29,9 @@ class Meter:
             part = data[start:start + WINDOW * 2]
             rms = 0 if muted else audioop.rms(part, 2)
             with self.clock:
-                start = self.frames
+                first = self.frames
                 self.frames += len(part) // 2
-                self.history.append((start, self.frames, rms))
+                self.history.append((first, self.frames, rms))
 
     def bars(self, pcm=PCM):
         return min(len(COLORS), round(self.rms(pcm) / RMS_PER_LED))
@@ -62,7 +62,6 @@ class Meter:
                 boundary = int(next(line.partition(':')[2] for line in params if line.startswith('boundary:')))
             except (OSError, StopIteration, ValueError):
                 boundary = 0
-            # A wrap cannot put the DAC beyond the last window sent to aplay.
             if self.previous < boundary and self.offset + boundary + frame <= self.frames:
                 self.offset += boundary
             else:

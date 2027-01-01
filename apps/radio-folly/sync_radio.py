@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -70,18 +71,16 @@ def published():
 
 
 def check(root=ROOT):
-    # Compare the current slot, not a fallback, with a fresh authenticated read.
-    with (root / 'lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        program = published()
-        require(read_state(root)[0] == program and complete(root, program))
-        for item in program['assets']:
-            verify(location(root, item), item)
-        raw = json.dumps(program, sort_keys=True, separators=(',', ':')).encode('utf-8')
-        return dict(sha256=hashlib.sha256(raw).hexdigest(),
-                    songs=sum(a['kind'] == 'music' for a in program['assets']),
-                    wavs=sum(a['format'] == 'wav' for a in program['assets']),
-                    ads=len(program['ads']), dj=sum(a['kind'] == 'dj' for a in program['assets']))
+    program = published()
+    require(read_state(root)[0] == program and complete(root, program))
+    for item in program['assets']:
+        verify(location(root, item), item)
+    require(read_state(root)[0] == program and complete(root, program))
+    raw = json.dumps(program, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    return dict(sha256=hashlib.sha256(raw).hexdigest(),
+                songs=sum(a['kind'] == 'music' for a in program['assets']),
+                wavs=sum(a['format'] == 'wav' for a in program['assets']),
+                ads=len(program['ads']), dj=sum(a['kind'] == 'dj' for a in program['assets']))
 
 
 def update(root=ROOT, rollback=False):
@@ -103,6 +102,7 @@ def update(root=ROOT, rollback=False):
             if intact(path, asset) or rollback:
                 verify(path, asset)
             else:
+                require(shutil.disk_usage(str(root)).free >= asset['bytes'] + 128 * 1024 * 1024)
                 save(pending, lambda write: download(asset['sha256'], asset['bytes'], write))
                 verify(pending, asset)
                 if path.exists():

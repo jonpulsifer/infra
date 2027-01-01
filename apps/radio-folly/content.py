@@ -92,7 +92,7 @@ def validate(program):
     return program
 
 
-def read_state(root):
+def read_state(root, recover=False):
     try:
         with (root / 'state.json').open('rb') as handle:
             raw = handle.read(2 * MAX_MANIFEST + 1024)
@@ -101,7 +101,15 @@ def read_state(root):
     require(len(raw) < 2 * MAX_MANIFEST + 1024)
     pair = parse(raw)
     require(isinstance(pair, list) and len(pair) == 2)
-    return [validate(p) if p is not None else None for p in pair]
+    for index, program in enumerate(pair):
+        if program is not None:
+            try:
+                validate(program)
+            except ValueError:
+                if not recover:
+                    raise
+                pair[index] = None
+    return pair
 
 
 def location(root, asset):
@@ -116,7 +124,6 @@ def decoder(path, asset):
 
 @functools.lru_cache(maxsize=384)
 def digest(path, identity):
-    # Polls share one hash until the inode or its contents change.
     total = hashlib.sha256()
     with path.open('rb') as source:
         for part in iter(lambda: source.read(65536), b''):
@@ -146,7 +153,7 @@ def complete(root, program):
 
 def active(root=ROOT):
     try:
-        for program in read_state(root):
+        for program in read_state(root, recover=True):
             if complete(root, program):
                 return program
     except (OSError, ValueError, RecursionError):
