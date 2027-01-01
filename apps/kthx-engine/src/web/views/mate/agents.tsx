@@ -12,7 +12,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import {
   resources,
   ScopePicker,
@@ -48,6 +48,12 @@ import { Options, PromptField } from './crew-studio.tsx';
 import { IdentityEditor } from './identity-editor.tsx';
 import { api } from './lib/api.ts';
 import { modelDisplayName } from './lib/models.ts';
+import {
+  inheritedTools,
+  publicationChoice,
+  publishTool,
+  toggleTool,
+} from './lib/tool-selection.ts';
 import type {
   AgentCatalogue,
   AgentDefinition,
@@ -638,7 +644,7 @@ function AgentEditor({
     baseOffered;
   const siteTools = offered.includes('site_*');
   const fileTool = (name: string) => scopedSites && fileTools.includes(name);
-  const tools = offered.filter((name) => !fileTool(name));
+  const tools = inheritedTools(offered).filter((name) => !fileTool(name));
   const selected = draft.tools ?? tools;
   const siteHint = siteTools
     ? `${draft.siteAccess?.maxRole ?? 'admin'} ceiling`
@@ -654,7 +660,8 @@ function AgentEditor({
     (agent ? agent.mcpPatterns : catalogue.customMcpPatterns) ??
     [];
   const prefixes = new Set([...patterns.map(mcpPrefix), ...privatePrefixes]);
-  const isMcp = (name: string) => prefixes.has(mcpPrefix(name));
+  const isMcp = (name: string) =>
+    name !== publishTool && prefixes.has(mcpPrefix(name));
   const hasMcp = prefixes.size > 0;
   const localTools = tools.filter((name) => !isMcp(name));
   const localSelected = selected.filter(
@@ -1201,11 +1208,12 @@ function AgentEditor({
                             accessTier: nextTier,
                             ...(draft.tools !== null
                               ? {
-                                  tools: draft.tools.filter(
-                                    (name) =>
-                                      nextOffered.includes(name) ||
-                                      nextPatterns.includes(name) ||
-                                      nextPrefixes.has(mcpPrefix(name)),
+                                  tools: draft.tools.filter((name) =>
+                                    name === publishTool
+                                      ? nextTier === 'owner'
+                                      : nextOffered.includes(name) ||
+                                        nextPatterns.includes(name) ||
+                                        nextPrefixes.has(mcpPrefix(name)),
                                   ),
                                 }
                               : {}),
@@ -1233,89 +1241,6 @@ function AgentEditor({
                       change={change}
                     />
                   </Options>
-                  {id === 'disco-studio' &&
-                    (scopedSites || draft.accessTier === 'owner') &&
-                    (catalogue.radioConfigured !== undefined ||
-                      draft.radioPublishing) && (
-                      <Options
-                        icon={ShieldCheck}
-                        title={
-                          settings?.radioPublishing?.label ?? 'Radio publishing'
-                        }
-                        settings="radioPublishing"
-                        hint={draft.radioPublishing ? 'On' : 'Off'}
-                      >
-                        <label className="flex items-center gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={!!draft.radioPublishing}
-                            disabled={
-                              busy ||
-                              catalogue.radioConfigured === undefined ||
-                              (!draft.radioPublishing &&
-                                (!catalogue.radioConfigured ||
-                                  selected.includes('radio_folly')))
-                            }
-                            onChange={({ target }) =>
-                              change({
-                                radioPublishing: target.checked
-                                  ? true
-                                  : undefined,
-                              })
-                            }
-                          />
-                          Publish and roll back the physical radio feed
-                        </label>
-                        {scopedSites &&
-                          draft.radioPublishing &&
-                          versioning &&
-                          catalogue.radioConfigured && (
-                            <button
-                              type="button"
-                              className="rounded border p-2"
-                              disabled={busy}
-                              onClick={() =>
-                                change({
-                                  accessTier: 'owner',
-                                  tools: null,
-                                  repositories:
-                                    !draft.repositories.length &&
-                                    catalogue.repositories?.length === 1 &&
-                                    catalogue.repositories[0]
-                                      ? [
-                                          {
-                                            name: catalogue.repositories[0],
-                                            access: 'read-write',
-                                          },
-                                        ]
-                                      : draft.repositories,
-                                })
-                              }
-                            >
-                              Switch Disco to owner-only access with all owner
-                              tools and grants. Review repository and connector
-                              selections before publishing.
-                            </button>
-                          )}
-                        <p className="text-sm text-muted-foreground">
-                          Anyone who can run Disco Studio in chat can request
-                          changes without further approval, including in shared
-                          chats. Give Disco Viewer access to the private radio
-                          inbox for approved MP3s. Publishing alone grants
-                          neither shell access nor playback controls.
-                        </p>
-                        {catalogue.radioConfigured === false && (
-                          <p className="text-sm">
-                            Configure the radio reader first.
-                          </p>
-                        )}
-                        {selected.includes('radio_folly') && (
-                          <p className="text-sm">
-                            Disable the private approval tool first.
-                          </p>
-                        )}
-                      </Options>
-                    )}
                   <Options
                     icon={ShieldCheck}
                     title="Permissions"
@@ -1478,6 +1403,12 @@ function AgentEditor({
                     <Picker
                       name="Tools"
                       options={localTools}
+                      explicit={publicationChoice(
+                        catalogue.radioConfigured,
+                        activeTier,
+                        scopedSites,
+                        selected,
+                      )}
                       value={draft.tools === null ? null : localSelected}
                       defaults={localTools}
                       onChange={(next) => {
@@ -1652,9 +1583,11 @@ function Picker({
   options,
   value,
   defaults,
+  explicit,
   resetOnly = false,
   onChange,
 }: {
+  readonly explicit?: { name: string; disabled: boolean };
   readonly resetOnly?: boolean;
   readonly name: string;
   readonly options: readonly string[];
@@ -1688,18 +1621,18 @@ function Picker({
         </label>
       )}
       <div className="flex flex-wrap gap-x-4 gap-y-2">
-        {options.map((option) => (
+        {(explicit ? [...options, explicit.name] : options).map((option) => (
           <label className="flex items-center gap-2 text-sm" key={option}>
             <input
               type="checkbox"
               checked={selected.includes(option)}
-              disabled={!resetOnly && value === null}
+              disabled={
+                option === explicit?.name
+                  ? explicit.disabled
+                  : !resetOnly && value === null
+              }
               onChange={(event) =>
-                onChange(
-                  event.target.checked
-                    ? [...selected, option]
-                    : selected.filter((name) => name !== option),
-                )
+                onChange(toggleTool(selected, option, event.target.checked))
               }
             />
             <span className="break-all font-mono text-xs">{option}</span>

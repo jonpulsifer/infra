@@ -425,7 +425,6 @@ export type TeamMemory = {
 };
 
 export type AgentDefinition = {
-  radioPublishing?: true;
   terminalHosts?: {
     host: string;
     access: 'diagnostics' | 'shell' | 'kiosk' | 'radio';
