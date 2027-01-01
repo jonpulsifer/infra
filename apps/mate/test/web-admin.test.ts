@@ -875,6 +875,19 @@ describe('web admin API', () => {
         await expect(
           admin.saveScopedAgent!(owner, id, { prompt: 'replacement' }),
         ).rejects.toThrow();
+        const upgrade = { ...definition, accessTier: 'owner', tools: null };
+        const edit = (login: string, definition: object, expected: number) =>
+          call(endpoint, {
+            login,
+            method: 'POST',
+            body: { action: 'publish', expected, definition },
+          });
+        expect((await edit(ADMIN, upgrade, revision + 1)).status).toBe(403);
+        expect((await edit(login, upgrade, revision + 1)).status).toBe(200);
+        expect(agents.profiles.get(id)?.tools.base).toContain('bash');
+        expect(agents.profiles.get(id)?.radioPublishing).toBe(true);
+        expect((await edit(login, definition, revision + 2)).status).toBe(200);
+        expect(agents.profiles.get(id)?.tools.base).not.toContain('bash');
         expect(agents.profiles.get(id)?.radio).toBeUndefined();
       }
     },
