@@ -12,6 +12,7 @@ import {
   inferredAccessTier,
   isScopedCeiling,
   linksRevision,
+  publishes,
   scopedCapabilities,
   scopedSites,
   scopedVoice,
@@ -37,7 +38,7 @@ import type { PromptSection } from './profile.ts';
 import { lists, type Profile } from './profiles.ts';
 import { DEFAULT_GUARDRAILS, policyDefaults } from './prompt-defaults.ts';
 import type { ProviderHealth } from './provider-health.ts';
-import { RADIO_PROFILE, RADIO_TOOL } from './radio.ts';
+import { PUBLISH_TOOL, RADIO_TOOL } from './radio.ts';
 import {
   DEFAULT_SHAPE,
   runtimesFor,
@@ -470,7 +471,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       return false;
     const d = entry.definition;
     return (
-      !d.radioPublishing &&
+      !publishes(d) &&
       !d.terminalHosts?.length &&
       !d.setup &&
       !d.repositories.length &&
@@ -480,7 +481,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
       (!d.sandboxPool || !!registry?.sandboxPools.includes(d.sandboxPool)) &&
       !!d.tools?.every(
         (name) =>
-          (name === RADIO_TOOL && id === RADIO_PROFILE) ||
+          name === RADIO_TOOL ||
           ['read', 'subagent_*', ...scopedSites, ...scopedVoice].includes(name),
       ) &&
       isDeepStrictEqual(d.skills, [])
@@ -753,10 +754,18 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             const scoped = isScopedCeiling(entry.capabilities);
             return {
               revision: versions.revision,
-              live: registry.editorDefinition(entry.definition, scoped),
+              live: registry.editorDefinition(
+                entry.definition,
+                scoped,
+                entry.capabilities,
+              ),
               history: versions.history.map((item) => ({
                 ...item,
-                definition: registry.editorDefinition(item.definition, scoped),
+                definition: registry.editorDefinition(
+                  item.definition,
+                  scoped,
+                  entry.capabilities,
+                ),
               })),
             };
           },
@@ -931,7 +940,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 throw new AdminError(403, 'Agent cannot be edited here.');
               const existing = roster.entries[id];
               if (
-                existing?.definition.radioPublishing ||
+                publishes(existing?.definition) ||
                 existing?.definition.terminalHosts?.length
               )
                 throw new AdminError(
@@ -948,12 +957,13 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                 turnMinutes,
                 ...fields
               } = parsed.data;
+              if (tools?.includes(PUBLISH_TOOL))
+                throw new AdminError(
+                  403,
+                  'Use the installation owner’s versioned editor for publishing.',
+                );
               const old = existing?.definition;
-              const wantsRadio =
-                id === RADIO_PROFILE &&
-                (tools?.includes(RADIO_TOOL) ||
-                  (!fields.accessTier &&
-                    (!existing || isScopedCeiling(existing.capabilities))));
+              const wantsRadio = tools?.includes(RADIO_TOOL);
               const keepScoped =
                 wantsRadio ||
                 (!fields.accessTier &&
@@ -1126,8 +1136,8 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
               if (roster !== rosterForWrite()) throw conflict();
               if (
                 (definition.terminalHosts?.length ||
-                  definition.radioPublishing ||
-                  roster.entries[id]?.definition.radioPublishing ||
+                  publishes(definition) ||
+                  publishes(roster.entries[id]?.definition) ||
                   roster.entries[id]?.definition.terminalHosts?.length) &&
                 !change?.directOwner
               )
@@ -1135,7 +1145,7 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
                   403,
                   'Use the installation owner’s versioned editor for terminal or radio access.',
                 );
-              if (definition.radioPublishing && !deps.radio)
+              if (publishes(definition) && !deps.radio)
                 throw new AdminError(
                   400,
                   'Configure the physical radio reader before enabling publishing.',

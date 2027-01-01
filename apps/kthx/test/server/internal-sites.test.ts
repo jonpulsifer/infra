@@ -1074,7 +1074,7 @@ test('only editors can import audio; a large household file is served intact', a
       ],
     });
   }
-  const studio = 'disco-studio-agent@kthx.dev';
+  const studio = 'night-show-agent@kthx.dev';
   const recording = () => {
     const request = internalAsk(
       `/api/internal/sites/${name}/files?paths=${path}`,

@@ -12,8 +12,7 @@ import type { AudioTakes } from './web-audio.ts';
 
 type Studio = { key: string; sessionId: string; person: string | null };
 
-export const RADIO_PROFILE = 'disco-studio';
-export const RADIO_PRINCIPAL = 'disco-studio-agent@kthx.dev';
+export const PUBLISH_TOOL = 'radio_publish';
 export const RADIO_TOOL = 'radio_folly';
 const INBOX = 'radio-folly-inbox';
 const id = z.string().regex(/^[a-z][a-z0-9-]{0,47}$/);
@@ -455,7 +454,7 @@ export class Radio {
     ownerLogin: string,
   ): ToolRegistration {
     return {
-      name: 'radio_publish',
+      name: PUBLISH_TOOL,
       description:
         'Use household=true without program for preview and publish of the approved household catalogue including both volumes. Legacy overlays: program the physical Radio Folly feed using approved radio-folly-inbox MP3 IDs without extensions (2 MiB each, 32 MiB total). Three ordered station lists prepend music to local songs. Links map music IDs to DJ IDs. Read status, preview the complete program, then publish the same program with expected=revision and preview hash. Rollback uses expected=revision. Changes are immediate on the feed, not proof the speaker synced. Check status before retrying.',
       parameters: z.toJSONSchema(publishingRequest, {

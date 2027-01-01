@@ -1906,6 +1906,7 @@ export class WebApi {
       ].filter(Boolean);
     return {
       ...catalogue,
+      ...(owner ? { radioConfigured: !!this.deps.radio } : {}),
       agents: catalogue.agents.map((agent) => {
         const profile = this.profiles.get(agent.id);
         if (!profile || profile.personalChat) return agent;

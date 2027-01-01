@@ -1424,6 +1424,13 @@ function AgentEditor({
                       }}
                       resetOnly={hasMcp || scopedSites}
                     />
+                    {selected.includes(publishTool) && (
+                      <p className="text-xs text-muted-foreground">
+                        Anyone who can chat with this agent can change the live
+                        radio feed without further approval. Grant the agent
+                        Viewer access to the source sites separately.
+                      </p>
+                    )}
                     <Picker
                       name="Skills"
                       options={catalogue.skills}

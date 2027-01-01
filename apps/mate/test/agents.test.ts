@@ -1089,3 +1089,45 @@ test('retired skills do not block edits or turn explicit selections into inherit
   ).toEqual([]);
   expect(agents.editorDefinition(empty, false).skills).toBeNull();
 });
+
+test('publishing migrates to an explicit tool and never follows a name or inherited defaults', () => {
+  const registry = new AgentRegistry([], null);
+  const roster = fixtureRoster(
+    {
+      'disco-studio': { ...empty, tools: null },
+      station: {
+        ...empty,
+        accessTier: 'owner',
+        radioPublishing: true,
+        tools: null,
+      },
+    },
+    [],
+  );
+  registry.loadRoster(roster);
+  expect(
+    registry.profiles.get('disco-studio')?.radioPublishing,
+  ).toBeUndefined();
+  const station = registry.catalogue().agents.find((a) => a.id === 'station')!;
+  expect(station.tools).not.toContain('radio_publish');
+  expect(station.definition.tools).toEqual([...station.tools, 'radio_publish']);
+  expect(station.definition.radioPublishing).toBeUndefined();
+  expect(registry.validate('station', station.definition, true)).toBeNull();
+  expect(
+    registry.validate('station', { ...station.definition, tools: [] }, false),
+  ).toMatch(/owner/);
+  expect(
+    registry.validate(
+      'station',
+      { ...station.definition, accessTier: 'member' },
+      true,
+    ),
+  ).not.toBeNull();
+  expect(
+    registry.validate(
+      'station',
+      { ...station.definition, tools: ['radio_publish', 'radio_folly'] },
+      true,
+    ),
+  ).not.toBeNull();
+});

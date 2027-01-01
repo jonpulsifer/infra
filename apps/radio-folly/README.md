@@ -4,9 +4,9 @@
 The household site plays in a browser instead. The two players are independent.
 The radio does not need a kthx session, an ElevenLabs key or a working `phatbeatd`.
 
-## Disco Studio controls
+## Agent controls
 
-Disco Studio can [publish the feed](#one-time-owner-setup) without shell
+An agent with `radio_publish` can [publish the feed](#one-time-owner-setup) without shell
 access. Publishing changes the catalogue, not the software on either Pi.
 Crew no longer has a Terminal access panel or Rex playback tools.
 
@@ -17,8 +17,8 @@ household site.
 
 ### Export a household instrumental
 
-Use the installation owner login in a private web chat with `disco-studio`.
-Enable the scoped site read and write tools. Grant `disco-studio-agent@kthx.dev`
+Use the installation owner login in a private web chat with a publishing agent.
+Enable the scoped site read and write tools. Grant the agent’s identity
 Editor on the household `radio-folly` site and Viewer on the private source.
 
 Ask for one export at a time, for example: “Export `records.js` track 0 from
@@ -208,7 +208,7 @@ speaker, run a command or replace anything in `air/`.
 
 ### Sync the household catalogue
 
-Keep the inbox private and grant Disco Studio Viewer there. The inbox owner
+Keep the inbox private and grant the publisher Viewer there. The inbox owner
 pins the reviewed household site generation as a string in `household.json`
 (`{"generation":"123"}`). This pins the whole release, not just `program.json`.
 Do not copy the recordings or publish the inbox. Disco needs read access to
@@ -237,19 +237,19 @@ MP3 overlay workflow below remains available for older programs.
 2. Jonathan bootstraps the reader and enables the verifier as below.
    No agent needs vault access or an SSH key for this.
 3. Use a private, owner-controlled `radio-folly-inbox` site for approved
-   MP3s. Grant `disco-studio-agent@kthx.dev` Viewer, not Editor, on that site.
+   MP3s. Grant the agent’s identity Viewer, not Editor, on that site.
    Stage the MP3s at the site root with lowercase names like `harbour.mp3`.
    Keep each file within 2 MiB. At 64 kb/s mono, a four-minute song fits.
    Household WAV exports do not enter this inbox automatically.
-4. With the installation owner login, open Agents → Disco Studio → Access.
-   Check who can run `disco-studio` before enabling Radio Folly publishing.
-   Publish the definition. Anyone who can run Disco in chat can request feed
+4. With the installation owner login, open the agent’s Tools & skills.
+   Check who can run the agent before selecting `radio_publish`.
+   Publish the definition. Anyone who can run the agent in chat can request feed
    changes, including in shared chats, without further approval. Delegated
    tasks and schedules cannot publish. The permission grants no shell,
    playback control or private listening. The separate private approval
    tool and direct publishing cannot be enabled together. To require review
    instead, leave publishing off and select `radio_folly` as the sole tool
-   on `disco-studio` without other grants. Review each proposal in the
+   on a scoped agent without other grants. Review each proposal in the
    private owner chat’s audio panel within 30 minutes.
 5. Install the player code with the normal preview and approved release above.
    Install `radio-content.service` and
@@ -295,7 +295,7 @@ confirm the Secret disappears and roll Crew again through Git.
 
 ### Programming and verification
 
-Use `radio_folly` with `action: "status"` for the feed revision, or
+Use `radio_publish` (or `radio_folly` for private approval) with `action: "status"` for the feed revision, or
 `action: "preview"` with a complete `program`, for example:
 
 ```json

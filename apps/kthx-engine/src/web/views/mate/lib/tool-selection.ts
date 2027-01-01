@@ -10,7 +10,6 @@ export function publicationChoice(
   scoped: boolean,
   selected: readonly string[],
 ) {
-  // Only the installation owner receives this catalogue field.
   if (configured === undefined || (!scoped && tier !== 'owner')) return;
   return {
     name: publishTool,

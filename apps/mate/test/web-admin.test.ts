@@ -234,6 +234,7 @@ describe('web admin API', () => {
       radio?: boolean;
       owner?: boolean;
       fixtureAgents?: boolean;
+      scopedFixture?: string;
       chatProfiles?: AdminControlDeps['chatProfiles'];
       agentRemoval?: AdminControlDeps['agentRemoval'];
       sandboxInventory?: WebCore['sandboxInventory'];
@@ -345,6 +346,20 @@ describe('web admin API', () => {
     }
     if (!options.fixtureAgents && !(await settingsStore.readAll()).agentRoster)
       await settingsStore.write('agentRoster', fixtureRoster({}, []));
+    if (options.scopedFixture) {
+      const roster = fixtureRoster({}, []);
+      roster.entries[options.scopedFixture] = {
+        capabilities: scopedCapabilities(),
+        definition: {
+          prompt: '',
+          tools: ['read', 'subagent_*'],
+          skills: [],
+          repositories: [],
+          setup: '',
+        },
+      };
+      await settingsStore.write('agentRoster', roster);
+    }
     const loaded = await settings.load(true);
     if (loaded.agentRoster) agents.loadRoster(loaded.agentRoster);
     account = new ChatgptAccount({
@@ -833,14 +848,14 @@ describe('web admin API', () => {
   });
 
   test.each([false, true])(
-    'only a versioned owner edit enables direct Disco publishing (reader: %s)',
+    'only a versioned owner edit enables explicit publishing (reader: %s)',
     async (radio) => {
       const { admin, call, people, agents } = await mount({
         owner: true,
         radio,
       });
       const owner = people.get('jo')!;
-      const id = 'disco-studio';
+      const id = 'night-show';
       await admin.saveScopedAgent!(owner, id, {
         tools: [],
         readonlySubagents: false,
@@ -850,7 +865,10 @@ describe('web admin API', () => {
       const { revision, live } = (await (
         await call(endpoint, { login })
       ).json()) as { revision: number; live: object };
-      const definition = { ...live, radioPublishing: true };
+      const definition = { ...live, tools: ['radio_publish'] };
+      await expect(
+        admin.saveScopedAgent!(owner, id, { tools: ['radio_publish'] }),
+      ).rejects.toMatchObject({ status: 403 });
       const publish = (login: string) =>
         call(endpoint, {
           login,
@@ -875,7 +893,11 @@ describe('web admin API', () => {
         await expect(
           admin.saveScopedAgent!(owner, id, { prompt: 'replacement' }),
         ).rejects.toThrow();
-        const upgrade = { ...definition, accessTier: 'owner', tools: null };
+        const upgrade = {
+          ...definition,
+          accessTier: 'owner',
+          tools: ['bash', 'radio_publish'],
+        };
         const edit = (login: string, definition: object, expected: number) =>
           call(endpoint, {
             login,
@@ -897,7 +919,8 @@ describe('web admin API', () => {
     const person = people.get('jo')!;
     const save = (name: string, tools: string[], readonlySubagents = false) =>
       admin.saveScopedAgent!(person, name, { tools, readonlySubagents });
-    await expect(save('another', ['radio_folly'])).rejects.toThrow();
+    await save('another', ['radio_folly']);
+    expect(agents.profiles.get('another')?.radio).toBe(true);
     await expect(
       save('disco-studio', ['radio_folly', 'read']),
     ).rejects.toThrow();
@@ -917,6 +940,7 @@ describe('web admin API', () => {
     const { admin, people, settings } = await mount({
       owner: true,
       mcpInventory: [voice],
+      scopedFixture: 'disco-studio',
     });
     const person = people.get('jo')!;
     await admin.saveScopedAgent!(person, 'disco-studio', { prompt: 'Music' });
@@ -980,6 +1004,7 @@ describe('web admin API', () => {
     const { admin, people, settings, agents, threads, log } = await mount({
       owner: true,
       mcpInventory: inventory,
+      scopedFixture: 'disco-studio',
       agentRemoval: {
         busy: () => false,
         scheduled: async () => false,
