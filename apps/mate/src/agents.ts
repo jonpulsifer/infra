@@ -530,15 +530,6 @@ export function isScopedCeiling(value: Capabilities) {
     isDeepStrictEqual(normalize(value), normalize(base))
   );
 }
-export function editorDefinition(
-  definition: AgentDefinition,
-  scoped: boolean,
-): AgentDefinition {
-  if (!scoped || !definition.siteAccess) return definition;
-  const { siteAccess: _, ...editable } = definition;
-  return editable;
-}
-
 export const scopedSites = [
   'site_read_files',
   'site_create',
@@ -1354,8 +1345,7 @@ export class AgentRegistry {
       const { mcpPatterns, privateMcpPrefixes: privatePrefixes } =
         this.mcpAccess(templateWithConnectors, id === roster.defaultAgent);
       const skills =
-        definition.skills?.filter((name) => this.skills.includes(name)) ??
-        (deployment ? null : []);
+        this.availableSkills(definition) ?? (deployment ? null : []);
       const workspace = deployment
         ? undefined
         : {
@@ -1491,6 +1481,24 @@ export class AgentRegistry {
         };
       });
   }
+  private availableSkills(definition: AgentDefinition) {
+    return (
+      definition.skills?.filter((name) => this.skills.includes(name)) ?? null
+    );
+  }
+
+  editorDefinition(
+    definition: AgentDefinition,
+    scoped: boolean,
+  ): AgentDefinition {
+    const editable = {
+      ...definition,
+      skills: this.availableSkills(definition),
+    };
+    if (scoped) delete editable.siteAccess;
+    return editable;
+  }
+
   catalogue(): AgentCatalogue {
     const ownerCap = ownerCapabilities();
     const memberCap = memberCapabilities();
@@ -1521,7 +1529,7 @@ export class AgentRegistry {
                 : undefined,
             requiredFor: this.requiredFor(id),
             inheritedEngineRole: 'viewer',
-            definition: editorDefinition(definition, scoped),
+            definition: this.editorDefinition(definition, scoped),
             tools: toolsFor(capabilities),
             ...this.mcpAccess(capabilities, id === this.defaultAgent()),
             ...(scoped

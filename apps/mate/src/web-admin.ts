@@ -9,7 +9,6 @@ import {
   agentEntry,
   capabilitiesForTier,
   checkBlockPins,
-  editorDefinition,
   inferredAccessTier,
   isScopedCeiling,
   linksRevision,
@@ -754,10 +753,10 @@ export function createAdminControl(deps: AdminControlDeps): AdminControl {
             const scoped = isScopedCeiling(entry.capabilities);
             return {
               revision: versions.revision,
-              live: editorDefinition(entry.definition, scoped),
+              live: registry.editorDefinition(entry.definition, scoped),
               history: versions.history.map((item) => ({
                 ...item,
-                definition: editorDefinition(item.definition, scoped),
+                definition: registry.editorDefinition(item.definition, scoped),
               })),
             };
           },
