@@ -22,7 +22,7 @@ import { discordCallRef } from './discord-call.ts';
 import { GithubApp } from './github-app.ts';
 import type { Routes } from './http.ts';
 import { PersonalInstructions, PostgresInstructions } from './instructions.ts';
-import { Kube, type KubeConfig, tokenRequestCredentials } from './kube.ts';
+import { Kube, type KubeConfig } from './kube.ts';
 import { type KubeExecutorDeps, WORKSPACE } from './lease.ts';
 import { createFileLeetifyClient } from './leetify.ts';
 import { resolvePrincipalLimits } from './limits.ts';
@@ -49,19 +49,18 @@ import { lists, type Profile, validateProfiles } from './profiles.ts';
 
 import { Radio } from './radio.ts';
 import { PostgresRecallSource } from './recall.ts';
+import { RemoteHands } from './remote-hands.ts';
 import { fileImage } from './sandbox-image.ts';
-import {
-  type PoolExecutor,
-  PooledExecutor,
-  PoolMetricsAggregator,
-  scopedPoolMetrics,
-} from './sandbox-pools.ts';
 import { DEFAULT_SHAPE, runtimesFor, usableShape } from './sandbox-shape.ts';
 import {
-  type ExecutorLayout,
-  KubeExecutor,
-  SPARE_SWEEP_MS,
-} from './sandboxes.ts';
+  type PoolExecutor,
+  PoolMetricsAggregator,
+  scopedPoolMetrics,
+} from './sandbox-types.ts';
+import {
+  SANDBOX_TOKEN_BROKER_PATH,
+  SandboxdExecutor,
+} from './sandboxd-executor.ts';
 import { PostgresScopedMemory, readMemoryPreview } from './scoped-memory.ts';
 import { SessionStreams } from './session-stream.ts';
 import {
@@ -94,12 +93,21 @@ import {
   PostgresTurnTraceStore,
 } from './store.ts';
 import { opencodeRetired as isOpencodeRetired } from './stored-model.ts';
-import { SubstrateApi } from './substrate-api.ts';
-import { SubstrateExecutor } from './substrate-sandboxes.ts';
 import { readerTalosconfig } from './talosconfig.ts';
+import {
+  MemoryTeamStore,
+  PostgresTeamStore,
+  type TeamStore,
+} from './team-store.ts';
 import type { ThreadStore, TurnTraceStore } from './thread-store.ts';
 import { ThreadTopics, titleRouting, topicModel } from './thread-topic.ts';
 import { DRAIN_MS, Threads, type ThreadsDeps } from './threads.ts';
+import {
+  ALERTMANAGER_HOOK_PATH,
+  GITHUB_HOOK_PATH,
+  handleAlertmanagerWebhook,
+  handleGithubWebhook,
+} from './triggers.ts';
 import { PostgresTurnMeterStore, TurnMeter } from './turn-meter.ts';
 import type { VoiceWorkDeps } from './voice.ts';
 import { DEFAULT_VOICE_PERSONA, modelVoiceLane } from './voice-lane.ts';
@@ -115,6 +123,7 @@ import { AudioTakes } from './web-audio.ts';
 import { MemoryWebStore, PostgresWebStore } from './web-store.ts';
 
 const DAY_MS = 86_400_000;
+const SPARE_SWEEP_MS = 5 * 60_000;
 export const RETENTION_SWEEP_MS = 3_600_000;
 const PREFLIGHT_MS = 15 * 60_000;
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -133,7 +142,7 @@ export interface CrewTuning {
   readonly executor?: Pick<
     KubeExecutorDeps,
     'ttlMs' | 'readyTimeoutMs' | 'goneTimeoutMs'
-  > & { readonly layout?: ExecutorLayout };
+  >;
   readonly drainMs?: number;
   readonly githubApiBase?: string;
 }
@@ -174,7 +183,9 @@ interface Chatgpt {
 interface Running {
   threadStore: ThreadStore;
   threads: Threads;
-  executor: PoolExecutor | PooledExecutor;
+  executor: PoolExecutor;
+  remoteHands: RemoteHands;
+  teamStore: TeamStore;
   executorReady: Promise<boolean>;
   brain: PiBrain;
   mcp: McpBridge | null;
@@ -361,24 +372,6 @@ export class Crew {
       fallbackChoices,
       capabilities,
     } = catalog;
-    const peerEntries: {
-      peer: NonNullable<Config['peerSandboxes']>[number];
-      ca: string;
-    }[] = [];
-    for (const peer of config.peerSandboxes ?? []) {
-      try {
-        peerEntries.push({
-          peer,
-          ca: await Bun.file(peer.caFile).text(),
-        });
-      } catch (error) {
-        log.error('the peer sandbox CA could not be read', {
-          pool: peer.name,
-          caFile: peer.caFile,
-          error: plain(error),
-        });
-      }
-    }
     const poolOverviews: SandboxPoolOverview[] = [
       {
         name: sandbox.kubeContext,
@@ -388,18 +381,15 @@ export class Crew {
         mirror: sandbox.checkoutMirror,
         runtimes: runtimesFor(sandbox),
       },
-      ...peerEntries.map(({ peer }) => ({
-        name: peer.name,
-        primary: false,
-        spares: peer.sandbox.spares,
-        egressBandwidth: peer.sandbox.egressBandwidth ?? null,
-        mirror: peer.sandbox.checkoutMirror,
-        runtimes: runtimesFor(peer.sandbox),
-      })),
     ];
     const poolNames = poolOverviews.map((pool) => pool.name);
+    const hasMcp = Boolean(
+      brainConfig.mcp ||
+        brainConfig.mcpServers?.weatherUrl ||
+        brainConfig.mcpServers?.kthxUrl,
+    );
     const oauth =
-      brainConfig.mcp && brainConfig.elevenLabsMcp && db.sql
+      hasMcp && brainConfig.elevenLabsMcp && db.sql
         ? new McpOAuth(elevenLabs, postgresGrant(db.sql, elevenLabs.name))
         : null;
     const readOnlyPrefixes = () => [
@@ -571,8 +561,7 @@ export class Crew {
     const objects = sandbox.snapshots?.s3
       ? new S3SnapshotObjectStore(sandbox.snapshots.s3)
       : undefined;
-    const { layout, ...executorTuning } = tuning?.executor ?? {};
-    const hasPeers = peerEntries.length > 0;
+    const { ...executorTuning } = tuning?.executor ?? {};
     const poolMetrics = new PoolMetricsAggregator(metrics);
     const wakeStore = db.sql ? new PostgresWakeStore(db.sql) : null;
     const sharedExecutorDeps = {
@@ -617,92 +606,52 @@ export class Crew {
       talosconfig: await this.readTalosconfig(config.talosconfigFile),
       ...executorTuning,
     };
-    const primaryExecutor: PoolExecutor =
-      sandbox.backend === 'substrate' && sandbox.substrate
-        ? new SubstrateExecutor({
-            ...sharedExecutorDeps,
-            substrate: new SubstrateApi({
-              apiUrl: sandbox.substrate.apiUrl,
-              caFile: sandbox.substrate.caFile,
-              tokenFile: sandbox.substrate.tokenFile,
-            }),
-            substrateConfig: sandbox.substrate,
-            kube,
-            config: sandbox,
-            clusterName: sandbox.kubeContext,
-            shape: () => usableShape(settings.get().sandboxShape, ['gvisor']),
-            metrics: scopedPoolMetrics(
-              metrics,
-              sandbox.kubeContext,
-              true,
-              poolMetrics,
-            ),
-            clusterCa: this.edges.kube.ca ?? null,
-          })
-        : new KubeExecutor(
-            {
-              ...sharedExecutorDeps,
-              kube,
-              config: sandbox,
-              clusterName: sandbox.kubeContext,
-              reconcileThreads: !hasPeers,
-              shape: () =>
-                usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
-              metrics: scopedPoolMetrics(
-                metrics,
-                sandbox.kubeContext,
-                true,
-                poolMetrics,
-              ),
-              ...(objects ? { objects } : {}),
-              clusterCa: this.edges.kube.ca ?? null,
-            },
-            layout,
-          );
-    const peerExecutors = new Map<string, PoolExecutor>();
-    for (const { peer, ca } of peerEntries) {
-      const peerKube = new Kube({
-        server: peer.apiUrl,
-        namespace: peer.sandbox.namespace ?? 'mate',
-        ca,
-        credentials: tokenRequestCredentials(
-          kube,
-          kube.namespace,
-          peer.serviceAccount,
-        ),
-      });
-      peerExecutors.set(
-        peer.name,
-        new KubeExecutor(
-          {
-            ...sharedExecutorDeps,
-            kube: peerKube,
-            tokenKube: kube,
-            tokenNamespace: kube.namespace,
-            clusterName: peer.name,
-            reconcileThreads: false,
-            config: peer.sandbox,
-            clusterCa: ca,
-            shape: () =>
-              usableShape(
-                settings.get().sandboxShape,
-                runtimesFor(peer.sandbox),
-              ),
-            metrics: scopedPoolMetrics(metrics, peer.name, false, poolMetrics),
-          },
-          layout,
-        ),
-      );
-    }
-    const executor = hasPeers
-      ? new PooledExecutor({
-          primaryName: sandbox.kubeContext,
-          primary: primaryExecutor,
-          peers: peerExecutors,
-          defaultPool: () => settings.get().sandboxPool,
-          log,
-        })
-      : primaryExecutor;
+    const executor = new SandboxdExecutor({
+      ...sharedExecutorDeps,
+      kube,
+      config: sandbox,
+      clusterName: sandbox.kubeContext,
+      shape: () =>
+        usableShape(settings.get().sandboxShape, runtimesFor(sandbox)),
+      metrics: scopedPoolMetrics(
+        metrics,
+        sandbox.kubeContext,
+        true,
+        poolMetrics,
+      ),
+      ...(objects ? { objects } : {}),
+      clusterCa: this.edges.kube.ca ?? null,
+    });
+    const remoteHands = new RemoteHands(config.remoteHosts ?? []);
+    const teamStore: TeamStore = db.sql
+      ? new PostgresTeamStore(db.sql)
+      : new MemoryTeamStore();
+    this.edges.routes?.set(SANDBOX_TOKEN_BROKER_PATH, (request) =>
+      executor.handleTokenBrokerRequest(request),
+    );
+    let wakeTeamAgent:
+      | ((
+          targetAgentId: string,
+          prompt: string,
+          threadKeyHint?: string | null,
+        ) => Promise<void>)
+      | null = null;
+    this.edges.routes?.set(ALERTMANAGER_HOOK_PATH, (request) =>
+      handleAlertmanagerWebhook(request, {
+        store: teamStore,
+        token: config.teamWebhookToken,
+        onWake: ({ targetAgentId, task, prompt }) =>
+          wakeTeamAgent?.(targetAgentId, prompt, task.threadKey),
+      }),
+    );
+    this.edges.routes?.set(GITHUB_HOOK_PATH, (request) =>
+      handleGithubWebhook(request, {
+        store: teamStore,
+        token: config.teamWebhookToken,
+        onWake: ({ targetAgentId, task, prompt }) =>
+          wakeTeamAgent?.(targetAgentId, prompt, task.threadKey),
+      }),
+    );
     const inherited: ThreadRef[] = [];
     const executorReady = settingsReady.then(async (loaded) => {
       if (this.stopping || !loaded.agentRoster) return false;
@@ -860,6 +809,18 @@ export class Crew {
       metrics,
       meter,
       analytics,
+      remoteHands,
+      team: {
+        store: teamStore,
+        executor,
+        remoteHands,
+        onWake: ({ targetAgentId, task, message }) =>
+          wakeTeamAgent?.(
+            targetAgentId,
+            `[Team message from ${message.author}${task ? ` on ${task.id} (${task.title})` : ''}]\n\n${message.body}`,
+            task?.threadKey,
+          ),
+      },
       ...tuning?.brain,
     });
     const chatgpt = credentials
@@ -910,6 +871,35 @@ export class Crew {
     });
     streams.setBusy((key) => webBusy(threads, key));
     wakes.bind(threads);
+    wakeTeamAgent = async (targetAgentId, prompt, existingKey) => {
+      const targetProfile = agents.profiles.get(targetAgentId);
+      const ownerId = channels.web?.people.ids
+        ? [...channels.web.people.ids].find(
+            (id) => channels.web?.people.get(id)?.tier === 'owner',
+          )
+        : undefined;
+      if (!targetProfile || !ownerId) return;
+      const threadId = existingKey?.startsWith('web:')
+        ? existingKey.slice('web:'.length)
+        : crypto.randomUUID();
+      const ref = webRef(threadId);
+      await threadStore.create(ref, targetProfile.id, ownerId);
+      const msg = await webMessages.add(threadId, {
+        role: 'user',
+        author: ownerId,
+        text: prompt,
+      });
+      await threads.onMessage({
+        channel: 'web',
+        id: msg.id,
+        chat: ref.chat,
+        threadId,
+        authorId: ownerId,
+        authorIsBot: false,
+        content: prompt,
+        mentionsMe: false,
+      });
+    };
     const { titleChoices, titleModelOrder } = titleRouting(availableWebModels);
     const automationStore = db.sql
       ? new PostgresAutomationStore(db.sql, config.identityDomain)
@@ -1058,6 +1048,9 @@ export class Crew {
         leetify,
         artifacts,
         members,
+        teamStore,
+        onTeamWake: ({ targetAgentId, task, prompt }) =>
+          wakeTeamAgent?.(targetAgentId, prompt, task.threadKey),
         streams,
         traces,
         subagents: {
@@ -1273,6 +1266,8 @@ export class Crew {
       threadStore,
       threads,
       executor,
+      remoteHands,
+      teamStore,
       executorReady,
       brain,
       mcp,
@@ -1376,6 +1371,7 @@ export class Crew {
       .drain(tuning?.drainMs ?? DRAIN_MS)
       .catch((error) => log.warn('drain failed', { error: plain(error) }));
     await executor.shutdown();
+    running.remoteHands.close();
     chatgpt?.keeper.stop();
     await chatgpt?.account.stop();
     try {
@@ -1458,39 +1454,76 @@ export class Crew {
 
   private openMcp(oauth: McpOAuth | null): McpBridge | null {
     const { config, clock, log, metrics } = this.edges;
-    const gateway = config.brain.mcp;
-    if (!gateway) return null;
     const domain = config.identityDomain ?? 'kthx.dev';
-    log.info('gateway mcp on', { url: gateway.url });
-    const bridge = createMcpBridge({
-      name: 'gateway',
-      prefix: '',
-      url: gateway.url,
-      ...(gateway.tokenFile ? { tokenFile: gateway.tokenFile } : {}),
-      discoveryHeaders: {
-        'X-Kthx-Owner-Login': `mate@${domain}`,
-        'X-Kthx-Principal-Kind': 'agent',
-        'X-Kthx-Engine-Role': 'none',
-        'X-Kthx-Engine-Discovery': '1',
-      },
-      log,
-      clock,
-      metrics,
-    });
-    const combined = oauth
-      ? combineMcp([
-          bridge,
-          createMcpBridge({
-            name: elevenLabs.name,
-            prefix: 'elevenlabs_',
-            url: elevenLabs.resource,
-            oauth,
-            log,
-            clock,
-            metrics,
-          }),
-        ])
-      : bridge;
+    const discoveryHeaders = {
+      'X-Kthx-Owner-Login': `mate@${domain}`,
+      'X-Kthx-Principal-Kind': 'agent',
+      'X-Kthx-Engine-Role': 'none',
+      'X-Kthx-Engine-Discovery': '1',
+    };
+    const bridges: McpBridge[] = [];
+    const direct = config.brain.mcpServers;
+    if (direct?.weatherUrl) {
+      log.info('direct weather mcp on', { url: direct.weatherUrl });
+      bridges.push(
+        createMcpBridge({
+          name: 'weather',
+          prefix: 'weather_',
+          url: direct.weatherUrl,
+          log,
+          clock,
+          metrics,
+        }),
+      );
+    }
+    if (direct?.kthxUrl) {
+      log.info('direct kthx mcp on', { url: direct.kthxUrl });
+      bridges.push(
+        createMcpBridge({
+          name: 'kthx',
+          prefix: 'kthx_',
+          url: direct.kthxUrl,
+          ...(direct.kthxTokenFile ? { tokenFile: direct.kthxTokenFile } : {}),
+          tokenHeader: 'x-kthx-proxy-auth',
+          discoveryHeaders,
+          log,
+          clock,
+          metrics,
+        }),
+      );
+    }
+    if (bridges.length === 0 && config.brain.mcp) {
+      log.info('gateway mcp on', { url: config.brain.mcp.url });
+      bridges.push(
+        createMcpBridge({
+          name: 'gateway',
+          prefix: '',
+          url: config.brain.mcp.url,
+          ...(config.brain.mcp.tokenFile
+            ? { tokenFile: config.brain.mcp.tokenFile }
+            : {}),
+          discoveryHeaders,
+          log,
+          clock,
+          metrics,
+        }),
+      );
+    }
+    if (oauth) {
+      bridges.push(
+        createMcpBridge({
+          name: elevenLabs.name,
+          prefix: 'elevenlabs_',
+          url: elevenLabs.resource,
+          oauth,
+          log,
+          clock,
+          metrics,
+        }),
+      );
+    }
+    if (bridges.length === 0) return null;
+    const combined = bridges.length === 1 ? bridges[0]! : combineMcp(bridges);
     combined.start();
     return combined;
   }

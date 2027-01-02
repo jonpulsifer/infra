@@ -46,6 +46,6 @@ rules:
       - cilium.io
       - gateway.networking.k8s.io
       - postgresql.cnpg.io
-      - ate.dev
+      - agents.x-k8s.io
     resources: ["*"]
     verbs: [get, list, watch]

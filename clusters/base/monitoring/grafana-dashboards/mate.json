@@ -494,7 +494,7 @@
       "id": 9,
       "type": "timeseries",
       "title": "Sandbox mints per hour, by result",
-      "description": "mint-failed is the Sandbox never going Ready; connect-failed is a Ready pod whose mate-hands would not answer, or answered in an older protocol. Either leaves the turn's tool calls failing.",
+      "description": "mint-failed is the Sandbox never going Ready; connect-failed is a Ready pod whose sandboxd would not answer, or answered in an older protocol. Either leaves the turn's tool calls failing.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -872,7 +872,7 @@
       "id": 19,
       "type": "timeseries",
       "title": "Time to connected hands",
-      "description": "The rest of the first tool call's wait: the `pods/exec` stream opening, then the mate-hands hello. Paid once per turn that runs a tool, on a reused sandbox too.",
+      "description": "The rest of the first tool call's wait: the sandbox pod becoming reachable, then the sandboxd health check and credential stamp. Paid once per turn that runs a tool, on a reused sandbox too.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1058,7 +1058,7 @@
       "id": 22,
       "type": "timeseries",
       "title": "Tool calls per hour, by tool and result",
-      "description": "Each tool call the model made, by tool and whether it returned an error. bash, read, write and edit run in the sandbox through mate-hands; kthx is every bridged kthx_* tool. A climb in errors on one tool is that tool, not the model.",
+      "description": "Each tool call the model made, by tool and whether it returned an error. bash, read, write and edit run in the sandbox through sandboxd; kthx is every bridged kthx_* tool. A climb in errors on one tool is that tool, not the model.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1126,7 +1126,7 @@
       "id": 23,
       "type": "timeseries",
       "title": "Hands call latency p95, by method",
-      "description": "How long each mate-hands method takes to answer, at the 95th percentile. exec is the command itself and can run for minutes; the file methods are a round trip into the sandbox and should stay well under a second.",
+      "description": "How long each sandboxd method takes to answer, at the 95th percentile. exec is the command itself and can run for minutes; the file methods are a round trip into the sandbox and should stay well under a second.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1414,8 +1414,8 @@
     {
       "id": 26,
       "type": "timeseries",
-      "title": "MCP gateway up",
-      "description": "1 while mate holds a tool listing from agentgateway, 0 while it retries. No series means MATE_MCP_URL is unset and the agent has no gateway MCP tools.",
+      "title": "MCP servers up",
+      "description": "1 while mate holds a tool listing from configured direct MCP servers, 0 while it retries.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

@@ -238,8 +238,8 @@ describe('crew chart modes', () => {
       'app.kubernetes.io/name': 'crew',
       'app.kubernetes.io/component': 'assistant',
     });
-    expect(netpol.spec.ingress).toHaveLength(4);
-    expect(netpol.spec.egress).toHaveLength(15);
+    expect(netpol.spec.ingress).toHaveLength(5);
+    expect(netpol.spec.egress).toHaveLength(16);
 
     const voiceNetpol = one(objects, 'CiliumNetworkPolicy', 'crew-voice');
     expect(voiceNetpol.spec.ingress).toHaveLength(1);

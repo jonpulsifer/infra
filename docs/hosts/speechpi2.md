@@ -27,4 +27,4 @@ Reach it at `speechpi2.lolwtf.ca` as `pi`. `terraform/network/unifi/folly/client
 
 ## Quirks
 
-- The [AIY button example](https://github.com/homelab-ng/aiyprojects-raspbian/blob/aiyprojects/src/examples/button_led.py) shows the hardware controls. [Connect Mate](../runbooks/connect-mate-to-speechpi2.md) describes the `apps/speechpi2/` client. The live Pi runs `speech.service`.
+- The [AIY button example](https://github.com/homelab-ng/aiyprojects-raspbian/blob/aiyprojects/src/examples/button_led.py) shows the hardware controls. The live Pi runs `speech.service`.

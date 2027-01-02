@@ -113,8 +113,9 @@ spec:
             - {port: "8080", protocol: TCP}
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: agentgateway
-            app.kubernetes.io/name: agentgateway
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/name: crew
+            app.kubernetes.io/component: assistant
         - matchLabels:
             io.kubernetes.pod.namespace: tailscale
       toPorts:

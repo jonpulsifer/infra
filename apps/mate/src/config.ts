@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { TTL_MS } from './lease.ts';
 import { LEETIFY_API_DEFAULT } from './leetify.ts';
 import type { ProxyAuthConfig } from './oidc.ts';
+import { parseRemoteHosts, type RemoteHost } from './remote-hands.ts';
 import type { KthxSitesConfig } from './site-tools.ts';
 import {
   parseVoicesEnv,
@@ -28,12 +29,10 @@ export interface McpGatewayConfig {
   readonly tokenFile: string | null;
 }
 
-export interface PeerSandboxConfig {
-  readonly name: string;
-  readonly apiUrl: string;
-  readonly caFile: string;
-  readonly serviceAccount: string;
-  readonly sandbox: SandboxConfig;
+export interface DirectMcpServersConfig {
+  readonly weatherUrl: string | null;
+  readonly kthxUrl: string | null;
+  readonly kthxTokenFile: string | null;
 }
 
 export interface Config {
@@ -49,7 +48,7 @@ export interface Config {
   readonly maxSandboxes: number | null;
   readonly port: number;
   readonly sandbox: SandboxConfig;
-  readonly peerSandboxes?: readonly PeerSandboxConfig[];
+  readonly remoteHosts?: readonly RemoteHost[];
   readonly brain: BrainConfig;
   readonly voice: VoiceConfig;
   readonly leetify?: LeetifyConfig | null;
@@ -61,6 +60,7 @@ export interface Config {
   readonly identityDomain?: string;
   readonly credentialTtlMs?: number;
   readonly githubAllowedRepos?: readonly string[];
+  readonly teamWebhookToken?: string | null;
 }
 
 export interface LeetifyConfig {
@@ -77,7 +77,6 @@ export interface WebConfig {
   readonly ownerLogin?: string;
   readonly memberDomains?: readonly string[];
   readonly peopleFile: string | null;
-  readonly deviceVoiceTokenFile?: string | null;
   readonly proxyAuth?: ProxyAuthConfig | null;
 }
 
@@ -127,6 +126,7 @@ export interface BrainConfig {
   readonly databaseCaFile: string;
   readonly elevenLabsMcp?: boolean;
   readonly mcp: McpGatewayConfig | null;
+  readonly mcpServers?: DirectMcpServersConfig;
   readonly profileRoot: string | null;
   readonly sessionRetentionDays: number;
 }
@@ -165,32 +165,8 @@ export interface SandboxCacheConfig {
   readonly testDatabaseUrl: string | null;
 }
 
-export interface SubstratePoolShape {
-  readonly cpuLimit?: string;
-  readonly memoryLimit?: string;
-  readonly sandboxClass?: 'gvisor' | 'microvm';
-}
-
-export interface SubstrateConfig {
-  readonly apiUrl: string;
-  readonly routerAddr: string;
-  readonly atespace: string;
-  readonly workerPool: string;
-  readonly adminWorkerPool?: string | null;
-  readonly heavyWorkerPool?: string | null;
-  readonly sandboxClass?: 'gvisor' | 'microvm';
-  readonly poolShapes?: Readonly<Record<string, SubstratePoolShape>>;
-  readonly caFile: string;
-  readonly tokenFile: string;
-  readonly clientBundleFile: string;
-  readonly actorPort: number;
-  readonly healthPort: number;
-  readonly extraEgressHosts: readonly string[];
-}
-
 export interface SandboxConfig {
-  readonly backend?: 'kube' | 'substrate';
-  readonly substrate?: SubstrateConfig | null;
+  readonly backend?: 'kube' | 'sandboxd';
   readonly imageFile: string;
   readonly runtimeClasses: readonly string[];
   readonly nodeLabel: NodeLabel | null;
@@ -528,6 +504,11 @@ export function readBrainConfig(rawEnv: Env): BrainConfig {
     databaseCaFile: text(env, 'MATE_DB_CA_FILE', '/var/run/mate/db-ca/ca.crt'),
     ...(env.MATE_ELEVENLABS_MCP === 'true' ? { elevenLabsMcp: true } : {}),
     mcp: mcpGateway(env),
+    mcpServers: {
+      weatherUrl: httpUrl(env, 'MATE_MCP_WEATHER_URL'),
+      kthxUrl: httpUrl(env, 'MATE_MCP_KTHX_URL'),
+      kthxTokenFile: env.MATE_MCP_KTHX_TOKEN_FILE?.trim() || null,
+    },
     profileRoot: env.MATE_PROFILE_DIR?.trim() || null,
     sessionRetentionDays: integer(env, 'MATE_SESSION_RETENTION_DAYS', 0, 0),
   };
@@ -697,109 +678,15 @@ export function readSnapshotConfig(rawEnv: Env): SnapshotConfig {
   };
 }
 
-const SUBSTRATE_POOL_SHAPE_SCHEMA = z.record(
-  z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
-  z.strictObject({
-    cpuLimit: z
-      .string()
-      .trim()
-      .regex(/^(\d+(\.\d+)?|\d+m)$/)
-      .optional(),
-    memoryLimit: z
-      .string()
-      .trim()
-      .regex(/^\d+(Ki|Mi|Gi|Ti)?$/)
-      .optional(),
-    sandboxClass: z.enum(['gvisor', 'microvm']).optional(),
-  }),
-);
-
-function readSubstratePoolShapes(
-  env: Env,
-): Readonly<Record<string, SubstratePoolShape>> | undefined {
-  const raw = env.MATE_SUBSTRATE_POOL_SHAPES?.trim();
-  if (!raw) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new ConfigError('MATE_SUBSTRATE_POOL_SHAPES must be valid JSON');
-  }
-  const result = SUBSTRATE_POOL_SHAPE_SCHEMA.safeParse(parsed);
-  if (!result.success) {
-    throw new ConfigError(
-      `MATE_SUBSTRATE_POOL_SHAPES is invalid: ${result.error.message}`,
-    );
-  }
-  return result.data;
-}
-
-function readSubstrateSandboxClass(env: Env): 'gvisor' | 'microvm' {
-  const raw = (env.MATE_SUBSTRATE_SANDBOX_CLASS ?? 'gvisor')
-    .trim()
-    .toLowerCase();
-  if (raw !== 'gvisor' && raw !== 'microvm') {
-    throw new ConfigError(
-      `MATE_SUBSTRATE_SANDBOX_CLASS must be gvisor or microvm, got ${raw}`,
-    );
-  }
-  return raw;
-}
-
-function readSubstrateConfig(env: Env): SubstrateConfig {
-  const apiUrl =
-    httpUrl(env, 'MATE_SUBSTRATE_API_URL') ?? 'https://api.ate-system.svc:443';
-  const extraEgressHosts = (env.MATE_SUBSTRATE_EXTRA_EGRESS_HOSTS ?? '')
-    .split(',')
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean);
-  const adminWorkerPool = env.MATE_SUBSTRATE_ADMIN_WORKER_POOL?.trim() || null;
-  const heavyWorkerPool = env.MATE_SUBSTRATE_HEAVY_WORKER_POOL?.trim() || null;
-  const poolShapes = readSubstratePoolShapes(env);
-  return {
-    apiUrl: apiUrl.replace(/\/+$/, ''),
-    routerAddr: text(
-      env,
-      'MATE_SUBSTRATE_ROUTER_ADDR',
-      'atenet-router.ate-system.svc:8444',
-    ),
-    atespace: text(env, 'MATE_SUBSTRATE_ATESPACE', 'crew'),
-    workerPool: text(env, 'MATE_SUBSTRATE_WORKER_POOL', 'crew'),
-    adminWorkerPool,
-    heavyWorkerPool,
-    sandboxClass: readSubstrateSandboxClass(env),
-    ...(poolShapes ? { poolShapes } : {}),
-    caFile: text(
-      env,
-      'MATE_SUBSTRATE_CA_FILE',
-      '/var/run/mate/substrate-ca/trust-bundle.pem',
-    ),
-    tokenFile: text(
-      env,
-      'MATE_SUBSTRATE_TOKEN_FILE',
-      '/var/run/mate/substrate-token/token',
-    ),
-    clientBundleFile: text(
-      env,
-      'MATE_SUBSTRATE_CLIENT_BUNDLE_FILE',
-      '/var/run/mate/substrate-id/credential-bundle.pem',
-    ),
-    actorPort: integer(env, 'MATE_SUBSTRATE_ACTOR_PORT', 9000),
-    healthPort: integer(env, 'MATE_SUBSTRATE_HEALTH_PORT', 8080),
-    extraEgressHosts,
-  };
-}
-
 export function readSandboxConfig(rawEnv: Env): SandboxConfig {
   const env = normalizeCrewEnv(rawEnv);
   const rawBackend = (env.MATE_SANDBOXES ?? 'kube').trim().toLowerCase();
-  if (rawBackend !== 'kube' && rawBackend !== 'substrate') {
+  if (rawBackend !== 'kube' && rawBackend !== 'sandboxd') {
     throw new ConfigError(
-      `MATE_SANDBOXES must be kube or substrate, got ${rawBackend}`,
+      `MATE_SANDBOXES must be kube or sandboxd, got ${rawBackend}`,
     );
   }
   const backend = rawBackend;
-  const substrate = backend === 'substrate' ? readSubstrateConfig(env) : null;
   const turnTimeoutMs = integer(env, 'MATE_TURN_MINUTES', 45) * 60_000;
   if (turnTimeoutMs >= TTL_MS) {
     throw new ConfigError(
@@ -825,7 +712,6 @@ export function readSandboxConfig(rawEnv: Env): SandboxConfig {
   const bandwidth = egressBandwidth(env, 'MATE_SANDBOX_EGRESS_BANDWIDTH');
   return {
     backend,
-    substrate,
     imageFile: required(env, 'MATE_SANDBOX_IMAGE_FILE'),
     runtimeClasses: runtimeClasses(env, 'MATE_SANDBOX_RUNTIME_CLASSES'),
     nodeLabel: nodeLabel(env, 'MATE_SANDBOX_NODE_LABEL'),
@@ -855,66 +741,6 @@ export function readSandboxConfig(rawEnv: Env): SandboxConfig {
     cache: readSandboxCacheConfig(env),
     ...(bandwidth ? { egressBandwidth: bandwidth } : {}),
   };
-}
-
-export function readPeerSandboxConfig(
-  rawEnv: Env,
-  primary: SandboxConfig,
-): PeerSandboxConfig[] {
-  const env = normalizeCrewEnv(rawEnv);
-  const rawUrl = env.MATE_PEER_SANDBOX_API_URL?.trim();
-  if (!rawUrl) return [];
-  const apiUrl = httpUrl(env, 'MATE_PEER_SANDBOX_API_URL')!.replace(/\/+$/, '');
-  const name = clusterName(env, 'MATE_PEER_SANDBOX_NAME', 'folly');
-  if (name === primary.kubeContext) {
-    throw new ConfigError(
-      `MATE_PEER_SANDBOX_NAME must differ from MATE_SANDBOX_KUBE_CONTEXT (${primary.kubeContext})`,
-    );
-  }
-  const caFile = required(env, 'MATE_PEER_SANDBOX_CA_FILE');
-  const serviceAccount = text(
-    env,
-    'MATE_PEER_SANDBOX_AUTH_SA',
-    primary.kubeServiceAccount ?? 'mate-sandbox-admin',
-  );
-  const snapshots = readSnapshotConfig(env);
-  const storageClass = env.MATE_PEER_SANDBOX_STORAGE_CLASS?.trim() || null;
-  const runtimeList = env.MATE_PEER_SANDBOX_RUNTIME_CLASSES?.trim()
-    ? runtimeClasses(env, 'MATE_PEER_SANDBOX_RUNTIME_CLASSES')
-    : primary.runtimeClasses;
-  const peerSandbox: SandboxConfig = {
-    ...primary,
-    namespace:
-      env.MATE_PEER_SANDBOX_NAMESPACE?.trim() || primary.namespace || 'mate',
-    nodeLabel: nodeLabel(env, 'MATE_PEER_SANDBOX_NODE_LABEL'),
-    runtimeClasses: runtimeList,
-    spares: integer(env, 'MATE_PEER_SANDBOX_SPARES', 0, 0),
-    egressBandwidth: egressBandwidth(
-      env,
-      'MATE_PEER_SANDBOX_EGRESS_BANDWIDTH',
-      '3M',
-    ),
-    kubeContext: name,
-    kubePeers: [primary.kubeContext],
-    checkoutMirror:
-      gitUrl(env, 'MATE_PEER_SANDBOX_CHECKOUT_MIRROR') ??
-      primary.checkoutMirror,
-    snapshots: {
-      ...(primary.snapshots ?? snapshots),
-      storageClass,
-      s3: null,
-    },
-    kthx: { ...primary.kthx, gcp: null },
-  };
-  return [
-    {
-      name,
-      apiUrl,
-      caFile,
-      serviceAccount,
-      sandbox: peerSandbox,
-    },
-  ];
 }
 
 export function readVoiceConfig(rawEnv: Env): VoiceConfig {
@@ -1064,8 +890,6 @@ function leetify(env: Env): LeetifyConfig | null {
   return { api, keyFile };
 }
 
-const REX_FLEET_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-
 export function readWebConfig(rawEnv: Env): WebConfig {
   const env = normalizeCrewEnv(rawEnv);
   const primaryIssuers = httpUrls(env, 'MATE_PROXY_ISSUER');
@@ -1088,9 +912,6 @@ export function readWebConfig(rawEnv: Env): WebConfig {
       : {}),
     memberDomains,
     peopleFile: env.MATE_PEOPLE_FILE?.trim() || null,
-    ...(env.MATE_DEVICE_VOICE_TOKEN_FILE?.trim()
-      ? { deviceVoiceTokenFile: env.MATE_DEVICE_VOICE_TOKEN_FILE.trim() }
-      : {}),
     ...(issuer
       ? {
           proxyAuth: {
@@ -1151,7 +972,14 @@ export function readConfig(rawEnv: Env): Config {
   const env = normalizeCrewEnv(rawEnv);
   refuseRenamed(env);
   const sandbox = readSandboxConfig(env);
-  const peerSandboxes = readPeerSandboxConfig(env, sandbox);
+  let remoteHosts: RemoteHost[] = [];
+  try {
+    remoteHosts = parseRemoteHosts(env.MATE_SANDBOXD_HOSTS);
+  } catch (error) {
+    throw new ConfigError(
+      `MATE_SANDBOXD_HOSTS must be a valid JSON host array: ${(error as Error).message}`,
+    );
+  }
   return {
     token: required(env, 'DISCORD_TOKEN'),
     guildId: required(env, 'MATE_GUILD_ID'),
@@ -1163,13 +991,15 @@ export function readConfig(rawEnv: Env): Config {
       : {}),
     voiceTranscripts: env.MATE_VOICE_TRANSCRIPT_REPLIES === 'true',
     allowedUserIds: ids(env, 'MATE_ALLOWED_USER_IDS'),
-    allowedChannelIds: ids(env, 'MATE_ALLOWED_CHANNEL_IDS'),
+    allowedChannelIds: env.MATE_ALLOWED_CHANNEL_IDS?.trim()
+      ? ids(env, 'MATE_ALLOWED_CHANNEL_IDS')
+      : new Set<string>(),
     quietMs: integer(env, 'MATE_QUIET_MINUTES', 30) * 60_000,
     maxConcurrent: cap(env, 'MATE_MAX_CONCURRENT'),
     maxSandboxes: cap(env, 'MATE_MAX_SANDBOXES'),
     port: integer(env, 'MATE_PORT', 8080),
     sandbox,
-    ...(peerSandboxes.length > 0 ? { peerSandboxes } : {}),
+    ...(remoteHosts.length > 0 ? { remoteHosts } : {}),
     brain: readBrainConfig(env),
     voice: readVoiceConfig(env),
     leetify: leetify(env),
@@ -1181,6 +1011,7 @@ export function readConfig(rawEnv: Env): Config {
     identityDomain: readIdentityDomain(env),
     credentialTtlMs: readCredentialTtlMs(env),
     githubAllowedRepos: readGithubAllowedRepos(env),
+    teamWebhookToken: env.MATE_TEAM_WEBHOOK_TOKEN?.trim() || null,
   };
 }
 

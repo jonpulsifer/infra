@@ -5,7 +5,6 @@ namespace: monitoring
 configMapGenerator:
   - name: dashboards-base
     files:
-      - agent-substrate.json
       - bosun.json
       - flux.json
       - site-health.json

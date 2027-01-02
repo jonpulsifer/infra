@@ -200,8 +200,16 @@ class ServerBridge implements McpBridge {
   }
 
   private async attempt(): Promise<void> {
-    const { name, url, token, tokenFile, discoveryHeaders, log, metrics } =
-      this.options;
+    const {
+      name,
+      url,
+      token,
+      tokenFile,
+      tokenHeader = 'Authorization',
+      discoveryHeaders,
+      log,
+      metrics,
+    } = this.options;
     const client = new Client({ name: 'mate', version: '1' });
     try {
       const { oauth } = this.options;
@@ -214,7 +222,7 @@ class ServerBridge implements McpBridge {
       await client.connect(
         new StreamableHTTPClientTransport(new URL(url), {
           requestInit: token
-            ? { headers: { Authorization: `Bearer ${token}` } }
+            ? { headers: { [tokenHeader]: `Bearer ${token}` } }
             : {},
           fetch: async (input, init) => {
             const headers = new Headers(init?.headers);
@@ -228,14 +236,14 @@ class ServerBridge implements McpBridge {
             if (tokenFile) {
               try {
                 const jwt = readFileSync(tokenFile, 'utf8').trim();
-                if (jwt) headers.set('Authorization', `Bearer ${jwt}`);
+                if (jwt) headers.set(tokenHeader, `Bearer ${jwt}`);
               } catch (error) {
                 log.warn('MCP token file could not be read', {
                   file: tokenFile,
                   error: redact(plain(error)),
                 });
               }
-              if (!headers.has('Authorization'))
+              if (!headers.has(tokenHeader))
                 throw new Error('MCP credential unavailable');
             }
             const extra = mcpTurnHeaders.getStore();

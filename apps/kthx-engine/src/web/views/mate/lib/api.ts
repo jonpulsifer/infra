@@ -41,7 +41,10 @@ import type {
   TeamCatalogue,
   TeamDefinition,
   TeamMemory,
+  TeamMessage,
   TeamRecord,
+  TeamTask,
+  TeamTaskStatus,
   TeamVersion,
   Thread,
   ThreadMember,
@@ -806,4 +809,60 @@ export const api = {
         ? `/api/kthx-grants?subject=${encodeURIComponent(subject)}`
         : '/api/kthx-grants',
     ),
+
+  teamTasks: async (filter?: {
+    status?: TeamTaskStatus;
+    owner?: string;
+  }): Promise<TeamTask[]> => {
+    const query = new URLSearchParams();
+    if (filter?.status) query.set('status', filter.status);
+    if (filter?.owner) query.set('owner', filter.owner);
+    const suffix = query.toString() ? `?${query}` : '';
+    return (
+      (await call<{ tasks?: TeamTask[] }>(`/api/mate/team/tasks${suffix}`))
+        .tasks ?? []
+    );
+  },
+
+  createTeamTask: async (body: {
+    title: string;
+    description?: string;
+    ownerAgentId?: string | null;
+  }): Promise<TeamTask> =>
+    (
+      await call<{ task: TeamTask }>('/api/mate/team/tasks', {
+        method: 'POST',
+        body,
+      })
+    ).task,
+
+  teamTaskDetail: (id: string) =>
+    call<{ task: TeamTask; messages: TeamMessage[] }>(
+      `/api/mate/team/tasks/${encodeURIComponent(id)}`,
+    ),
+
+  teamTaskAction: async (
+    id: string,
+    body: {
+      action: 'approve' | 'pause' | 'resume' | 'cancel' | 'message';
+      text?: string;
+    },
+  ): Promise<TeamTask> =>
+    (
+      await call<{ task: TeamTask }>(
+        `/api/mate/team/tasks/${encodeURIComponent(id)}/action`,
+        { method: 'POST', body },
+      )
+    ).task,
+
+  teamMessages: async (taskId?: string | null): Promise<TeamMessage[]> => {
+    const suffix = taskId ? `?taskId=${encodeURIComponent(taskId)}` : '';
+    return (
+      (
+        await call<{ messages?: TeamMessage[] }>(
+          `/api/mate/team/messages${suffix}`,
+        )
+      ).messages ?? []
+    );
+  },
 };

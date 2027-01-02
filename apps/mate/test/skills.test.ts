@@ -11,8 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
-import type { TurnCredentials } from '../src/credentials.ts';
-import type { ExecutorClient } from '../src/executor.ts';
+import type { SandboxdClient } from '../src/sandboxd-client.ts';
 import { skillTools } from '../src/skill-tools.ts';
 import {
   formatSkillsForSystemPrompt,
@@ -228,33 +227,32 @@ test('legacy resources are sandbox-only and materialized from the checked snapsh
   const skill = skills[0]!;
   expect(skill.resources).toEqual([]);
   rmSync(root, { recursive: true });
-  const writes: unknown[] = [];
+  const writes: { path: string; content: Buffer; opts: unknown }[] = [];
   const client = {
-    hello: { cwd: '/workspace' },
-    async call(method: string, params: unknown) {
-      if (method === 'writeFiles') writes.push(params);
+    async exists() {
       return false;
     },
-  } as unknown as ExecutorClient;
+    async writeFile(path: string, content: string | Uint8Array, opts: unknown) {
+      writes.push({ path, content: Buffer.from(content), opts });
+    },
+  } as unknown as SandboxdClient;
   await prepareAgentWorkspace(
     client,
-    {} as TurnCredentials,
     { key: 'workspace', repositories: [], setup: '', skills: ['legacy'] },
     [skill],
     new AbortController().signal,
   );
-  expect(writes).toHaveLength(2);
-  expect(writes[1]).toEqual({
-    files: [
-      {
-        path: '/workspace/.mate-skills/legacy/scripts/check.sh',
-        content: Buffer.from('script').toString('base64'),
-        encoding: 'base64',
-        mode: 0o700,
-      },
-    ],
-    dirMode: 0o700,
+  expect(writes).toHaveLength(3);
+  expect(writes[0]).toMatchObject({
+    path: '/workspace/.mate-skills/legacy/SKILL.md',
+    opts: { mode: '0600' },
   });
+  expect(writes[1]).toEqual({
+    path: '/workspace/.mate-skills/legacy/scripts/check.sh',
+    content: Buffer.from('script'),
+    opts: { mode: '0700' },
+  });
+  expect(writes[2]?.path).toBe('/workspace/.mate-workspace-workspace');
 });
 
 test('index is bounded and list cursor pages through all eligible entries in name order', async () => {

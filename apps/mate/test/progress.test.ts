@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Inbound } from '../src/channel.ts';
-import { DiscordNotice } from '../src/discord.ts';
 import {
   GAVE_UP_WAITING,
-  MINT_FAILED,
   MINT_STEPS,
   NEVER_STARTED,
   STORE_DOWN,
@@ -16,7 +14,6 @@ import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { type Script, StubBrain } from './stub-brain.ts';
 import {
   FakeClock,
-  FakeDiscord,
   RecordingInstruments,
   RecordingLog,
   settle,
@@ -181,40 +178,5 @@ describe('the line when the wait ends badly', () => {
 
     expect(channel.linesIn(start.id)).toEqual([STORE_DOWN]);
     expect(log.of('the waiting line could not be drawn')).toHaveLength(1);
-  });
-});
-
-describe('the line as each surface draws it', () => {
-  test('Discord posts one message, edits it, and takes it back', async () => {
-    const discord = new FakeDiscord(ME);
-    const notice = new DiscordNotice(discord, 'thread-1');
-
-    await notice.say(MINT_STEPS.creating);
-    await notice.say(MINT_STEPS.booting);
-    expect(discord.contentsIn('thread-1')).toEqual([MINT_STEPS.booting]);
-    expect(discord.inThread('thread-1')[0]?.edits).toBe(1);
-    expect(discord.inThread('thread-1')[0]?.hasStop).toBe(false);
-
-    await notice.done(null);
-    expect(discord.contentsIn('thread-1')).toEqual([]);
-  });
-
-  test('Discord that cannot take the line back says so rather than swallowing it', async () => {
-    const discord = new FakeDiscord(ME);
-    const notice = new DiscordNotice(discord, 'thread-1');
-    await notice.say(MINT_STEPS.booting);
-    discord.failDeletes = new Error('429 too many requests');
-
-    await expect(notice.done(null)).rejects.toThrow('429');
-    expect(discord.contentsIn('thread-1')).toEqual([MINT_STEPS.booting]);
-  });
-
-  test('Discord leaves the last word where the line was', async () => {
-    const discord = new FakeDiscord(ME);
-    const notice = new DiscordNotice(discord, 'thread-1');
-
-    await notice.say(MINT_STEPS.booting);
-    await notice.done(MINT_FAILED);
-    expect(discord.contentsIn('thread-1')).toEqual([MINT_FAILED]);
   });
 });

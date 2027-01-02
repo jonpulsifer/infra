@@ -843,3 +843,35 @@ export type CommunicationPreferences = {
   completionSummary?: boolean;
   instructions?: string;
 };
+
+export type TeamTaskStatus =
+  'open' | 'claimed' | 'blocked' | 'review' | 'done' | 'failed';
+
+export type TeamTask = {
+  id: string;
+  title: string;
+  description: string;
+  status: TeamTaskStatus;
+  ownerAgentId: string | null;
+  createdBy: string;
+  threadKey: string | null;
+  sandboxName: string | null;
+  branch: string | null;
+  prUrl: string | null;
+  parentTaskId: string | null;
+  dedupeKey: string | null;
+  hopCount: number;
+  metadata: Record<string, unknown>;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type TeamMessage = {
+  id: string;
+  taskId: string | null;
+  author: string;
+  mentions: string[];
+  body: string;
+  artifacts: string[];
+  createdAt: number;
+};

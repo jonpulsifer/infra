@@ -26,11 +26,11 @@ The owner and agents use kthx to host apps on the internet or the lab network. T
 - Settings → Privacy & memory manages [private memories](mate.md#scoped-memory). Shared knowledge keeps agent and lab notes separate from your own.
 - Overview shows Target health. The owner can inspect each Target's checks in Settings → Deployment targets.
 - Settings → Build infrastructure checks bucket metadata and registry reachability. Neither check proves a build can upload files or push images.
-- Settings → Voice & channels shows channel and gateway status. MCP backends and authorization rules live in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
+- Settings → Voice & channels shows channel and MCP status. Crew connects directly to `weather` and `kthx-engine` on Old School. Listing an endpoint in `KTHX_ENGINE_EXTERNAL_MCP_APPS` grants no tools or payment rights.
 
 ## How it works
 
-Sites share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on Old School. Built apps on `kthx.dev` publish exact `DNSEndpoint` records pointing at whichever site hosts them (Old School or Folly). The `kthx-engine-web` server serves `https://crew.kthx.dev` directly, authenticates household members with built-in WebAuthn passkeys, and proxies Crew (`/api/mate/*`, `/talk`, `/talk/device`) and sites (`/api/kthx-sites/*`, `/cli/*`) inside Old School.
+Sites share the kthx Apps tunnel (`kthx-engine`) and `kthx-apps` Gateway on Old School. Built apps on `kthx.dev` publish exact `DNSEndpoint` records pointing at whichever site hosts them (Old School or Folly). The `kthx-engine-web` server serves `https://crew.kthx.dev` directly, authenticates household members with built-in WebAuthn passkeys, and proxies Crew (`/api/mate/*`, `/talk`) and sites (`/api/kthx-sites/*`, `/cli/*`) inside Old School.
 
 Flux installs sites from git and the engine from an OCI chart. The engine deploys Apps and reports drift. Correcting drift requires another Deploy. [Build and release](../platform/build-and-release.md#rules) covers chart changes.
 

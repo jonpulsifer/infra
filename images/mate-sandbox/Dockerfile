@@ -17,9 +17,6 @@ ARG CNPG_VERSION=1.31.0
 # renovate: datasource=github-releases depName=tronbyt/pixlet
 ARG PIXLET_VERSION=0.56.0
 ARG OP_VERSION=2.39.0
-ARG REX_VERSION=1.0.1
-ARG REX_COMMIT=fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0
-ARG REX_SHA256=5edbd023e837b88cc376b547ac0c8408091930ba61cb941e5b429da1e22a19ac
 
 RUN set -eux; \
     mkdir -p /out/bin /out/libexec; \
@@ -36,10 +33,6 @@ RUN set -eux; \
     curl -fsSL --retry 3 --retry-all-errors -o op.zip \
       "https://cache.agilebits.com/dist/1P/op2/pkg/v${OP_VERSION}/op_linux_amd64_v${OP_VERSION}.zip"; \
     unzip -q -j op.zip op -d /out/bin; \
-    curl -fsSL --retry 3 --retry-all-errors -o rex.tar.gz \
-      "https://blob.superlogical.com/download/rex/stable/${REX_COMMIT}/rex-linux-amd64.tar.gz"; \
-    printf '%s  rex.tar.gz\n' "${REX_SHA256}" | sha256sum -c -; \
-    tar -xzf rex.tar.gz --no-same-owner -C /out/bin rex; \
     chmod 0755 /out/bin/*
 
 COPY images/mate-sandbox/tools.toml /tmp/tools/mise.toml
@@ -69,12 +62,6 @@ RUN --mount=type=bind,source=package.json,target=/tmp/package.json \
     unzip -q -j /tmp/bun.zip bun-linux-x64/bun -d /out/bin; \
     chmod 0755 /out/bin/bun; \
     test "$(/out/bin/bun --version)" = "$version"
-
-FROM toolset AS hands
-COPY packages/mate-hands/src /src/mate-hands
-RUN /out/bin/bun build --compile --minify \
-      --no-compile-autoload-dotenv --no-compile-autoload-bunfig \
-      /src/mate-hands/main.ts --outfile /out/mate-hands
 
 FROM base
 
@@ -122,7 +109,8 @@ ENV PATH="/usr/lib/postgresql/18/bin:${PATH}"
 COPY --from=toolset /out/bin/ /usr/local/bin/
 COPY --from=toolset /out/libexec/ /usr/local/libexec/
 
-COPY images/mate-sandbox/gh /usr/local/bin/gh
+COPY --chmod=0755 images/mate-sandbox/gh /usr/local/bin/gh
+COPY --chmod=0755 images/mate-sandbox/git-credential-crew /usr/local/bin/git-credential-crew
 
 COPY --from=ghcr.io/jonpulsifer/kthx:latest@sha256:f29349d786ba218db4ab6c7669198301b63e9847d7eeb80cd01d4ea264ad9c6e /app/apps/kthx/dist/kthx.tgz /tmp/kthx.tgz
 RUN set -eux; \
@@ -137,7 +125,7 @@ COPY --chmod=0644 images/mate-sandbox/git-http-mirror.ts /usr/local/lib/mate-git
 
 COPY images/mate-sandbox/mise.toml /etc/mise/config.toml
 
-COPY --from=hands --chmod=0755 /out/mate-hands /usr/local/bin/mate-hands
+COPY --from=registry.k8s.io/agent-sandbox/sandboxd:v1.0.15@sha256:07c096f2a246ed9ecac7af3311d6fe9d50faf3a9e654645abf1cbcce94fb471d /usr/local/bin/sandboxd /usr/local/bin/sandboxd
 
 RUN groupadd -g 1337 agent \
     && useradd -m -u 1337 -g agent -s /bin/bash agent
@@ -162,7 +150,7 @@ RUN --mount=type=bind,source=package.json,target=/home/agent/package.json \
 
 RUN set -eux; \
     for tool in age age-keygen bat bun conftest d2 delta deno eza flux fzf gh hubble \
-                jq kthx mate-hands mise node op promtool python3 shellcheck shfmt \
+                jq kthx mise node op promtool python3 sandboxd shellcheck shfmt \
                 sops terraform-docs tofu yq; do \
       "$tool" --version >/dev/null; \
     done; \
@@ -172,7 +160,6 @@ RUN set -eux; \
     kubectl cnpg version >/dev/null; \
     kustomize version >/dev/null; \
     pixlet version >/dev/null; \
-    rex version >/dev/null; \
     ffmpeg -version >/dev/null; \
     ffprobe -version >/dev/null; \
     talosctl version --client >/dev/null; \
@@ -199,22 +186,21 @@ RUN set -eux; \
 
 RUN set -eux; \
     d="$(mktemp -d)"; \
-    printf '%s\n' '{"id":1,"method":"hello","params":{}}' \
-      | mate-hands --epoch 1 --cwd "$d" --state-dir "$d/state" >"$d/out"; \
-    grep -q '"protocol":2' "$d/out"; \
     bun build --no-bundle /usr/local/lib/mate-git-http-mirror.ts >/dev/null; \
-    mate-hands --serve --port 19000 --health-port 18080 --cwd "$d" --state-dir "$d/serve-state" & \
+    sandboxd --listen-host=127.0.0.1 --rest-port=18080 --grpc-port=19090 --root-dir="$d" & \
     srv=$!; \
     trap 'kill "$srv" 2>/dev/null || true' EXIT; \
     for _ in $(seq 1 30); do \
-      curl -sf http://127.0.0.1:18080/healthz >/dev/null && break; \
+      curl -sf http://127.0.0.1:18080/v1/health >/dev/null && break; \
       sleep 0.1; \
     done; \
-    curl -sf http://127.0.0.1:18080/healthz | grep -q '^ok$'; \
-    bun -e 'const ws = new WebSocket("ws://127.0.0.1:19000/"); ws.binaryType = "arraybuffer"; const t = setTimeout(() => process.exit(1), 5000); ws.addEventListener("open", () => ws.send("{\"init\":true,\"epoch\":2}\n{\"id\":1,\"method\":\"hello\",\"params\":{}}\n")); ws.addEventListener("message", (e) => { const s = typeof e.data === "string" ? e.data : Buffer.from(e.data).toString("utf8"); if (s.includes("\"protocol\":2")) { clearTimeout(t); ws.close(); process.exit(0); } }); ws.addEventListener("error", () => process.exit(1));' >"$d/serve-out"; \
+    curl -sf http://127.0.0.1:18080/v1/health >/dev/null; \
+    printf 'ok' | curl -sf -X PUT -H 'Content-Type: application/octet-stream' --data-binary @- http://127.0.0.1:18080/v1/files/smoke.txt >/dev/null; \
+    test "$(curl -sf http://127.0.0.1:18080/v1/files/smoke.txt)" = 'ok'; \
     kill "$srv"; wait "$srv" 2>/dev/null || true; \
     trap - EXIT; \
     rm -rf "$d"
 
+EXPOSE 8080 9090
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["sleep", "infinity"]
+CMD ["/usr/local/bin/sandboxd", "--listen-host=0.0.0.0", "--rest-port=8080", "--grpc-port=9090", "--root-dir=/"]

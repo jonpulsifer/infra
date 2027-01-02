@@ -1,5 +1,6 @@
 vars: {
   d2-config: {
+    layout-engine: elk
     theme-id: 0
     dark-theme-id: 200
     pad: 24
@@ -8,21 +9,17 @@ vars: {
 
 shape: sequence_diagram
 
-mate: "Crew (mate)"
-api: "ate-api-server"
-router: "atenet-router"
-actor: "WorkerPool/crew (gVisor)"
-egress: "atenet-egress"
-services: "Mirror, caches & GitHub"
+crew: "Crew (mate)"
+k8s: "agent-sandbox controller"
+pod: "Sandbox pod (sandboxd v1.0.15)"
+services: "Token broker, caches & targets"
 
-mate -> api: "1. EnsureActorTemplate + CreateActor (crew/<name>)"
-mate -> api: "2. CreateActorEgressPolicy (profile rules)"
-mate -> api: "3. ResumeActor (boot mate-hands --serve, /healthz:8080)"
-mate -> router: "4. mTLS CONNECT <actor>:9000 + Upgrade: websocket"
-router -> actor: "5. Verify SPIFFE ID + forward WebSocket (:9000)"
-mate -> actor: "6. init + hello + write short-lived turn credentials"
-actor -> egress: "7. Clone repo and run workspace tools"
-egress -> services: "8. Proxy HTTP/HTTPS/TLS-SNI (git-mirror :8080, caches, GitHub)"
-mate -> actor: "9. Clear credentials, revoke GitHub token, close WebSocket"
-mate -> api: "10. SuspendActor (SYNCHRONOUS snapshot to Garage)"
-mate -> api: "11. Next turn: ResumeActor (restore memory + durable dirs)"
+crew -> k8s: "1. Ensure SandboxTemplate + SandboxWarmPool"
+crew -> k8s: "2. Create SandboxClaim / Resume operatingMode"
+k8s -> pod: "3. Schedule pod on hotrod (local-path Retain PVC)"
+crew -> pod: "4. REST :8080 /v1/health (bearer auth)"
+crew -> pod: "5. Stamp short-lived turn credentials"
+crew -> pod: "6. gRPC :9090 ProcessService / REST :8080 /v1/files"
+pod -> services: "7. /internal/token, git-mirror, npm, turbo, SSH, Talos, K8s"
+crew -> pod: "8. Clear turn credentials & revoke GitHub token"
+crew -> k8s: "9. Suspend (operatingMode: Suspended, PVC retained)"

@@ -100,7 +100,7 @@ sections:
       - group: Hosts
         items:
           - runbooks/deploy-a-nixos-host.md
-          - runbooks/connect-mate-to-speechpi2.md
+          - runbooks/deploy-sandboxd-host.md
           - runbooks/install-talos-on-a-node.md
           - runbooks/prepare-a-machine.md
           - runbooks/provision-a-node.md
@@ -124,8 +124,6 @@ sections:
           - runbooks/add-a-tpm-node-to-spire.md
           - runbooks/check-offsite-spire.md
           - runbooks/operate-postgres.md
-          - runbooks/place-a-substrate-actor.md
-          - runbooks/operate-agent-substrate.md
           - runbooks/restore-a-database.md
           - runbooks/recover-a-re-created-database.md
           - runbooks/restore-a-volume.md

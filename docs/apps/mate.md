@@ -11,9 +11,9 @@ Crew is the household's coding and operations assistant. A thread keeps the conv
 | Channel | Address | Who can reach it |
 | --- | --- | --- |
 | Web | `https://crew.kthx.dev/mate` (`10.89.0.69`) | Enrolled household members with a passkey on LAN, Site Magic or the tailnet |
-| Discord | `#general` in `homelab` | `MATE_ALLOWED_USER_IDS` |
+| Discord | Voice channels in `MATE_VOICE_GUILD_IDS` | `MATE_ALLOWED_USER_IDS` |
 
-Choose Personal chat or a named [agent](#agents). In Discord, mention Crew to start a thread. Put `+agent-id` immediately after the mention to choose a target. Reply without a mention. A thread keeps its target.
+Choose Personal chat or a named [agent](#agents). In Discord, use `/join`, `/voice`, `/leave`, and `/voice-transcript` for realtime voice calls.
 
 - Search All sessions by repository or PR number. If a shared chat is read-only, choose Fork chat to continue privately.
 - Paste or attach PNG, JPEG or WebP images on the web, up to 4 MiB combined. The model receives them and the thread retains them.
@@ -39,7 +39,7 @@ Admins open Agents → Automations → New Automation. Choose a named agent, pro
 - Voice & channels shows channel status and tool connections. Admins use Agents → Voice for the shared realtime persona, voice models, Discord name and transcript copying. Conversation tuning applies to new ElevenLabs realtime sessions in the browser and Discord, not turn-based calls or device speakers. Speech interrupts replies by default. End of turn uses semantic detection, not a silence timer: private calls start at balanced and shared Discord waits longer. Pace and reply length guide the model without hard limits. Save tuning and persona separately. Use Test voice to try both drafts with your microphone and a browser voice. Stop the test before trying new edits. Tests use realtime audio without saving the persona, creating a chat, running tools or joining Discord.
 - Analytics shows [worker usage](mate/how-it-works.md#turn-meter), tokens, tools and costs. ChatGPT estimates use API rates, not subscription charges.
 
-Crew reaches MCP tool servers through standalone `agentgateway` at `http://agentgateway.agentgateway.svc.cluster.local:3000/mcp` using a projected ServiceAccount token (`audience: agentgateway`). The gateway exposes `weather_*` tools on both clusters and `kthx_*` tools on Old School for the `mate` ServiceAccount. Toggle MCP tools per custom agent or per chat thread within those grants.
+Crew connects directly to MCP tool servers on Old School: `weather` at `http://weather.weather.svc.cluster.local:8080/mcp` (`weather_*`) and `kthx-engine` at `http://kthx-engine-web.kthx-engine.svc.cluster.local:3000/mcp` (`kthx_*`) using a projected ServiceAccount token (`audience: kthx-engine`, header `x-kthx-proxy-auth`). Toggle MCP tools per custom agent or per chat thread within those grants.
 
 For [ElevenLabs](elevenlabs.md), the owner connects on `crew.kthx.dev` and saves a tool selection. Both the connection and the agent must allow each tool. Generations spend workspace credits.
 
@@ -119,9 +119,9 @@ Use `attach_image` with `/tmp/preview.png` to share the result with thread reade
 
 ## How it works
 
-![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../assets/crew-architecture.svg)
+![Crew architecture across Old School, agent-sandbox, and standalone sandboxd hosts](../assets/crew-architecture.svg)
 
-Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool leases an Agent Substrate actor on Old School (`WorkerPool/crew`, gVisor). [How Crew works](mate/how-it-works.md) covers [MCP routing](mate/how-it-works.md#mcp-gateway), credentials and recovery.
+Crew keeps conversations in [Postgres](mate/how-it-works.md#session-store). The first workspace tool claims an `agent-sandbox` pod on Old School (`runc` default on `hotrod`, with `kata-clh` and `gvisor` available) running `sandboxd` (`v1.0.15`). [How Crew works](mate/how-it-works.md) covers [MCP routing](mate/how-it-works.md#mcp-servers), credentials and recovery.
 
 ## Operate
 
@@ -139,6 +139,6 @@ Set `assistant.replicas` to `0` in `clusters/offsite/apps/crew/helm-release.yaml
 
 ## Reference
 
-- Source: `apps/mate/`, `images/mate-sandbox/`, `packages/mate-hands/` and `packages/pi-store-postgres/`
-- Manifests: `clusters/offsite/apps/crew/`, `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml`, `clusters/offsite/agentgateway/` and `clusters/folly/agentgateway/`
+- Source: `apps/mate/`, `images/mate-sandbox/` and `packages/pi-store-postgres/`
+- Manifests: `clusters/offsite/apps/crew/` and `clusters/base/platform/agent-sandbox/`
 - [Deckhand](../runbooks/connect-deckhand.md) and [kthx access](../runbooks/connect-an-agent-to-kthx.md#give-crew-a-token)

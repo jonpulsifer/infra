@@ -29,11 +29,9 @@ COPY --from=deps --chmod=755 /app ./
 COPY --from=pruner --chmod=755 /app/out/full/apps/mate/src ./apps/mate/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/agent-blocks/src ./packages/agent-blocks/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/agent-sprites/src ./packages/agent-sprites/src
-COPY --from=pruner --chmod=755 /app/out/full/packages/mate-hands/src ./packages/mate-hands/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-protocol/src ./packages/mate-voice-protocol/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/mate-voice-speech/src ./packages/mate-voice-speech/src
 COPY --from=pruner --chmod=755 /app/out/full/packages/pi-store-postgres/src ./packages/pi-store-postgres/src
-COPY --from=pruner --chmod=755 /app/out/full/packages/rex-client/src ./packages/rex-client/src
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/persona.md /app/apps/mate/profile/persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/repository-persona.md /app/apps/mate/profile/repository-persona.md
 COPY --from=pruner --chmod=755 /app/apps/mate/profile/memory.md /app/apps/mate/profile/memory.md
@@ -45,7 +43,6 @@ RUN test -f /app/apps/mate/src/main.ts \
   && test -d /app/apps/mate/node_modules/@earendil-works/pi-durable \
   && test -f /app/apps/mate/node_modules/@repo/agent-blocks/src/index.ts \
   && test -f /app/apps/mate/node_modules/@repo/agent-sprites/src/recipe.ts \
-  && test -f /app/apps/mate/node_modules/@repo/mate-hands/src/protocol.ts \
   && test -f /app/apps/mate/node_modules/@repo/mate-voice-protocol/src/index.ts \
   && test -f /app/apps/mate/node_modules/@repo/mate-voice-speech/src/index.ts \
   && test -f /app/apps/mate/node_modules/@repo/pi-store-postgres/src/index.ts \

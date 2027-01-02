@@ -2,6 +2,7 @@ import { Client, type Gateway } from '@discordjs/core';
 import { REST } from '@discordjs/rest';
 import {
   type APIMessageTopLevelComponent,
+  ButtonStyle,
   ComponentType,
   type GatewayDispatchEvents,
 } from 'discord-api-types/v10';
@@ -11,19 +12,40 @@ import type {
   ChannelName,
   HistoryMessage,
   HistoryQuery,
+  Inbound,
   InboundDropReason,
+  Notice,
+  Outcome,
   ThreadRef,
+  ToolCall,
 } from '../src/channel.ts';
 import type { Clock, Handle } from '../src/clock.ts';
-import {
-  type Discord,
-  DiscordCanvas,
-  type DiscordGateway,
-  discordChannel,
-  type OutMessage,
-  STOP_PREFIX,
-  spoken,
-} from '../src/discord.ts';
+import type { Discord, DiscordGateway, OutMessage } from '../src/discord.ts';
+import { splitAt } from '../src/reply.ts';
+
+const STOP_PREFIX = 'stop:';
+const CHUNK_BUDGET = 1_800;
+
+function bodyText(body: OutMessage): string {
+  const parts: string[] = [];
+  if ('content' in body && body.content) parts.push(body.content);
+  if ('components' in body && Array.isArray(body.components)) {
+    for (const c of body.components) {
+      if (c.type === ComponentType.TextDisplay) parts.push(c.content);
+      if (c.type === ComponentType.Container) {
+        for (const inner of c.components) {
+          if (inner.type === ComponentType.TextDisplay)
+            parts.push(inner.content);
+        }
+      }
+    }
+  }
+  return parts
+    .flatMap((part) => part.split('\n'))
+    .filter((line) => !line.startsWith('-# '))
+    .join('\n');
+}
+
 import type { SessionStartLimit } from '../src/guard.ts';
 import type {
   ExecutorCallResult,
@@ -170,7 +192,7 @@ function read(
   if ('content' in body) lines.push(body.content);
   return {
     body,
-    content: spoken(body),
+    content: bodyText(body),
     subtext: lines.filter((line) => line.startsWith('-# ')),
     hasStop: all.some(
       (c) =>
@@ -403,7 +425,7 @@ export class FakeDiscord implements Discord {
 
   async directMessage(userId: string, body: OutMessage): Promise<string> {
     if (this.failDirectMessages) throw this.failDirectMessages;
-    this.dms.push({ userId, content: spoken(body) });
+    this.dms.push({ userId, content: bodyText(body) });
     return `dm-${++this.serial}`;
   }
 
@@ -504,17 +526,173 @@ export class FakeDiscord implements Discord {
     return this.inThread(threadId).map((m) => m.content);
   }
 
-  canvas(threadId: string, clock: Clock = new FakeClock()): Canvas {
-    return new DiscordCanvas(this, threadId, `discord:${threadId}`, clock);
-  }
-
   channel(options: {
     me: string;
     allowedUserIds: ReadonlySet<string>;
     allowedChannelIds: ReadonlySet<string>;
     clock?: Clock;
   }): Channel {
-    return discordChannel(this, { clock: new FakeClock(), ...options });
+    const discord = this;
+    return {
+      name: 'discord',
+      me: options.me,
+      allowedUserIds: options.allowedUserIds,
+      allowedChannelIds: options.allowedChannelIds,
+      async openThread(inbound, title) {
+        const threadId = await discord.createThread(
+          inbound.chat,
+          inbound.id,
+          title,
+        );
+        return { channel: 'discord', chat: inbound.chat, thread: threadId };
+      },
+      async post(ref, text) {
+        await discord.createMessage(ref.thread, { content: text });
+      },
+      async whisper(_ref, userId, line) {
+        await discord.directMessage(userId, { content: `-# ${line}` });
+      },
+      async mark(message, mark) {
+        const emoji =
+          mark === 'seen'
+            ? '👀'
+            : mark === 'done'
+              ? '✅'
+              : mark === 'stopped'
+                ? '⏹️'
+                : '⚠️';
+        if (mark !== 'seen') {
+          await discord.unreact(message.chat, message.id, '👀');
+        }
+        await discord.react(message.chat, message.id, emoji);
+      },
+      async archive(ref) {
+        await discord.archiveThread(ref.thread);
+      },
+      canvas(ref) {
+        const clock = options.clock ?? new FakeClock();
+        const startedAt = clock.now();
+        let sealed = 0;
+        let liveId: string | null = null;
+        const render = (
+          text: string,
+          subtext: string | null,
+          withStop: boolean,
+        ): OutMessage => {
+          const components: APIMessageTopLevelComponent[] = [];
+          if (subtext) {
+            components.push({
+              type: ComponentType.TextDisplay,
+              content: subtext,
+            });
+          }
+          if (text) {
+            components.push({
+              type: ComponentType.TextDisplay,
+              content: text,
+            });
+          }
+          if (withStop) {
+            components.push({
+              type: ComponentType.ActionRow,
+              components: [
+                {
+                  type: ComponentType.Button,
+                  style: ButtonStyle.Secondary,
+                  label: 'Stop',
+                  custom_id: `${STOP_PREFIX}discord:${ref.thread}`,
+                },
+              ],
+            });
+          }
+          return { components } as unknown as OutMessage;
+        };
+        const flush = async (
+          text: string,
+          subtext: string | null,
+          withStop: boolean,
+        ) => {
+          let rest = text.slice(sealed);
+          while (rest.length > CHUNK_BUDGET) {
+            const [head, tail] = splitAt(rest, CHUNK_BUDGET);
+            const body = render(head, null, false);
+            if (liveId) {
+              await discord.editMessage(ref.thread, liveId, body);
+              liveId = null;
+            } else {
+              await discord.createMessage(ref.thread, body);
+            }
+            sealed += head.length;
+            rest = tail;
+          }
+          const body = render(rest, subtext, withStop);
+          if (!liveId) {
+            liveId = await discord.createMessage(ref.thread, body);
+          } else {
+            await discord.editMessage(ref.thread, liveId, body);
+          }
+        };
+        return {
+          async live(text, status) {
+            await flush(text, status ? `-# ⟳ ${status}` : null, true);
+          },
+          async final(text, outcome: Outcome) {
+            const seconds = Math.max(
+              0,
+              Math.floor((clock.now() - startedAt) / 1000),
+            );
+            const mark =
+              outcome === 'stopped'
+                ? '⏹️ stopped · '
+                : outcome === 'failed'
+                  ? '⚠️ failed · '
+                  : '✓ ';
+            await flush(text, `-# ${mark}${seconds}s`, false);
+          },
+          async working() {
+            discord.typing += 1;
+          },
+          async tool(_call: ToolCall) {},
+          async step(text: string) {
+            await discord.createMessage(ref.thread, { content: text });
+          },
+          lastMessageId() {
+            return liveId;
+          },
+        };
+      },
+      notice(ref): Notice {
+        let messageId: string | null = null;
+        return {
+          async say(line) {
+            const body = { content: line };
+            if (!messageId) {
+              messageId = await discord.createMessage(ref.thread, body);
+            } else {
+              await discord.editMessage(ref.thread, messageId, body);
+            }
+          },
+          async done(line) {
+            if (!messageId) {
+              if (line)
+                await discord.createMessage(ref.thread, {
+                  content: line,
+                });
+              return;
+            }
+            if (line)
+              await discord.editMessage(ref.thread, messageId, {
+                content: line,
+              });
+            else await discord.deleteMessage(ref.thread, messageId);
+            messageId = null;
+          },
+        };
+      },
+      async history(ref, query) {
+        return discord.history(ref.thread, query);
+      },
+    };
   }
 }
 

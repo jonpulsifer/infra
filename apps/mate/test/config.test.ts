@@ -255,7 +255,6 @@ describe('config from the environment', () => {
     expect({ sandbox, brain, githubApp, sshKeyFile, talosconfigFile }).toEqual({
       sandbox: {
         backend: 'kube',
-        substrate: null,
         imageFile: '/var/run/mate/sandbox-image/image',
         runtimeClasses: [],
         nodeLabel: null,
@@ -308,6 +307,11 @@ describe('config from the environment', () => {
         databaseUrl: null,
         databaseCaFile: '/var/run/mate/db-ca/ca.crt',
         mcp: null,
+        mcpServers: {
+          weatherUrl: null,
+          kthxUrl: null,
+          kthxTokenFile: null,
+        },
         profileRoot: null,
         sessionRetentionDays: 0,
       },
@@ -726,51 +730,50 @@ describe('config from the environment', () => {
     });
   });
 
-  test('reads the MCP gateway URL and optional token file', () => {
-    const url = 'http://agentgateway.agentgateway.svc.cluster.local:3000/mcp';
+  test('reads direct MCP URLs, sandboxd backend, remote hosts, and webhook token', () => {
+    const url = 'http://weather.weather.svc.cluster.local:8080/mcp';
     expect(readBrainConfig({}).mcp).toBeNull();
     expect(
       readSandboxConfig({
         MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
-        MATE_SANDBOXES: 'substrate',
-      }).substrate,
-    ).toEqual({
-      apiUrl: 'https://api.ate-system.svc:443',
-      routerAddr: 'atenet-router.ate-system.svc:8444',
-      atespace: 'crew',
-      workerPool: 'crew',
-      adminWorkerPool: null,
-      heavyWorkerPool: null,
-      sandboxClass: 'gvisor',
-      caFile: '/var/run/mate/substrate-ca/trust-bundle.pem',
-      tokenFile: '/var/run/mate/substrate-token/token',
-      clientBundleFile: '/var/run/mate/substrate-id/credential-bundle.pem',
-      actorPort: 9000,
-      healthPort: 8080,
-      extraEgressHosts: [],
-    });
+        MATE_SANDBOXES: 'sandboxd',
+      }).backend,
+    ).toBe('sandboxd');
     expect(
       readSandboxConfig({
         MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
-        MATE_SANDBOXES: 'substrate',
-        MATE_SUBSTRATE_ADMIN_WORKER_POOL: 'crew-admin',
-        MATE_SUBSTRATE_HEAVY_WORKER_POOL: 'crew-heavy',
-        MATE_SUBSTRATE_SANDBOX_CLASS: 'microvm',
-        MATE_SUBSTRATE_POOL_SHAPES:
-          '{"crew-admin":{"cpuLimit":"2","memoryLimit":"4Gi"}}',
-      }).substrate,
-    ).toMatchObject({
-      adminWorkerPool: 'crew-admin',
-      heavyWorkerPool: 'crew-heavy',
-      sandboxClass: 'microvm',
-      poolShapes: { 'crew-admin': { cpuLimit: '2', memoryLimit: '4Gi' } },
-    });
+        MATE_SANDBOXES: 'kube',
+      }).backend,
+    ).toBe('kube');
     expect(() =>
       readSandboxConfig({
         MATE_SANDBOX_IMAGE_FILE: '/var/run/mate/sandbox-image/image',
         MATE_SANDBOXES: 'docker',
       }),
-    ).toThrow('MATE_SANDBOXES must be kube or substrate');
+    ).toThrow('MATE_SANDBOXES');
+    expect(
+      readBrainConfig({
+        MATE_MCP_WEATHER_URL:
+          'http://weather.weather.svc.cluster.local:8080/mcp',
+        MATE_MCP_KTHX_URL: 'http://crew-web.crew.svc.cluster.local:3000/mcp',
+        MATE_MCP_KTHX_TOKEN_FILE: '/var/run/secrets/kthx-token',
+      }).mcpServers,
+    ).toEqual({
+      weatherUrl: 'http://weather.weather.svc.cluster.local:8080/mcp',
+      kthxUrl: 'http://crew-web.crew.svc.cluster.local:3000/mcp',
+      kthxTokenFile: '/var/run/secrets/kthx-token',
+    });
+    const parsed = readConfig({
+      ...minimal,
+      MATE_SANDBOXD_HOSTS: JSON.stringify([
+        { name: 'forge', host: '100.64.0.10', restPort: 8080, grpcPort: 9090 },
+      ]),
+      MATE_TEAM_WEBHOOK_TOKEN: 'hook-secret',
+    });
+    expect(parsed.remoteHosts).toEqual([
+      { name: 'forge', host: '100.64.0.10', restPort: 8080, grpcPort: 9090 },
+    ]);
+    expect(parsed.teamWebhookToken).toBe('hook-secret');
     expect(readBrainConfig({ MATE_MCP_URL: url }).mcp).toEqual({
       url,
       tokenFile: null,

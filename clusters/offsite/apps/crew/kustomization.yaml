@@ -11,6 +11,7 @@ resources:
   - oidc-jwks.yaml
   - rbac.yaml
   - sandbox-rbac.yaml
+  - sandbox-network-policy.yaml
   - kthx-deployer.yaml
   - external-secret.yaml
   - radio-reader.yaml
