@@ -237,6 +237,7 @@ test('boots before database readiness, then initializes sandbox templates and wa
   const one = await boot({
     databaseReady: ready.promise,
     kube: fake.config(),
+    config: { sandbox: { spares: 1 } },
     models: [fauxAssistantMessage('ready now')],
   });
   expect(one.log.of('discord voice gateway ready')).toHaveLength(1);
