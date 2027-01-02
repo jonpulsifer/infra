@@ -1,9 +1,13 @@
+import audioop
 import copy
 import hashlib
 import io
 import json
+from contextlib import closing
 from pathlib import Path
+import subprocess
 import tempfile
+import wave
 import unittest
 from unittest.mock import Mock, patch
 
@@ -219,8 +223,33 @@ class ContentTest(unittest.TestCase):
                 radio.stream(player, 'mock')
         self.assertEqual(tracks, ['studio-intro', 'studio-song'])
 
+    def test_wav_path_needs_no_process_and_preserves_resampled_tail(self):
+        buf = io.BytesIO()
+        raw = b'\x00\x10\x00\x30' * 32017
+        with wave.open(buf, 'wb') as output:
+            output.setparams((2, 2, 32000, 0, 'NONE', ''))
+            output.writeframes(raw)
+        wav = buf.getvalue()
+        item = dict(asset('song', 'music', wav), format='wav')
+        self.program['assets'][0] = item
+        path = content.location(self.root, item)
+        path.write_bytes(wav)
+        expected, _ = audioop.ratecv(audioop.tomono(raw, 2, .5, .5), 2, 1, 32000, 44100, None)
+        self.assertNotEqual(len(expected) % radio.CHUNK, 0)
+        self.assertEqual(subprocess.check_output(content.decoder(path, item)), expected)
+        with patch('content.ROOT', self.root), patch('radio.subprocess.Popen', side_effect=AssertionError('cold start')):
+            rotation = radio.Rotation(self.program)
+            blocks = list(radio.volume_pcm(rotation, 'vol2'))
+            self.assertTrue(all(k == 'studio-song' and len(b) <= radio.CHUNK for k, b in blocks))
+            self.assertEqual(b''.join(b for k, b in blocks), expected)
+            station, _ = rotation.tune(0, 8, defer_break=True)
+            with closing(radio.track_pcm(station, rotation)) as stream:
+                self.assertEqual(next(stream), expected[:radio.CHUNK])
+            path.write_bytes(wav[:-4])
+            with self.assertRaises(OSError):
+                list(radio.volume_pcm(rotation, 'vol2'))
+
     def test_catalogue_wav_and_album(self):
-        import wave
         buf = io.BytesIO()
         with wave.open(buf, 'wb') as output:
             output.setparams((2, 2, 32000, 0, 'NONE', ''))
@@ -245,12 +274,12 @@ class ContentTest(unittest.TestCase):
             if len(tracks) == 3:
                 player.command('stop')
             return Mock(stdout=io.BytesIO(bytes(radio.CHUNK)), wait=Mock(return_value=0))
-        with patch('content.active', return_value=content.active(self.root)), \
+        with patch('content.ROOT', self.root), patch('content.active', return_value=content.active(self.root)), \
                 patch('radio.subprocess.Popen'), patch('radio.decoder', decoder), patch('radio.Meter'):
             radio.subprocess.Popen.return_value.wait.return_value = 0
             player.command('album/vol2')
             radio.stream(player, 'mock')
-        self.assertEqual(tracks, ['studio-spot', 'studio-0'])
+        self.assertEqual(tracks, ['studio-spot'])
         self.assertFalse(player.playing)
         self.assertEqual(player.album, '')
         self.assertEqual(player.rotation.ads, ['studio-spot'])

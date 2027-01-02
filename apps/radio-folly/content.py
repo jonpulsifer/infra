@@ -1,11 +1,13 @@
 """Verified offline catalogue and WAV decoder. Python 3.7 on radiopi0."""
 
+import audioop
 import functools
 import hashlib
 import json
 import stat
 import sys
 import re
+import wave
 from pathlib import Path
 
 ROOT = Path('/var/lib/radio-folly')
@@ -160,12 +162,12 @@ def active(root=ROOT):
         return None
 
 
-if __name__ == '__main__':
-    import audioop
-    import wave
-    with wave.open(sys.argv[1], 'rb') as source:
+def wav_pcm(path, block_size):
+    pending = bytearray()
+    with wave.open(str(path), 'rb') as source:
         channels, width, rate, frames = source.getparams()[:4]
         require(channels in (1, 2) and width in (1, 2, 3, 4) and 8000 <= rate <= 384000)
+        require(frames > 0 and block_size > 0)
         state = None
         while frames:
             count = min(frames, 4096)
@@ -177,5 +179,15 @@ if __name__ == '__main__':
             if channels == 2:
                 data = audioop.tomono(data, 2, .5, .5)
             data, state = audioop.ratecv(data, 2, 1, rate, 44100, state)
-            sys.stdout.buffer.write(data)
+            pending.extend(data)
+            while len(pending) >= block_size:
+                yield bytes(pending[:block_size])
+                del pending[:block_size]
             frames -= count
+        if pending:
+            yield bytes(pending)
+
+
+if __name__ == '__main__':
+    for block in wav_pcm(sys.argv[1], 8192):
+        sys.stdout.buffer.write(block)
