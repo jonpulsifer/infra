@@ -3,7 +3,7 @@ _.file = '.env'
 
 [tools]
 age = { version = "1.4.0", lazy = true }
-bun = { version = "1.4.3", lazy = true }
+bun = { version = "1.5.0", lazy = true }
 conftest = { version = "0.71.1", lazy = true }
 crane = { version = "0.22.1", lazy = true }
 d2 = { version = "0.12.0", lazy = true }
