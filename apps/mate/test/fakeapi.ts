@@ -1,16 +1,5 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
-import type { Server, ServerWebSocket, Subprocess } from 'bun';
-import { EXECUTOR_BINARY } from '../src/executor.ts';
+import type { Server, ServerWebSocket } from 'bun';
 import type { KubeConfig } from '../src/kube.ts';
-
-const DAEMON = Bun.resolveSync('@repo/mate-hands/main', import.meta.dir);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -57,8 +46,6 @@ export interface ExecRecord {
   podLabels: Record<string, string>;
 }
 
-type Daemon = Subprocess<'pipe', 'pipe', 'pipe'>;
-
 export interface ExecHandlerResult {
   stdout?: Uint8Array | string;
   stderr?: string;
@@ -74,8 +61,6 @@ export type ExecHandler = (
 interface SocketData {
   exec: ExecRecord;
   buffer: string;
-  daemon: Daemon | null;
-  old: boolean;
   rawStdin: Uint8Array[];
   rawStdinBytes: number;
   expectedStdinBytes: number | null;
@@ -185,11 +170,8 @@ export class FakeKube {
   readonly execs: ExecRecord[] = [];
   readonly patches: Patched[] = [];
   readonly requests: { method: string; path: string; query: string }[] = [];
-  readonly daemons = new Map<string, Daemon[]>();
-  executorFails: string | null = null;
-  oldExecutor = false;
-  refuseExecutor = false;
   readyOnCreate = true;
+  podIp = '127.0.0.1';
   patchFails = false;
   patchDelayMs = 0;
   secretPatchFails = false;
@@ -205,7 +187,7 @@ export class FakeKube {
     audiences: string[];
   }[] = [];
   private minted = 0;
-  readonly namespace = 'mate';
+  readonly namespace: string;
 
   private readonly server: Server<SocketData>;
   private readonly sandboxWatchers = new Set<Watcher>();
@@ -213,7 +195,9 @@ export class FakeKube {
   private revision = 1;
   private serial = 0;
 
-  constructor(private readonly opts: { executor?: FakeExecutor } = {}) {
+  constructor(opts: { namespace?: string; podIp?: string } = {}) {
+    this.namespace = opts.namespace ?? 'crew';
+    if (opts.podIp) this.podIp = opts.podIp;
     const fake = this;
     this.server = Bun.serve<SocketData>({
       hostname: '127.0.0.1',
@@ -224,10 +208,6 @@ export class FakeKube {
       },
       websocket: {
         open(ws) {
-          if (ws.data.exec.command[0] === EXECUTOR_BINARY) {
-            fake.startExecutor(ws);
-            return;
-          }
           if (fake.execHandler) {
             if (ws.data.expectedStdinBytes !== null) {
               if (ws.data.expectedStdinBytes === 0) {
@@ -281,23 +261,10 @@ export class FakeKube {
 
   stop(): void {
     this.server.stop(true);
-    for (const daemons of this.daemons.values()) {
-      for (const daemon of daemons) {
-        daemon.kill('SIGTERM');
-        daemon.kill('SIGCONT');
-      }
-    }
   }
 
   async close(): Promise<void> {
     this.stop();
-    await Promise.all(
-      [...this.daemons.values()].flat().map((daemon) => daemon.exited),
-    );
-  }
-
-  get executorExecs(): ExecRecord[] {
-    return this.execs.filter((e) => e.command[0] === EXECUTOR_BINARY);
   }
 
   get lastExec(): ExecRecord | undefined {
@@ -311,8 +278,8 @@ export class FakeKube {
     sandbox.status = {
       conditions: [{ type: 'Ready', status: 'True', reason: 'SandboxReady' }],
       selector: `agents.x-k8s.io/sandbox-name-hash=${meta.name},agents.x-k8s.io/sandbox-uid=${meta.uid}`,
-      podIPs: ['10.42.0.9'],
-      nodeName: 'retrofit',
+      podIPs: [this.podIp],
+      nodeName: 'hotrod',
     };
     this.addPod(name, meta.uid as string);
     for (const claim of this.claims.values()) {
@@ -339,7 +306,6 @@ export class FakeKube {
   }
 
   killPod(name: string): void {
-    for (const daemon of this.daemons.get(name) ?? []) daemon.kill('SIGTERM');
     const pod = this.pods.get(name);
     if (!pod) return;
     this.pods.delete(name);
@@ -363,7 +329,11 @@ export class FakeKube {
         resourceVersion: String(++this.revision),
       },
       spec: {},
-      status: { phase },
+      status: {
+        phase,
+        podIP: this.podIp,
+        podIPs: [{ ip: this.podIp }],
+      },
     };
     this.pods.set(name, pod);
     this.emit(this.podWatchers, 'ADDED', pod);
@@ -415,108 +385,12 @@ export class FakeKube {
     return read[1] ? text.slice(0, Number(read[1])) : text;
   }
 
-  private put(path: string, content: string, secret: boolean): void {
-    if (!this.opts.executor) {
-      this.files.set(path, content);
-      return;
-    }
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(path, content, { mode: secret ? 0o600 : 0o644 });
+  private put(path: string, content: string, _secret: boolean): void {
+    this.files.set(path, content);
   }
 
   private take(path: string): string {
-    if (!this.opts.executor) return this.files.get(path) ?? '';
-    return existsSync(path) && statSync(path).isFile()
-      ? readFileSync(path, 'utf8')
-      : '';
-  }
-
-  private startExecutor(ws: ServerWebSocket<SocketData>): void {
-    const { exec } = ws.data;
-    const executor = this.opts.executor;
-    const refused = executor
-      ? this.executorFails
-      : 'exec: "mate-hands": executable file not found in $PATH';
-    if (refused) {
-      ws.send(
-        frame(STATUS, JSON.stringify({ status: 'Failure', message: refused })),
-      );
-      ws.close(1000, 'command failed');
-      return;
-    }
-    if (this.oldExecutor) {
-      ws.data.old = true;
-      return;
-    }
-    const args = exec.command.slice(1);
-    const cwd = args.indexOf('--cwd');
-    if (cwd >= 0) args[cwd + 1] = executor?.workspace ?? '';
-    const daemon: Daemon = Bun.spawn(
-      [
-        '/bin/sh',
-        '-c',
-        'umask 000; exec "$@"',
-        'mate-hands',
-        process.execPath,
-        DAEMON,
-        ...args,
-        '--state-dir',
-        join(executor?.stateRoot ?? '', exec.pod),
-      ],
-      {
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
-        env: {
-          ...process.env,
-          HOME: executor?.home ?? '',
-          BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0',
-          ...(executor?.credBroker === false
-            ? { MATE_HANDS_CRED_BROKER: '0' }
-            : {}),
-        },
-      },
-    );
-    ws.data.daemon = daemon;
-    this.daemons.set(exec.pod, [...(this.daemons.get(exec.pod) ?? []), daemon]);
-    const send = (bytes: Uint8Array) => {
-      try {
-        ws.send(bytes);
-      } catch {}
-    };
-    const pipe = async (from: ReadableStream<Uint8Array>, channel: number) => {
-      const reader = from.getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        send(frame(channel, value));
-      }
-    };
-    const piped = Promise.all([
-      pipe(daemon.stdout, STDOUT),
-      pipe(daemon.stderr, STDERR),
-    ]);
-    void daemon.exited.then(async (code) => {
-      await piped.catch(() => {});
-      if (exec.clientClosed) return;
-      send(frame(STATUS, JSON.stringify(exitStatus(code))));
-      try {
-        ws.close(1000, 'command exited');
-      } catch {}
-    });
-  }
-
-  private answerOld(ws: ServerWebSocket<SocketData>, line: string): void {
-    const request = JSON.parse(line) as Json;
-    if (request.method !== 'hello') return;
-    const { command } = ws.data.exec;
-    const epoch = Number(command[command.indexOf('--epoch') + 1]);
-    ws.send(
-      frame(
-        STDOUT,
-        `${JSON.stringify({ id: request.id, result: { protocol: 1, epoch } })}\n`,
-      ),
-    );
+    return this.files.get(path) ?? '';
   }
 
   private bump(object: Json): void {
@@ -561,26 +435,44 @@ export class FakeKube {
       path,
       query: url.searchParams.toString(),
     });
-    const sandboxes = `/apis/agents.x-k8s.io/v1beta1/namespaces/${this.namespace}/sandboxes`;
+    const sandboxes = `/apis/agents.x-k8s.io/v1alpha1/namespaces/${this.namespace}/sandboxes`;
+    const sandboxesBeta = `/apis/agents.x-k8s.io/v1beta1/namespaces/${this.namespace}/sandboxes`;
     const pods = `/api/v1/namespaces/${this.namespace}/pods`;
 
     if (path.endsWith('/exec')) return this.upgrade(request, server, url);
     const extension =
-      /^\/apis\/extensions\.agents\.x-k8s\.io\/v1beta1\/namespaces\/([^/]+)\/(sandboxclaims|sandboxtemplates|sandboxwarmpools)(?:\/([^/]+))?$/.exec(
+      /^\/apis\/extensions\.agents\.x-k8s\.io\/v1(?:alpha|beta)1\/namespaces\/([^/]+)\/(sandboxclaims|sandboxtemplates|sandboxwarmpools)(?:\/([^/]+))?$/.exec(
         path,
       );
     if (extension && extension[1] === this.namespace) {
       return this.extension(request, url, extension[2] as string, extension[3]);
     }
-    if (path === sandboxes) {
+    if (path === sandboxes || path === sandboxesBeta) {
       if (request.method === 'POST') return this.create(request);
       return this.list(this.sandboxes, this.sandboxWatchers, url);
     }
     if (path.startsWith(`${sandboxes}/`)) {
       return this.one(request, path.slice(sandboxes.length + 1), url);
     }
+    if (path.startsWith(`${sandboxesBeta}/`)) {
+      return this.one(request, path.slice(sandboxesBeta.length + 1), url);
+    }
     if (path === pods) return this.list(this.pods, this.podWatchers, url);
-    const secrets = `/api/v1/namespaces/${this.namespace}/secrets/`;
+    if (path.startsWith(`${pods}/`) && request.method === 'GET') {
+      const pod = this.pods.get(path.slice(pods.length + 1));
+      return pod
+        ? Response.json(pod)
+        : status(
+            404,
+            `pods "${path.slice(pods.length + 1)}" not found`,
+            'NotFound',
+          );
+    }
+    const secretsCollection = `/api/v1/namespaces/${this.namespace}/secrets`;
+    if (path === secretsCollection && request.method === 'POST') {
+      return this.createSecret(request);
+    }
+    const secrets = `${secretsCollection}/`;
     if (path.startsWith(secrets)) {
       return this.secret(request, path.slice(secrets.length), url);
     }
@@ -744,12 +636,17 @@ export class FakeKube {
     );
     const volumeClaimTemplates = (template.spec as Json).volumeClaimTemplates;
     const sandbox: Json = {
-      apiVersion: 'agents.x-k8s.io/v1beta1',
+      apiVersion: 'agents.x-k8s.io/v1alpha1',
       kind: 'Sandbox',
       metadata: {
         name,
         uid: `uid-${++this.serial}`,
-        labels: {},
+        labels: {
+          ...(((podTemplate.metadata as Json | undefined)?.labels as Record<
+            string,
+            string
+          >) ?? {}),
+        },
         ownerReferences: [owner],
       },
       spec: {
@@ -836,11 +733,63 @@ export class FakeKube {
     return Response.json(this.sandboxes.get(name), { status: 201 });
   }
 
+  private async createSecret(request: Request): Promise<Response> {
+    if (this.patchFails || this.secretPatchFails) {
+      return status(403, 'secrets forbidden', 'Forbidden');
+    }
+    const body = (await request.json()) as Json;
+    const meta = (body.metadata ?? {}) as Json;
+    const name = meta.name as string;
+    if (this.secrets.has(name)) {
+      return status(409, `secrets "${name}" already exists`, 'AlreadyExists');
+    }
+    const stringData = (body.stringData ?? {}) as Record<string, string>;
+    const data: Record<string, string> = {
+      ...((body.data ?? {}) as Record<string, string>),
+    };
+    for (const [k, v] of Object.entries(stringData)) {
+      data[k] = Buffer.from(v).toString('base64');
+    }
+    const secret: Json = {
+      apiVersion: 'v1',
+      kind: 'Secret',
+      metadata: { name, namespace: this.namespace },
+      type: (body.type as string) ?? 'Opaque',
+      data,
+    };
+    this.bump(secret);
+    this.secrets.set(name, secret);
+    return Response.json(secret, { status: 201 });
+  }
+
   private async secret(
     request: Request,
     name: string,
     url: URL,
   ): Promise<Response> {
+    if (request.method === 'PUT') {
+      if (this.patchFails || this.secretPatchFails) {
+        return status(403, `secrets "${name}" is forbidden`, 'Forbidden');
+      }
+      const body = (await request.json()) as Json;
+      const stringData = (body.stringData ?? {}) as Record<string, string>;
+      const data: Record<string, string> = {
+        ...((body.data ?? {}) as Record<string, string>),
+      };
+      for (const [k, v] of Object.entries(stringData)) {
+        data[k] = Buffer.from(v).toString('base64');
+      }
+      const secret: Json = {
+        apiVersion: 'v1',
+        kind: 'Secret',
+        metadata: { name, namespace: this.namespace },
+        type: (body.type as string) ?? 'Opaque',
+        data,
+      };
+      this.bump(secret);
+      this.secrets.set(name, secret);
+      return Response.json(secret);
+    }
     const secret = this.secrets.get(name);
     if (!secret) return status(404, `secrets "${name}" not found`, 'NotFound');
     if (request.method === 'PATCH') {
@@ -861,6 +810,14 @@ export class FakeKube {
           `Operation cannot be fulfilled on secrets "${name}": the object has been modified`,
           'Conflict',
         );
+      }
+      const stringData = body.stringData as Record<string, string> | undefined;
+      if (stringData) {
+        if (!secret.data) secret.data = {};
+        const data = secret.data as Record<string, string>;
+        for (const [k, v] of Object.entries(stringData)) {
+          data[k] = Buffer.from(v).toString('base64');
+        }
       }
       merge(secret, body);
       this.bump(secret);
@@ -1015,9 +972,6 @@ export class FakeKube {
       clientClosed: false,
       podLabels: { ...labelsOf(this.pods.get(pod) ?? { metadata: {} }) },
     };
-    if (this.refuseExecutor && exec.command[0] === EXECUTOR_BINARY) {
-      return status(403, `pods "${pod}" is forbidden`, 'Forbidden');
-    }
     this.execs.push(exec);
     const expectedStdinBytes =
       exec.command[3] === 'mate-restore' && exec.command[4] !== undefined
@@ -1027,8 +981,6 @@ export class FakeKube {
       data: {
         exec,
         buffer: '',
-        daemon: null,
-        old: false,
         rawStdin: [],
         rawStdinBytes: 0,
         expectedStdinBytes: Number.isFinite(expectedStdinBytes)
@@ -1122,18 +1074,6 @@ export class FakeKube {
       }
       return;
     }
-    const { daemon } = ws.data;
-    if (daemon) {
-      const onError = (error: unknown) => {
-        if ((error as NodeJS.ErrnoException)?.code !== 'EPIPE') throw error;
-      };
-      try {
-        daemon.stdin.write(payload);
-        void Promise.resolve(daemon.stdin.flush()).catch(onError);
-      } catch (error) {
-        onError(error);
-      }
-    }
     ws.data.buffer += decoder.decode(payload);
     for (;;) {
       const at = ws.data.buffer.indexOf('\n');
@@ -1142,7 +1082,6 @@ export class FakeKube {
       ws.data.buffer = ws.data.buffer.slice(at + 1);
       if (!line) continue;
       ws.data.exec.stdin.push(line);
-      if (ws.data.old) this.answerOld(ws, line);
     }
   }
 }

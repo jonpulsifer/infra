@@ -394,21 +394,6 @@ export function createConsoleProxy(cfg: ConsoleProxyConfig) {
       );
     }
 
-    if (pathname === '/talk/device') {
-      if (!cfg.mateUpstream) return jsonError(503, 'mate upstream unavailable');
-      if (request.method !== 'GET' || !isWebSocketUpgrade(request)) {
-        return jsonError(426, 'a device call needs a WebSocket upgrade');
-      }
-      const headers = sanitizeInboundHeaders(request.headers);
-      headers.delete('cookie');
-      return upgradeWebSocketProxy(
-        server,
-        request,
-        wsUrlFor(cfg.mateUpstream, '/talk/device'),
-        headers,
-      );
-    }
-
     if (pathname.startsWith(VIEW_PREFIX)) {
       const rest = pathname.slice(VIEW_PREFIX.length);
       const slash = rest.indexOf('/');
@@ -576,7 +561,6 @@ export function createConsoleProxy(cfg: ConsoleProxyConfig) {
 export function isConsoleProxyPath(pathname: string): boolean {
   return (
     pathname === '/talk' ||
-    pathname === '/talk/device' ||
     pathname === '/api/mate' ||
     pathname.startsWith('/api/mate/') ||
     pathname === '/api/kthx-sites' ||

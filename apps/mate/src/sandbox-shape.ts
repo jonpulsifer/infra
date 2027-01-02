@@ -13,11 +13,16 @@ import {
   REPOSITORY_CREDENTIALS_PATH,
   TOKEN_PATH,
 } from './credentials.ts';
-import { HARNESS_CONTAINER } from './executor.ts';
-import type { KubeObject } from './kube.ts';
 import { AGENT_HOME, WORKSPACE } from './lease.ts';
 import type { Profile } from './profiles.ts';
 
+export const HARNESS_CONTAINER = 'harness';
+export const SANDBOXD_REST_PORT = 8080;
+export const SANDBOXD_GRPC_PORT = 9090;
+export const SANDBOXD_TOKEN_SECRET = 'crew-sandboxd-token';
+export const SANDBOXD_TOKEN_FILE = '/home/agent/.mate-broker-token';
+
+import type { KubeObject } from './kube.ts';
 export const SANDBOX_API = 'agents.x-k8s.io/v1beta1';
 export const EXTENSIONS_API = 'extensions.agents.x-k8s.io/v1beta1';
 export const IMAGE_ANNOTATION = 'lolwtf.ca/image';
@@ -146,7 +151,7 @@ const TOKEN_FILE_ENV = 'MATE_GITHUB_TOKEN_FILE';
 const TOKEN_FILE = `${AGENT_HOME}/${TOKEN_PATH}`;
 const KUBECONFIG_FILE = `${AGENT_HOME}/${KUBECONFIG_PATH}`;
 const CREDENTIAL_KEY = 'credential.https://github.com.helper';
-const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_HANDS_SOCKET" ]; then exec /usr/local/bin/mate-hands cred git "$@"; fi; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
+const CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_TOKEN_BROKER_URL" ]; then exec /usr/local/bin/git-credential-crew "$@"; fi; t=$(cat "$${TOKEN_FILE_ENV}" 2>/dev/null) || exit 1; test -n "$t" || exit 1; printf "username=${GIT_HTTPS_USER}\\npassword=%s\\n" "$t"; }; f`;
 
 const CHECKOUT_SCRIPT = `set -e
 workspace=$1
@@ -180,7 +185,7 @@ function pullPolicy(image: string): string {
   return image.includes('@sha256:') ? 'IfNotPresent' : 'Always';
 }
 
-const SCOPED_CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_HANDS_SOCKET" ]; then exec /usr/local/bin/mate-hands cred git "$@"; fi; exec git credential-store --file=${AGENT_HOME}/${REPOSITORY_CREDENTIALS_PATH} "$@"; }; f`;
+const SCOPED_CREDENTIAL_HELPER = `!f() { test "$1" = get || exit 0; if [ -n "$MATE_TOKEN_BROKER_URL" ]; then exec /usr/local/bin/git-credential-crew "$@"; fi; exec git credential-store --file=${AGENT_HOME}/${REPOSITORY_CREDENTIALS_PATH} "$@"; }; f`;
 
 export function gitEnv(
   github: boolean,
@@ -329,6 +334,8 @@ export interface WorkerDeclaration {
   image: string;
   profile: Profile;
   shape: SandboxShape;
+  brokerUrl?: string;
+  tokenSecretName?: string;
 }
 
 export function persistentVolumesFor(
@@ -351,10 +358,20 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
   networkPolicyManagement: 'Unmanaged';
   envVarsInjectionPolicy: 'Disallowed';
   volumeClaimTemplatesPolicy?: 'Disallowed';
+  persistentVolumeClaimRetentionPolicy?: { whenDeleted: 'Retain' | 'Delete' };
   volumeClaimTemplates?: Record<string, unknown>[];
 }> {
-  const { name, namespace, labels, config, image, profile, shape } =
-    declaration;
+  const {
+    name,
+    namespace,
+    labels,
+    config,
+    image,
+    profile,
+    shape,
+    brokerUrl,
+    tokenSecretName = SANDBOXD_TOKEN_SECRET,
+  } = declaration;
   const { grants } = profile;
   const gcp = grants.kthxSites && !config.kthx.apiUrl ? config.kthx.gcp : null;
   const snapshots = config.snapshots;
@@ -386,6 +403,9 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
       ...(persistent && snapshots?.storageClass
         ? {
             volumeClaimTemplatesPolicy: 'Disallowed' as const,
+            persistentVolumeClaimRetentionPolicy: {
+              whenDeleted: 'Retain' as const,
+            },
             volumeClaimTemplates: [
               {
                 metadata: {
@@ -515,7 +535,43 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
               name: HARNESS_CONTAINER,
               image,
               imagePullPolicy: pullPolicy(image),
+              command: [
+                '/usr/bin/tini',
+                '--',
+                '/usr/local/bin/sandboxd',
+                '--listen-host=0.0.0.0',
+                `--rest-port=${SANDBOXD_REST_PORT}`,
+                `--grpc-port=${SANDBOXD_GRPC_PORT}`,
+                '--root-dir=/',
+                '--auth-token-file=/var/run/sandboxd/token',
+              ],
+              ports: [
+                {
+                  name: 'rest',
+                  containerPort: SANDBOXD_REST_PORT,
+                  protocol: 'TCP',
+                },
+                {
+                  name: 'grpc',
+                  containerPort: SANDBOXD_GRPC_PORT,
+                  protocol: 'TCP',
+                },
+              ],
+              readinessProbe: {
+                httpGet: { path: '/v1/health', port: SANDBOXD_REST_PORT },
+                initialDelaySeconds: 1,
+                periodSeconds: 5,
+              },
               env: [
+                ...(brokerUrl
+                  ? [
+                      { name: 'MATE_TOKEN_BROKER_URL', value: brokerUrl },
+                      {
+                        name: 'MATE_TOKEN_BROKER_SECRET_FILE',
+                        value: SANDBOXD_TOKEN_FILE,
+                      },
+                    ]
+                  : []),
                 ...(config.vault && grants.vault
                   ? connectEnv(config.vault)
                   : []),
@@ -535,6 +591,11 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
               volumeMounts: [
                 { name: 'home', mountPath: AGENT_HOME },
                 { name: 'workspace', mountPath: WORKSPACE },
+                {
+                  name: 'sandboxd-token',
+                  mountPath: '/var/run/sandboxd',
+                  readOnly: true,
+                },
                 ...(gcp
                   ? [
                       {
@@ -556,6 +617,10 @@ export function workerTemplate(declaration: WorkerDeclaration): KubeObject<{
                   { name: 'home', emptyDir: scratch(shape) },
                   { name: 'workspace', emptyDir: scratch(shape) },
                 ]),
+            {
+              name: 'sandboxd-token',
+              secret: { secretName: tokenSecretName, optional: true },
+            },
             ...(gcp ? [kthxGcpVolume(gcp)] : []),
           ],
         },

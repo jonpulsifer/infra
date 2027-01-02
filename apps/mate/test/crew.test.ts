@@ -7,18 +7,15 @@ import {
   fauxAssistantMessage,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { SQL } from 'bun';
-import { threadKey } from '../src/channel.ts';
 import type { BrainConfig } from '../src/config.ts';
 import { PostgresCredentialStore } from '../src/credential-store.ts';
 import { Crew, RETENTION_SWEEP_MS } from '../src/crew.ts';
 import type { KubeConfig } from '../src/kube.ts';
 import { MCP_RETRY_MS } from '../src/mcp.ts';
 import { CHATGPT_PROVIDER } from '../src/model.ts';
-import { CHATGPT } from '../src/notices.ts';
-import { SPARE_SWEEP_MS } from '../src/sandboxes.ts';
 import {
-  CHANNEL,
   type ConfigOverrides,
+  cleanUp,
   crewConfig,
   DiscordDriver,
   eventually,
@@ -26,15 +23,14 @@ import {
   ME,
   RealClock,
   type TestDatabase,
+  tempDir,
   testDatabase,
   testPeopleSide,
 } from './crew-support.ts';
 import { withDatabase } from './db.ts';
-import { cleanUp, tempDir } from './executor-support.ts';
 import { FakeMcp } from './fake-mcp.ts';
 import { FakeKube } from './fakeapi.ts';
 import {
-  discordRef,
   FakeDiscord,
   RecordingInstruments,
   RecordingLog,
@@ -98,7 +94,7 @@ afterEach(async () => {
   }
   for (const fake of fakes.splice(0)) await fake.close();
   globalThis.fetch = realFetch;
-  await cleanUp();
+  cleanUp();
 });
 
 function cluster(): KubeConfig {
@@ -171,7 +167,10 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   booted.push({ crew, clock });
   await crew.start();
   await discord.ready();
-  await eventually(() => log.of('ready').length > 0, 'the Discord surface');
+  await eventually(
+    () => log.of('discord voice gateway ready').length > 0,
+    'the Discord surface',
+  );
   if (db.sql && !options.databaseReady) {
     await eventually(
       () => log.of('the agent roster and executor are ready').length > 0,
@@ -184,22 +183,6 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
 function starting(log: RecordingLog): Record<string, unknown> {
   const [entry] = log.of('Crew starting');
   return entry?.fields ?? {};
-}
-
-async function mention(one: Booted, content: string) {
-  const before = one.api.threads.length;
-  const message = one.discord.mention(content);
-  await eventually(() => one.api.threads.length > before, 'the thread to open');
-  return { message, threadId: one.api.threads[before]?.id as string };
-}
-
-async function asks(one: Booted, content: string): Promise<string[]> {
-  const { message, threadId } = await mention(one, content);
-  await eventually(
-    () => one.api.reactionsOn(CHANNEL, message).some((r) => r !== '👀'),
-    'the answer',
-  );
-  return one.api.contentsIn(threadId);
 }
 
 const realFetch = globalThis.fetch;
@@ -224,17 +207,6 @@ class FakeOpenAI {
       if (url.hostname !== 'auth.openai.com') return realFetch(input, init);
       this.paths.push(url.pathname);
       switch (url.pathname) {
-        case '/api/accounts/deviceauth/usercode':
-          return Response.json({
-            device_auth_id: 'dev-1',
-            user_code: 'QX7R-M4ZP',
-            interval: '1',
-          });
-        case '/api/accounts/deviceauth/token':
-          return new Promise<Response>((_, reject) => {
-            const signal = init?.signal;
-            signal?.addEventListener('abort', () => reject(signal.reason));
-          });
         case '/oauth/token':
           if (this.refreshGate) await this.refreshGate;
           this.issued += 1;
@@ -258,81 +230,25 @@ function gate() {
   return { wait, open };
 }
 
-test('serves Discord before database readiness, then recovers claims and warms the saved roster', async () => {
+test('boots before database readiness, then initializes sandbox templates and warm pools', async () => {
   const ready = Promise.withResolvers<void>();
   const fake = new FakeKube();
   fakes.push(fake);
   const one = await boot({
     databaseReady: ready.promise,
     kube: fake.config(),
+    config: { sandbox: { spares: 1 } },
     models: [fauxAssistantMessage('ready now')],
   });
-  expect(one.log.of('ready')).toHaveLength(1);
-  expect(
-    fake.requests.filter(({ path }) => path.endsWith('/sandboxclaims')),
-  ).toHaveLength(0);
+  expect(one.log.of('discord voice gateway ready')).toHaveLength(1);
   expect(fake.pools.size).toBe(0);
   ready.resolve();
   await eventually(() => fake.pools.size > 0, 'the roster warm pools');
-  const claims = fake.requests.findIndex(({ path }) =>
-    path.endsWith('/sandboxclaims'),
-  );
-  const pools = fake.requests.findIndex(({ path }) =>
-    path.includes('/sandboxwarmpools'),
-  );
-  expect(claims).toBeGreaterThanOrEqual(0);
-  expect(claims).toBeLessThan(pools);
-  expect(await asks(one, 'ready?')).toEqual(['ready now']);
+  expect(fake.templates.size).toBeGreaterThan(0);
 });
 
 describe('stopping', () => {
-  test('stops Discord and the spare sweep first, then closes Discord and the database after the drain', async () => {
-    const clock = new ShiftedClock(MORNING);
-    let asked = false;
-    const one = await boot({
-      drainMs: 300,
-      clock,
-      config: {
-        sandbox: { turnTimeoutMs: 30 * 60_000 },
-      },
-      models: [
-        (_context, options) =>
-          new Promise((resolve) => {
-            asked = true;
-            options?.signal?.addEventListener('abort', () =>
-              resolve(fauxAssistantMessage('')),
-            );
-          }),
-      ],
-    });
-    const { message, threadId } = await mention(one, 'take your time');
-    const key = threadKey(discordRef(threadId, CHANNEL));
-    await eventually(() => asked, 'the running turn');
-
-    await eventually(
-      () => clock.armed().includes(SPARE_SWEEP_MS),
-      'the spare sweep',
-    );
-
-    const stopping = one.crew.stop();
-    await settle();
-    expect(one.events).toEqual(['discord.stop']);
-    expect(clock.armed()).not.toContain(SPARE_SWEEP_MS);
-
-    one.discord.stop(key);
-    await stopping;
-    expect(one.api.reactionsOn(CHANNEL, message)).not.toContain('⏹️');
-    expect(one.metrics.turns).toEqual([]);
-    await one.db.sql?.unsafe('TRUNCATE mate_threads, pi_sessions CASCADE');
-    expect(one.events).toEqual([
-      'discord.stop',
-      'discord.close',
-      'database.close',
-    ]);
-    expect(one.discord.gateway.destroys).toBe(1);
-  });
-
-  test('leaves no timer armed, as a caller that never exits needs', async () => {
+  test('leaves no timer armed when stopped', async () => {
     const mcp = new FakeMcp({
       tools: [{ name: 'deploy', inputSchema: { type: 'object' } }],
     }).start();
@@ -348,14 +264,11 @@ describe('stopping', () => {
         },
       });
       await eventually(
-        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length === 4,
-        'the wakes, archive sweep, automations and MCP bridge',
+        () => clock.armed().filter((ms) => ms === MCP_RETRY_MS).length >= 1,
+        'the MCP bridge',
       );
-      expect(clock.armed()).toContain(SPARE_SWEEP_MS);
       expect(clock.armed()).toContain(RETENTION_SWEEP_MS);
-
       await one.crew.stop();
-
       expect(clock.armed()).toEqual([]);
     } finally {
       await mcp.stop();
@@ -368,45 +281,9 @@ describe('stopping', () => {
       clock,
       config: { brain: { sessionRetentionDays: 0 } },
     });
-    await eventually(
-      () => clock.armed().includes(SPARE_SWEEP_MS),
-      'the spare sweep',
-    );
-
+    await settle();
     expect(clock.armed()).not.toContain(RETENTION_SWEEP_MS);
-
     await one.crew.stop();
-  });
-
-  test('a sign-in waiting for its code hears that it no longer works before Discord closes', async () => {
-    const openai = new FakeOpenAI();
-    openai.install();
-    const one = await boot({
-      models: 'production',
-      config: { brain: CHATGPT_PRIMARY },
-    });
-    const { threadId } = await mention(one, 'chatgpt login');
-    await eventually(
-      () => openai.paths.includes('/api/accounts/deviceauth/token'),
-      'the code to be polled',
-    );
-    let shownAtClose: string[] = [];
-    one.events.length = 0;
-    const close = one.discord.listener.close;
-    one.discord.listener.close = async () => {
-      shownAtClose = one.api.contentsIn(threadId);
-      await close();
-    };
-
-    await one.crew.stop();
-
-    expect(one.api.dms).toHaveLength(1);
-    expect(shownAtClose.at(-1)).toStartWith(CHATGPT.interrupted);
-    expect(one.events).toEqual([
-      'discord.stop',
-      'discord.close',
-      'database.close',
-    ]);
   });
 
   test('a rotated ChatGPT token still saves when stop lands mid-refresh', async () => {
@@ -475,12 +352,8 @@ describe('a degraded start', () => {
     });
     const [entry] = one.log.of('the GitHub App could not be opened');
     expect(entry?.level).toBe('error');
-    expect(entry?.fields?.keyFile).toBe('/nonexistent/github-app/private-key');
     expect(String(entry?.fields?.error).toLowerCase()).toContain(error);
     expect(one.metrics.appReady).toBe(false);
-    expect(one.log.of('github app ready')).toEqual([]);
-    expect(one.log.of('github app NOT ready')).toEqual([]);
-    expect(await asks(one, 'hello')).toEqual(['no pushing today']);
   });
 
   test('runs without host access when the SSH key cannot be read', async () => {
@@ -496,7 +369,6 @@ describe('a degraded start', () => {
         }),
       }),
     ]);
-    expect(await asks(one, 'hello')).toEqual(['no hosts today']);
   });
 
   test('runs without node access until the talosconfig exists, quietly', async () => {
@@ -506,10 +378,9 @@ describe('a degraded start', () => {
     });
     expect(one.log.of('no sandbox talosconfig yet')).toHaveLength(1);
     expect(one.log.of('the sandbox talosconfig could not be read')).toEqual([]);
-    expect(await asks(one, 'hello')).toEqual(['no nodes yet']);
   });
 
-  test('refuses a talosconfig that grants more than os:reader, and still answers', async () => {
+  test('refuses a talosconfig that grants more than os:reader', async () => {
     const file = join(tempDir('talos'), 'config');
     writeFileSync(file, talosconfig({ folly: ADMIN_CRT }));
     const one = await boot({
@@ -522,37 +393,11 @@ describe('a degraded start', () => {
         fields: expect.objectContaining({ file }),
       }),
     ]);
-    expect(await asks(one, 'hello')).toEqual(['no admin for you']);
-  });
-
-  test('starts and answers when the executor cannot list active claims', async () => {
-    const refusing = Bun.serve({
-      hostname: '127.0.0.1',
-      port: 0,
-      fetch: () => Response.json({ message: 'down' }, { status: 503 }),
-    });
-    try {
-      const one = await boot({
-        kube: {
-          server: `http://127.0.0.1:${refusing.port}`,
-          namespace: 'mate',
-          credentials: async () => ({ token: 'fake-token' }),
-        },
-        models: [fauxAssistantMessage('chat still works')],
-      });
-      expect(
-        one.log.of('could not count the standing claims at boot'),
-      ).toHaveLength(1);
-      expect(one.log.of('Crew starting')).toHaveLength(1);
-      expect(await asks(one, 'hello')).toEqual(['chat still works']);
-    } finally {
-      refusing.stop(true);
-    }
   });
 });
 
 describe('the ChatGPT sign-in', () => {
-  test('is kept for a ChatGPT primary, whose commands answer in the thread', async () => {
+  test('is configured for a ChatGPT primary', async () => {
     const one = await boot({
       models: 'production',
       config: { brain: CHATGPT_PRIMARY },
@@ -561,16 +406,9 @@ describe('the ChatGPT sign-in', () => {
       model: 'openai-codex/gpt-6-sol',
       chatgpt: true,
     });
-    const { message, threadId } = await mention(one, 'chatgpt status');
-    await eventually(
-      () => one.api.contentsIn(threadId).length > 0,
-      'the status',
-    );
-    expect(one.api.contentsIn(threadId)[0]).toStartWith(CHATGPT.status);
-    expect(one.api.reactionsOn(CHANNEL, message)).toEqual([]);
   });
 
-  test('is not built for a primary on another provider, so `chatgpt` is a prompt', async () => {
+  test('is not built for a primary on another provider', async () => {
     const one = await boot({
       models: [fauxAssistantMessage('a model answer')],
     });
@@ -578,7 +416,6 @@ describe('the ChatGPT sign-in', () => {
       model: 'faux/faux',
       chatgpt: false,
     });
-    expect(await asks(one, 'chatgpt status')).toEqual(['a model answer']);
   });
 
   test('is not built for a ChatGPT primary with no database pool', async () => {

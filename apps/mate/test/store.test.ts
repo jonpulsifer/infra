@@ -696,7 +696,7 @@ describe('the pool', () => {
   test('a store that cannot migrate retries until it can, and counts each failure', async () => {
     const clock = new FakeClock();
     const metrics = new RecordingInstruments();
-    const ca = `${import.meta.dir}/../../../packages/mate-hands/README.md`;
+    const ca = `${import.meta.dir}/../../../packages/pi-store-postgres/package.json`;
     const db = await openDatabase(
       { databaseUrl: 'postgresql://app@127.0.0.1:1/app', databaseCaFile: ca },
       silentLog,

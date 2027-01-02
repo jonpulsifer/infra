@@ -113,6 +113,7 @@ import {
   recallTools,
 } from './recall.ts';
 import { redact } from './redact.ts';
+import { type RemoteHands, remoteHandsTools } from './remote-hands.ts';
 import { fallbackError, type RouteEvent } from './route.ts';
 import type { PromptResult, PromptSink } from './sandbox.ts';
 import { readTurnMemory, type ScopedMemoryReader } from './scoped-memory.ts';
@@ -162,6 +163,7 @@ import {
   subagentTools,
   subagentUsage,
 } from './subagents.ts';
+import { type TeamToolsDeps, teamTools } from './team.ts';
 import { canRunThreadProfile } from './thread-access.ts';
 import type { ThreadRow, ThreadRowPatch, ThreadStore } from './thread-store.ts';
 import { buildThreadTurnContext } from './threads.ts';
@@ -268,6 +270,8 @@ export interface PiBrainDeps {
   metrics?: Instruments;
   meter?: TurnMeter | null;
   analytics?: Pick<CrewAnalytics, 'saveChild'>;
+  remoteHands?: RemoteHands;
+  team?: Omit<TeamToolsDeps, 'callerAgentId' | 'callerProfile' | 'profiles'>;
   retry?: Partial<ConversationRetryPolicy>;
   timeouts?: Partial<BrainTimeouts>;
 }
@@ -2236,6 +2240,24 @@ Continue only the interrupted request from the saved conversation. Check the act
           : []),
         ...recalls,
         ...sites,
+        ...(this.deps.team && ref.channel === 'web'
+          ? teamTools({
+              ...this.deps.team,
+              callerAgentId: profile.profile.id,
+              callerProfile: profile.profile,
+              profiles: new Map(
+                [...this.deps.profiles.entries()].map(([id, bp]) => [
+                  id,
+                  bp.profile,
+                ]),
+              ),
+            })
+          : []),
+        ...(this.deps.remoteHands &&
+        this.deps.remoteHands.list().length > 0 &&
+        profile.profile.grants.ssh
+          ? remoteHandsTools(this.deps.remoteHands)
+          : []),
         reportHandoffTool(),
         ...(onImage && ref.channel === 'web' && lists(profile.profile, 'read')
           ? [

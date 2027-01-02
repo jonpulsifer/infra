@@ -7,19 +7,17 @@ description: How Crew runs conversations and tools, limits access and recovers i
 
 ## Parts
 
-![Crew architecture across Old School, Folly, agentgateway, and Agent Substrate](../../assets/crew-architecture.svg)
+![Crew architecture across Old School, agent-sandbox, and standalone sandboxd hosts](../../assets/crew-architecture.svg)
 
-Crew splits control, tool routing, and execution across `mate`, `agentgateway`, and Agent Substrate on Old School. `kthx-engine-web` serves `https://crew.kthx.dev` directly and proxies chat and voice (`/talk`, `/talk/device`) to `mate`.
+Crew splits control and execution between `mate` and `kubernetes-sigs/agent-sandbox` (`v1.0.15`) on Old School. `kthx-engine-web` serves `https://crew.kthx.dev` directly and proxies chat and browser voice (`/talk`) to `mate`.
 
 | Part | Job |
 | --- | --- |
-| `mate` on Old School | Connects chat channels, calls models, manages workers, runs direct voice and radio tools, and issues turn credentials. |
-| Worker | Runs `mate-hands --serve` inside an Agent Substrate actor in `ate-workers` (`WorkerPool/crew`). Crew connects over mTLS HTTP/2 CONNECT with WebSocket framing through `atenet-router`. |
-| `agentgateway` | Standalone MCP proxy on both clusters (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`). Serves `weather_*` tools on both clusters and `kthx_*` tools on Old School for `mate`. |
+| `mate` on Old School | Connects web chat and Discord voice, calls models, manages sandboxes and peer team tasks, runs direct voice and radio tools, and issues turn credentials. |
+| Sandbox pod | Runs `sandboxd` (`v1.0.15`) inside an `agent-sandbox` `Sandbox` pod with REST `:8080` and gRPC `:9090` directly reachable by Crew over pod IP. |
+| Standalone `sandboxd` hosts | Optional Tailscale hosts configured via `MATE_SANDBOXD_HOSTS` for `remote_hands_*` execution outside Kubernetes. See [Deploy a standalone sandboxd host](../../runbooks/deploy-sandboxd-host.md). |
 | `mate-voice` | Connects Discord audio to Crew. Crew owns the gateway session. |
-| `mate-db` | Keeps conversations, settings and work in progress in Postgres. |
-
-The [speechpi2](../../runbooks/connect-mate-to-speechpi2.md) button at folly connects over Site Magic directly to `wss://crew.kthx.dev/talk/device` on Old School.
+| `mate-db` | Keeps conversations, settings, peer team tasks and work in progress in Postgres. |
 
 ## Access tiers
 
@@ -87,29 +85,25 @@ Test voice shows local mic level, interruptions and time from the latest provide
 
 ## A turn
 
-![Sequence of a Crew workspace turn through Agent Substrate, atenet-router WebSocket tunneling, atenet-egress, and synchronous snapshots](../../assets/crew-turn-lifecycle.svg)
+![Sequence of a Crew workspace turn through agent-sandbox, sandboxd REST/gRPC, and Retain PVCs](../../assets/crew-turn-lifecycle.svg)
 
-Each workspace turn creates or resumes an Agent Substrate actor, enforces its egress policy, and connects over WebSocket inside mTLS CONNECT before clearing credentials and suspending.
+Each workspace turn creates or resumes an `agent-sandbox` `Sandbox` pod via `SandboxClaim`/`SandboxWarmPool` and communicates directly with `sandboxd` (`:8080` REST, `:9090` HTTP/2 gRPC) using a per-sandbox bearer token before clearing credentials and suspending.
 
 1. Crew calls the model. Conversation alone needs no worker.
-2. The first workspace tool leases an Agent Substrate actor in the `crew` atespace, applies per-actor `EgressPolicy` through `atenet-egress`, and connects to `mate-hands --serve` over WebSocket inside mTLS CONNECT via `atenet-router` (`atenet-router.ate-system.svc:8444`, `--route-timeout=1h`). Crew supplies the turn's credentials.
-3. At turn end, Crew clears credential files, revokes GitHub tokens and closes the executor session.
+2. The first workspace tool claims or resumes an `agent-sandbox` pod running `sandboxd --root-dir=/`, stamps the turn's short-lived credentials, and calls REST `:8080` (files/health) and gRPC `:9090` (`process.v1.ProcessService`).
+3. At turn end, Crew clears credential files, revokes GitHub tokens and closes the client session.
 
-If the worker dies, the tool fails. The next call can start a new worker.
+If the sandbox pod restarts, the tool fails and the next call reconnects using the retained `local-path` PVC.
 
 ## Workspace snapshots
 
-Interactive workers run on Agent Substrate with durable `home` (`/home/agent`) and `workspace` (`/workspace`) directories. Suspending an actor captures an asynchronous memory and filesystem snapshot (`DURABILITY_MODE_ASYNCHRONOUS`) in Agent Substrate object storage; resuming restores that snapshot. Subagent work runs in isolated ephemeral actors.
+Interactive sandboxes run with `local-path` PVCs configured with `persistentVolumeClaimRetentionPolicy: Retain` and suspend via `operatingMode: Suspended`. Subagent and peer team work can run in isolated ephemeral `agent-sandbox` pods without a fixed slot cap.
 
 ## Worker shape
 
-Three worker pools serve Crew in `ate-workers` on Old School:
+`clusters/offsite/apps/crew/helm-release.yaml` configures `SandboxTemplate` and `SandboxWarmPool` settings via `MATE_SANDBOXES=kube`, `MATE_SANDBOX_RUNTIME_CLASSES=runc,kata-clh,gvisor`, `MATE_SANDBOX_NODE_LABEL=lolwtf.ca/sandbox=true`, `MATE_SANDBOX_STORAGE_CLASS=local-path`, and `MATE_SPARES=1`. `runc` on `hotrod` NVMe is the default runtime class; `kata-clh` and `gvisor` are available per shape.
 
-- `clusters/offsite/agent-substrate/workers/workerpool-crew.yaml` defines `WorkerPool/crew`, running gVisor workers on `hotrod` for standard workspaces (`1 CPU / 2.5 GiB`, 20 slots). `MATE_MAX_SANDBOXES` reserves three standard slots for ephemeral subagent bursts.
-- `clusters/offsite/agent-substrate/workers/workerpool-crew-heavy.yaml` defines `WorkerPool/crew-heavy`, running microVM workers (`SandboxConfig/microvm`, assets in Garage bucket `substrate-assets`) on `oldschool` for heavy builds (`2 CPU / 4 GiB`, 2 slots with host-disk `virtiofs` workspaces).
-- `clusters/offsite/agent-substrate/workers/workerpool-crew-admin.yaml` defines `WorkerPool/crew-admin`, running a reserved gVisor worker on `oldschool` independent of normal `crew` contention (1 slot).
-
-Admins tune default per-turn resource limits under Settings → Workers; changes apply to new actor templates.
+Admins tune default per-turn resource limits under Settings → Workers; changes apply to new sandbox templates.
 
 ## Turn meter
 
@@ -123,17 +117,18 @@ For Codex, `apps/mate/src/route.ts` tries ChatGPT first. A failure before any te
 
 Threads share the wait before retry. One request tests recovery while others stay on the fallback. A manual [pause](../../runbooks/operate-the-rowbutt-model-fallback.md#pause-and-resume) survives a restart.
 
-## MCP gateway
+## MCP servers
 
-![Standalone agentgateway MCP routing and authorization on Old School and Folly](../../assets/crew-mcp-routing.svg)
+![Direct Crew MCP routing on Old School](../../assets/crew-mcp-routing.svg)
 
-Both clusters run standalone `agentgateway` on port `3000` at `/mcp` with strict JWT validation (`audience: agentgateway`). The gateway strips the caller's `Authorization` header, enforces CEL `mcpAuthorization` rules, and prefixes tool names with `<target>_`.
+Crew connects directly to in-cluster MCP servers on Old School and prefixes tool names per server:
+
+- `weather_*` via `http://weather.weather.svc.cluster.local:8080/mcp` (`MATE_MCP_WEATHER_URL`).
+- `kthx_*` via `http://kthx-engine-web.kthx-engine.svc.cluster.local:3000/mcp` (`MATE_MCP_KTHX_URL`) with a projected ServiceAccount token (`audience: kthx-engine`, header `x-kthx-proxy-auth`, admitted by `KTHX_ENGINE_AGENT_SUBJECTS=system:serviceaccount:crew:crew`).
 
 Old School connects directly to ElevenLabs with owner OAuth. The grant stays in Crew. Only private owner chats can use these tools.
 
 Per-agent MCP tool selections set each custom agent's allowed tool set, and per-chat MCP toggles (`mcpTools` on `mate_threads`) let callers narrow or enable tools for a thread within those grants. Removing a tool from the connection blocks it for every agent and chat.
-
-Add new MCP backends and authorization rules in `clusters/offsite/agentgateway/configmap.yaml` and `clusters/folly/agentgateway/configmap.yaml`. Allow egress in the matching `network-policy.yaml` file and allow ingress from `agentgateway` on in-cluster targets.
 
 ## Credentials
 
@@ -141,7 +136,7 @@ The model key, GitHub App key and database credentials stay in Crew's pod. Short
 
 | Grant | Boundary |
 | --- | --- |
-| GitHub and kthx sites | `mate-hands` requests short-lived tokens for the permitted repositories or site identity. |
+| GitHub and kthx sites | Sandbox credential helpers (`git-credential-crew`, `gh`) request short-lived tokens from Crew's `/internal/token` broker using a per-sandbox bearer secret. |
 | Kubernetes | Both clusters accept the Old School token with audience `api` bound to `ClusterRole/mate-sandbox-lab` and enforced by [Cluster guard](#cluster-guard). A copy can outlive the turn until expiry. |
 | SSH | `rowbutt` has passwordless sudo. Anchor hosts use `MATE_SANDBOX_LAB_JUMP`, normally capsule. |
 | Talos | `/home/agent/.talos/config` carries only `os:reader`. See [Issue a talosconfig](../../runbooks/issue-a-talosconfig.md). |
@@ -163,9 +158,9 @@ The `crew-sandbox-reader` account has read-only bindings and lacks mutation and 
 
 ## Network
 
-Each actor receives a per-actor `EgressPolicy` built by `buildEgressRules` in `apps/mate/src/substrate-sandboxes.ts` and enforced by `atenet-egress`. The policy permits the read-only HTTP smart-git mirror (`crew-git-mirror.crew.svc.cluster.local:8080`), the npm cache (`:4873`), and the Turborepo cache (`:3000` read-write for writer profiles, `:3001` read-only for reader profiles). `clusters/offsite/apps/crew/` network policies admit `ate-system/atenet-egress` to those services. The mirror polls every 30 seconds.
+`clusters/offsite/apps/crew/sandbox-network-policy.yaml` defines Cilium network policies for `agent-sandbox` pods (`app.kubernetes.io/part-of: mate`) and read-only sandboxes. Sandboxes reach Crew's `/internal/token` broker (`:8080`), the read-only HTTP smart-git mirror (`crew-git-mirror.crew.svc.cluster.local:8080`), the npm cache (`:4873`), and the Turborepo cache (`:3000` read-write for writer profiles, `:3001` read-only for reader profiles). The mirror polls every 30 seconds.
 
-`atenet-egress` proxies HTTP, HTTPS, and TLS-SNI traffic only. Raw TCP protocols such as SSH, Talos API, and Postgres fall outside `atenet-egress`.
+Cilium policies admit raw TCP protocols including SSH, Talos API, and Postgres directly for authorized profiles.
 
 Use the [Grafana query proxy](../../runbooks/query-grafana-as-mate.md) for retained logs and metrics. Read-only access to the Kubernetes API does not imply safe access to every service's GET endpoints.
 
@@ -182,7 +177,9 @@ Reconnecting a browser replays the display, not commands. A server restart can r
 
 ## Subagents and handoffs
 
-[Delegation](../mate.md#subagents) stops after one level. Subagents inherit enabled tools (base, bash, MCP, site and recall) bounded by the parent's grants and tools, while roles guide prompt, model routing and default isolation. Workers with matching grants and workspace share a worker (or use separate git worktrees); peers with different grants, network or workspace run in isolated ephemeral Agent Substrate actors.
+[Delegation](../mate.md#subagents) stops after one level. Subagents inherit enabled tools (base, bash, MCP, site and recall) bounded by the parent's grants and tools, while roles guide prompt, model routing and default isolation. Workers with matching grants and workspace share a sandbox (or use separate git worktrees); peers with different grants, network or workspace run in isolated ephemeral `agent-sandbox` pods.
+
+Alongside subagents, the Team Board (`crew_team_tasks`, `crew_team_messages`) supports autonomous peer coordination with atomic task claiming, `@mention` wake dispatch (capped at 12 hops), and Alertmanager/GitHub webhook triggers (`apps/mate/src/team.ts`, `apps/mate/src/triggers.ts`).
 
 A background handoff updates the assignment without starting a Coordinator turn. Use `subagent_wait` to include the result in the current answer.
 
@@ -195,9 +192,9 @@ A background handoff updates the assignment without starting a Coordinator turn.
 
 ## Where it lives
 
-- `apps/mate/src/`: Crew, access tiers, custom agents, direct voice/radio/UniFi tools and worker management
+- `apps/mate/src/`: Crew, access tiers, custom agents, direct voice/radio/UniFi tools, `sandboxd` executor and peer team coordination
 - `apps/mate-voice/`: Discord audio
-- `packages/mate-hands/`: executor
+- `images/mate-sandbox/`: sandbox container image with `sandboxd` (`v1.0.15`) and token broker helpers
 - `packages/pi-store-postgres/`: session storage
 - `clusters/base/apps/mate-sandbox-lab/`: `mate-sandbox-lab` ClusterRole and `mate-sandbox-cluster-guard` ValidatingAdmissionPolicy
 

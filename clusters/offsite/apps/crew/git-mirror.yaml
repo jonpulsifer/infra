@@ -187,8 +187,8 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: ate-system
-            app: atenet-egress
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/part-of: mate
       toPorts:
         - ports:
             - port: "8080"

@@ -49,7 +49,7 @@ describe('ci-plan', () => {
     for (const file of [
       'packages/agent-blocks/src/index.ts',
       'packages/agent-sprites/src/index.ts',
-      'packages/rex-client/src/index.ts',
+      'packages/pi-store-postgres/src/index.ts',
       'apps/helm/src/index.ts',
     ]) {
       expect(planForFiles(graph, [file]).typescript).toBe(true);

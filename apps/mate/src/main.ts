@@ -2,13 +2,7 @@ import { GatewayOpcodes } from 'discord-api-types/v10';
 import { systemClock } from './clock.ts';
 import { ConfigError, readConfig, type WebConfig } from './config.ts';
 import { Crew } from './crew.ts';
-import {
-  DISCORD_WEB_REPLY_LABEL,
-  discordListener,
-  discordOver,
-  discordWebReply,
-  subtext,
-} from './discord.ts';
+import { discordListener, discordOver, subtext } from './discord.ts';
 import { createGateway, INTENTS } from './gateway.ts';
 import { Health } from './health.ts';
 import { Routes } from './http.ts';
@@ -37,7 +31,6 @@ import {
   voiceHandlers,
 } from './voice.ts';
 import { webSide } from './web-api.ts';
-import { type ArchiveSource, OwnerArchive } from './web-archive.ts';
 
 const EXIT_CONFIG = 64;
 const FLUSH_BUDGET_MS = EXPORT_TIMEOUT_MS + 1_000;
@@ -119,8 +112,6 @@ async function runPrimary(): Promise<void> {
     exit: exitAfterFlush,
   });
 
-  const archiveSources = new Map<string, ArchiveSource>();
-
   async function shutdown(signal: string): Promise<void> {
     log.info('shutting down', { signal });
     await crew.stop();
@@ -133,59 +124,6 @@ async function runPrimary(): Promise<void> {
 
   const kube = await discoverKube();
   const discordApi = discordOver(client.api);
-  const discordIdentity = await discordApi.whoAmI().catch(() => null);
-  const archivePeople = [...(people?.ids ?? [])]
-    .map((id) => people?.get(id))
-    .filter(
-      (person) =>
-        person?.discordId && config.allowedUserIds.has(person.discordId),
-    );
-  const archivePerson = archivePeople.length === 1 ? archivePeople[0] : null;
-  if (discordIdentity)
-    archiveSources.set('discord', {
-      botId: discordIdentity.userId,
-      postFromWeb: (row, _author, text) =>
-        discordApi.createMessage(row.ref.thread, {
-          content: `${DISCORD_WEB_REPLY_LABEL}${text}`,
-        }),
-      rootAuthor: async (row) =>
-        config.allowedChannelIds.has(row.ref.chat)
-          ? ((await discordApi.rootAuthor?.(row.ref.chat, row.ref.thread)) ??
-            null)
-          : null,
-      messages: async (row, before, limit) => {
-        const page = await discordApi.history(row.ref.thread, {
-          limit,
-          ...(before ? { before } : {}),
-        });
-        return page.map((message) => {
-          if (message.authorId === discordIdentity.userId) {
-            const web = discordWebReply(message.content);
-            if (web !== null) {
-              return {
-                ...message,
-                authorId: archivePerson?.discordId ?? message.authorId,
-                authorIsBot: false,
-                content: web,
-              };
-            }
-          }
-          return message;
-        });
-      },
-    });
-  const archive = archivePerson
-    ? new OwnerArchive(
-        archivePerson.id,
-        new Map([
-          ...(archivePerson.discordId &&
-          config.allowedUserIds.has(archivePerson.discordId)
-            ? [['discord', archivePerson.discordId] as const]
-            : []),
-        ]),
-        archiveSources,
-      )
-    : undefined;
   const voice = new Voice({
     guildId: config.guildId,
     voiceGuildIds: config.voiceGuildIds,
@@ -329,7 +267,6 @@ async function runPrimary(): Promise<void> {
         ? webSide({
             config: config.web,
             voice: config.voice.web,
-            ...(archive ? { archive } : {}),
             people,
             clock: systemClock,
             log,

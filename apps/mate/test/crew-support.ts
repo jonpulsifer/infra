@@ -1,4 +1,5 @@
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Provider } from '@earendil-works/pi-ai';
 import {
@@ -7,25 +8,54 @@ import {
   fauxProvider,
 } from '@earendil-works/pi-ai/providers/faux';
 import type { SQL } from 'bun';
-import {
-  ComponentType,
-  GatewayDispatchEvents,
-  InteractionType,
-} from 'discord-api-types/v10';
+import { GatewayDispatchEvents } from 'discord-api-types/v10';
 import type { ChannelListener } from '../src/channel.ts';
 import { type Clock, type Handle, systemClock } from '../src/clock.ts';
 import type { BrainConfig, Config, SandboxConfig } from '../src/config.ts';
-import { discordListener, STOP_PREFIX } from '../src/discord.ts';
+import { discordListener } from '../src/discord.ts';
 import type { Log } from '../src/log.ts';
 import { People } from '../src/people.ts';
 import type { Database } from '../src/store.ts';
-import {
-  GUILD,
-  SANDBOX_CONFIG,
-  SANDBOX_IMAGE,
-  tempDir,
-} from './executor-support.ts';
 import { type FakeDiscord, FakeGateway, settle } from './support.ts';
+
+export const GUILD = '140000000000000001';
+export const SANDBOX_IMAGE = 'ghcr.io/jonpulsifer/mate-sandbox:test';
+
+const tempDirs: string[] = [];
+
+export function tempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), `mate-${prefix}-`));
+  tempDirs.push(dir);
+  return dir;
+}
+
+export function cleanUp(): void {
+  for (const dir of tempDirs.splice(0)) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+export const SANDBOX_CONFIG: SandboxConfig = {
+  backend: 'kube',
+  imageFile: '/nonexistent/image',
+  runtimeClasses: ['runc', 'kata-clh', 'gvisor'],
+  nodeLabel: { key: 'lolwtf.ca/sandbox', value: 'true' },
+  namespace: 'crew',
+  checkoutRepo: 'jonpulsifer/infra',
+  checkoutMirror: null,
+  checkoutRef: 'origin/main',
+  turnTimeoutMs: 30 * 60_000,
+  spares: 0,
+  vault: null,
+  github: false,
+  kubeServiceAccount: null,
+  kubeReaderServiceAccount: null,
+  kubeContext: 'offsite',
+  kubePeers: [],
+  labJump: 'capsule',
+  kthx: { origin: null, gcp: null },
+  switchboard: null,
+};
 
 export const ME = '900000000000000001';
 export const OWNER = '308072071949320204';
@@ -183,7 +213,7 @@ export function fauxModel(): {
   };
 }
 
-let serial = 0;
+const serial = 0;
 
 export class DiscordDriver {
   readonly gateway = new FakeGateway();
@@ -217,45 +247,6 @@ export class DiscordDriver {
       guilds: [{ id: GUILD }],
     });
     await settle();
-  }
-
-  mention(content: string): string {
-    return this.message(CHANNEL, `<@${ME}> ${content}`, [{ id: ME }]);
-  }
-
-  say(threadId: string, content: string): string {
-    this.api.post(threadId, content, OWNER);
-    return this.message(threadId, content, []);
-  }
-
-  stop(key: string): void {
-    this.gateway.dispatch(GatewayDispatchEvents.InteractionCreate, {
-      id: `i-${++serial}`,
-      token: 'tok',
-      type: InteractionType.MessageComponent,
-      data: {
-        component_type: ComponentType.Button,
-        custom_id: `${STOP_PREFIX}${key}`,
-      },
-      member: { user: { id: OWNER } },
-    });
-  }
-
-  private message(
-    channelId: string,
-    content: string,
-    mentions: { id: string }[],
-  ): string {
-    const id = `m-${++serial}`;
-    this.gateway.dispatch(GatewayDispatchEvents.MessageCreate, {
-      id,
-      guild_id: GUILD,
-      channel_id: channelId,
-      author: { id: OWNER },
-      content,
-      mentions,
-    });
-    return id;
   }
 }
 

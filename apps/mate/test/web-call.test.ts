@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import type { SpeechSocket } from '@repo/mate-voice-speech';
 import { Type } from 'typebox';
 import type { WebVoiceConfig } from '../src/config.ts';
-import { deviceCall } from '../src/device-call.ts';
 import { voiceDefaults } from '../src/settings.ts';
 import type { VoiceLane } from '../src/speech-engine.ts';
 import {
@@ -518,115 +517,6 @@ describe('the /talk handlers', () => {
     handlers.websocket.close?.(ws as never, 1000, 'hangup');
     expect(handlers.calls?.size).toBe(0);
   });
-});
-
-test('a device call is token-only, waits for Realtime, and has only weather tools and no transcript store', async () => {
-  const sockets: FakeSpeechSocket[] = [];
-  const handlers = talkHandlers({
-    config: {
-      ...CONFIG,
-      realtime: { model: 'eleven_realtime_v1_max', maxDurationSecs: 3_600 },
-    },
-    clock: new FakeClock(),
-    log: new RecordingLog(),
-    keyPresent: () => true,
-    readKey: async () => 'realtime-key',
-    deviceTools: () =>
-      [
-        'weather_forecast',
-        'weather_places',
-        'start_task',
-        'kthx_list_apps',
-      ].map((name) => ({
-        name,
-        description: name,
-        parameters: Type.Object({}),
-        replay: 'unsafe' as const,
-        execute: async () => ({ output: [] }),
-      })),
-    work: () => {
-      throw new Error('device must not get account tools');
-    },
-    transcript: () => {
-      throw new Error('device must not use the transcript store');
-    },
-    connect: (url) => {
-      const socket = new FakeSpeechSocket(url);
-      sockets.push(socket);
-      queueMicrotask(() => socket.open());
-      return socket as unknown as SpeechSocket;
-    },
-  });
-  const token = 'A'.repeat(43);
-  const readToken = async () => token;
-  const request = (credential?: string) =>
-    new Request('https://crew.test/talk/device?thread=untrusted', {
-      headers: {
-        upgrade: 'websocket',
-        'x-mate-person': 'anna',
-        ...(credential ? { authorization: `Bearer ${credential}` } : {}),
-      },
-    });
-  const upgrades: TalkSocketData[] = [];
-  const server = {
-    upgrade: (_: Request, { data }: { data: TalkSocketData }) => {
-      upgrades.push(data);
-      return true;
-    },
-  };
-  expect((await deviceCall(request(), server, handlers, null))?.status).toBe(
-    404,
-  );
-  expect(
-    (await deviceCall(request(), server, handlers, readToken))?.status,
-  ).toBe(401);
-  expect(
-    (await deviceCall(request('B'.repeat(43)), server, handlers, readToken))
-      ?.status,
-  ).toBe(401);
-  expect(upgrades).toHaveLength(0);
-  expect(
-    await deviceCall(request(token), server, handlers, readToken),
-  ).toBeUndefined();
-  expect(upgrades[0]).toMatchObject({
-    person: { id: 'voice-device:speechpi2' },
-    device: true,
-  });
-  expect(upgrades[0]?.thread).not.toBe('untrusted');
-  const browser = new Browser();
-  const ws = {
-    data: upgrades[0],
-    send: browser.send.bind(browser),
-    close: browser.close.bind(browser),
-  } as never;
-  handlers.websocket.open?.(ws);
-  expect(
-    (await deviceCall(request(token), server, handlers, readToken))?.status,
-  ).toBe(409);
-  await settle();
-  const rt = sockets[0]!;
-  rt.receive({ type: 'session.created' });
-  expect(rt.sent[0]).toMatchObject({
-    type: 'session.update',
-    session: {
-      audio: { output: { voice: 'NoiYxL9g25M4orC8Q0ls' } },
-      tools: [{ name: 'weather_forecast' }, { name: 'weather_places' }],
-    },
-  });
-  expect(browser.of('ready')).toHaveLength(0);
-  handlers.websocket.message(ws, Buffer.alloc(FRAME_BYTES));
-  expect(handlers.calls?.of('voice-device:speechpi2')?.counts.framesIn).toBe(0);
-  rt.receive({ type: 'session.updated' });
-  expect(browser.of('ready')).toHaveLength(1);
-  handlers.websocket.message(ws, Buffer.alloc(FRAME_BYTES));
-  expect(handlers.calls?.of('voice-device:speechpi2')?.counts.framesIn).toBe(1);
-  rt.receive({
-    type: 'conversation.item.input_audio_transcription.completed',
-    transcript: 'hello',
-  });
-  handlers.websocket.message(ws, '{"type":"hangup"}');
-  expect(browser.closed?.reason).toBe('hangup');
-  expect(handlers.calls?.size).toBe(0);
 });
 
 describe('a browser call on ElevenLabs Realtime', () => {

@@ -5,7 +5,9 @@ import {
   TurnAbandoned,
 } from '../src/brain-port.ts';
 import { type Channel, type ThreadRef, threadKey } from '../src/channel.ts';
-import { CHUNK_BUDGET } from '../src/discord.ts';
+
+const CHUNK_BUDGET = 1_800;
+
 import {
   CHATGPT,
   GAVE_UP_WAITING,

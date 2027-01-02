@@ -74,29 +74,29 @@ Use this runbook to give an MCP client the commands of the kthx built-apps conso
 
 ## Give Crew a token
 
-[Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew reaches the engine through `agentgateway` on Old School. `mate` presents a projected ServiceAccount token (`audience: agentgateway`), and `agentgateway` checks `jwt.sub == "system:serviceaccount:mate:mate"` before forwarding to `kthx-engine` with its own projected token (`audience: kthx-engine`, admitted by `KTHX_ENGINE_AGENT_SUBJECTS=system:serviceaccount:agentgateway:agentgateway`).
+[Crew](../apps/mate.md) runs every command without approval, so the warning above applies in full. Crew connects directly to `kthx-engine-web` on Old School (`http://kthx-engine-web.kthx-engine.svc.cluster.local:3000/mcp`) with a projected ServiceAccount token (`audience: kthx-engine`, header `x-kthx-proxy-auth`, admitted by `KTHX_ENGINE_AGENT_SUBJECTS=system:serviceaccount:crew:crew`).
 
-1. Make sure `agentgateway` is ready on Old School.
+1. Make sure Crew is ready on Old School.
 
    ```bash
-   kubectl --context offsite -n agentgateway get deploy agentgateway
+   kubectl --context offsite -n crew get deploy crew
    ```
 
    Result: `READY` shows `1/1`.
 
-2. Make sure Crew lists the gateway tools at startup.
+2. Make sure Crew lists the `kthx` MCP tools at startup.
 
    ```bash
-   kubectl --context offsite -n mate logs deploy/mate | grep 'gateway MCP listed' | tail -n 1
+   kubectl --context offsite -n crew logs deploy/crew | grep 'MCP' | tail -n 5
    ```
 
-   Result: the log prints `gateway MCP listed` with a positive `tools` count.
+   Result: the log shows the connected `kthx` MCP tools.
 
 3. In a Crew thread, ask which `kthx` tools the agent has.
 
    Result: Crew names tools whose names start with `kthx_`.
 
-If `kthx_*` tools are missing, check `clusters/offsite/agentgateway/configmap.yaml`, `clusters/offsite/agentgateway/network-policy.yaml`, and `KTHX_ENGINE_AGENT_SUBJECTS` in `clusters/offsite/apps/crew/helm-release.yaml`.
+If `kthx_*` tools are missing, check `MATE_MCP_KTHX_URL`, `MATE_MCP_KTHX_TOKEN_FILE`, and `KTHX_ENGINE_AGENT_SUBJECTS` in `clusters/offsite/apps/crew/helm-release.yaml`.
 
 ## Give the workstation a token
 

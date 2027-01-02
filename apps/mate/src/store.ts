@@ -628,6 +628,41 @@ export const MIGRATIONS: readonly (readonly [number, string])[] = [
       'retiredAgentIds'
     )`,
   ],
+  [
+    46,
+    `CREATE TABLE IF NOT EXISTS crew_team_tasks (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'open',
+      owner_agent_id TEXT,
+      created_by TEXT NOT NULL,
+      thread_key TEXT,
+      sandbox_name TEXT,
+      branch TEXT,
+      pr_url TEXT,
+      parent_task_id TEXT,
+      dedupe_key TEXT,
+      hop_count INTEGER NOT NULL DEFAULT 0,
+      metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS crew_team_tasks_status_idx ON crew_team_tasks(status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS crew_team_tasks_owner_idx ON crew_team_tasks(owner_agent_id);
+    CREATE INDEX IF NOT EXISTS crew_team_tasks_dedupe_idx ON crew_team_tasks(dedupe_key) WHERE dedupe_key IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS crew_team_messages (
+      id TEXT PRIMARY KEY,
+      task_id TEXT REFERENCES crew_team_tasks(id) ON DELETE CASCADE,
+      author TEXT NOT NULL,
+      mentions TEXT[] NOT NULL DEFAULT '{}'::text[],
+      body TEXT NOT NULL,
+      artifacts JSONB NOT NULL DEFAULT '[]'::jsonb,
+      created_at BIGINT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS crew_team_messages_task_idx ON crew_team_messages(task_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS crew_team_messages_created_idx ON crew_team_messages(created_at DESC)`,
+  ],
 ];
 
 export async function migrateThreads(sql: SQL): Promise<void> {

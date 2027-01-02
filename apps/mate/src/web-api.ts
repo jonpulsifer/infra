@@ -24,8 +24,6 @@ import { PAUSE_DEFAULT_MINUTES, PAUSE_MAX_MINUTES } from './chatgpt.ts';
 import type { Clock, Handle } from './clock.ts';
 import type { WebConfig, WebVoiceConfig } from './config.ts';
 import { crewToolNames } from './crew-mcp.ts';
-import { DEVICE_TALK_PATH, deviceCall } from './device-call.ts';
-import { DISCORD_WEB_REPLY_MAX } from './discord.ts';
 import { isDiscordCall } from './discord-call.ts';
 import { Impersonations } from './impersonation.ts';
 import {
@@ -67,7 +65,7 @@ import {
 } from './profiles.ts';
 import { RADIO_TOOL, type Radio } from './radio.ts';
 import { privateRecall, type RecallSource } from './recall.ts';
-import { type SandboxInventoryItem, SnapshotError } from './sandboxes.ts';
+import { type SandboxInventoryItem, SnapshotError } from './sandbox-types.ts';
 import type { ScopedMemoryStore } from './scoped-memory.ts';
 import { SCOPED_MEMORY_PATH, scopedMemoryRoute } from './scoped-memory-rest.ts';
 import {
@@ -92,6 +90,7 @@ import type { SnapshotRecord } from './snapshot-store.ts';
 import type { Turn, VoiceLane } from './speech-engine.ts';
 import { MemoryMemberStore } from './store.ts';
 import { storedModel } from './stored-model.ts';
+import type { TeamStore, TeamTask, TeamTaskStatus } from './team-store.ts';
 import {
   canRunThreadProfile,
   sameThreadSession,
@@ -123,7 +122,6 @@ import {
   AdminError,
   managesConnectors,
 } from './web-admin.ts';
-import type { WebArchive } from './web-archive.ts';
 import { type AudioTakes, audioResponse, TAKE_LIMIT } from './web-audio.ts';
 import {
   type CallMode,
@@ -227,7 +225,7 @@ export interface WebCore {
   readonly capacity?: () => {
     turns: ReturnType<import('./threads.ts').Threads['capacity']>;
     workers: ReturnType<
-      import('./sandbox-pools.ts').PoolMetricsAggregator['capacity']
+      import('./sandbox-types.ts').PoolMetricsAggregator['capacity']
     >;
   };
   readonly sandboxInventory?: () => Promise<readonly SandboxInventoryItem[]>;
@@ -274,6 +272,12 @@ export interface WebCore {
   readonly limits?: () => SessionLimitsSettings;
   readonly snapshots?: ThreadSnapshotService | null;
   readonly subagents?: ThreadSubagentService | null;
+  readonly teamStore?: TeamStore | null;
+  readonly onTeamWake?: (opts: {
+    readonly targetAgentId: string;
+    readonly task: TeamTask;
+    readonly prompt: string;
+  }) => Promise<void> | void;
 }
 
 export interface WebApiDeps extends WebCore {
@@ -291,7 +295,6 @@ export interface WebApiDeps extends WebCore {
   readonly defaultVoice?: () => boolean;
   readonly voices?: readonly VoiceOption[];
   readonly defaultVoiceId?: string | null;
-  readonly archive?: WebArchive;
   readonly webCalls?: WebCalls | null;
 }
 
@@ -1072,6 +1075,123 @@ export class WebApi {
           { action: 'deleted', snapshotId: sid },
         );
         return json({ ok: true });
+      }
+      if (pathname === '/api/team/tasks' && method === 'GET') {
+        const store = this.deps.teamStore;
+        if (!store) return json({ tasks: [] });
+        const url = new URL(request.url);
+        const statusParam = url.searchParams.get(
+          'status',
+        ) as TeamTaskStatus | null;
+        const ownerParam = url.searchParams.get('owner') ?? undefined;
+        const tasks = await store.listTasks({
+          ...(statusParam ? { status: statusParam } : {}),
+          ...(ownerParam ? { ownerAgentId: ownerParam } : {}),
+        });
+        return json({ tasks });
+      }
+      if (pathname === '/api/team/tasks' && method === 'POST') {
+        const store = this.deps.teamStore;
+        if (!store) return failed(503, 'team board unavailable');
+        const body = await this.body(
+          request,
+          z.strictObject({
+            title: z.string().trim().min(1).max(200),
+            description: z.string().max(4000).optional(),
+            ownerAgentId: z
+              .string()
+              .trim()
+              .min(1)
+              .max(64)
+              .nullable()
+              .optional(),
+          }),
+        );
+        const task = await store.createTask({
+          title: body.title,
+          description: body.description ?? '',
+          createdBy: who.id,
+          ownerAgentId: body.ownerAgentId ?? null,
+        });
+        if (task.ownerAgentId) {
+          await this.deps.onTeamWake?.({
+            targetAgentId: task.ownerAgentId,
+            task,
+            prompt: `${task.title}${task.description ? `\n\n${task.description}` : ''}`,
+          });
+        }
+        return json({ task }, 201);
+      }
+      const teamTaskMatch = /^\/api\/team\/tasks\/([^/]+)(?:\/(action))?$/.exec(
+        pathname,
+      );
+      if (teamTaskMatch) {
+        const store = this.deps.teamStore;
+        if (!store) return failed(404, 'no such task');
+        const taskId = decodeSegment(teamTaskMatch[1] ?? '');
+        if (!taskId) return failed(404, 'no such task');
+        if (!teamTaskMatch[2] && method === 'GET') {
+          const task = await store.getTask(taskId);
+          if (!task) return failed(404, 'no such task');
+          const messages = await store.listMessages({ taskId });
+          return json({ task, messages });
+        }
+        if (teamTaskMatch[2] === 'action' && method === 'POST') {
+          const body = await this.body(
+            request,
+            z.strictObject({
+              action: z.enum([
+                'approve',
+                'pause',
+                'resume',
+                'cancel',
+                'message',
+              ]),
+              text: z.string().max(4000).optional(),
+            }),
+          );
+          const task = await store.getTask(taskId);
+          if (!task) return failed(404, 'no such task');
+          let updated = task;
+          if (body.action === 'pause') {
+            updated =
+              (await store.updateTask(taskId, { status: 'blocked' })) ?? task;
+          } else if (body.action === 'resume' || body.action === 'approve') {
+            updated =
+              (await store.updateTask(taskId, { status: 'claimed' })) ?? task;
+          } else if (body.action === 'cancel') {
+            updated =
+              (await store.updateTask(taskId, { status: 'failed' })) ?? task;
+          }
+          if (body.text?.trim()) {
+            await store.postMessage({
+              taskId,
+              author: who.id,
+              body: body.text.trim(),
+            });
+            if (
+              updated.ownerAgentId &&
+              (body.action === 'approve' ||
+                body.action === 'resume' ||
+                body.action === 'message')
+            ) {
+              await this.deps.onTeamWake?.({
+                targetAgentId: updated.ownerAgentId,
+                task: updated,
+                prompt: body.text.trim(),
+              });
+            }
+          }
+          return json({ task: updated });
+        }
+      }
+      if (pathname === '/api/team/messages' && method === 'GET') {
+        const store = this.deps.teamStore;
+        if (!store) return json({ messages: [] });
+        const url = new URL(request.url);
+        const taskId = url.searchParams.get('taskId');
+        const messages = await store.listMessages({ taskId });
+        return json({ messages });
       }
       const threadSuspend = THREAD_SANDBOX_SUSPEND_PATH.exec(pathname);
       if (threadSuspend && method === 'POST') {
@@ -2278,50 +2398,6 @@ export class WebApi {
         });
       }
     }
-    if (this.deps.archive) {
-      const archive = this.deps.archive;
-      const others = await this.deps.rows.list({});
-      const candidates = others
-        .filter(
-          (row) =>
-            row.ref.channel === 'discord' &&
-            !isDiscordCall(row.ref) &&
-            (!this.profiles.has(row.profile) ||
-              this.profiles.get(row.profile)?.mode === 'interactive'),
-        )
-        .sort(
-          (a, b) =>
-            Number(favourites.has(b.key)) - Number(favourites.has(a.key)) ||
-            b.updatedAt - a.updatedAt,
-        )
-        .slice(0, 25);
-      for (let offset = 0; offset < candidates.length; offset += 4) {
-        const found = await Promise.all(
-          candidates.slice(offset, offset + 4).map(async (row) => {
-            if (row.ref.channel !== 'discord') return null;
-            const access = await this.access.platform(person, row);
-            if (!access) return null;
-            const title = row.topic
-              ? ''
-              : await archive.title(row).catch(() => '');
-            const pending = this.queueTopic(row, title, async () =>
-              (await archive.page(row, undefined, 8)).messages.reverse(),
-            );
-            return {
-              ...this.view(access, title, pending),
-              id: row.key,
-              source: row.ref.channel,
-              favourite: favourites.has(row.key),
-            };
-          }),
-        );
-        views.push(
-          ...found.filter(
-            (view): view is NonNullable<typeof view> => view !== null,
-          ),
-        );
-      }
-    }
     views.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     return json({ threads: views });
   }
@@ -2666,59 +2742,7 @@ export class WebApi {
         'this Discord thread runs outside your agent permissions',
       );
     }
-    const body = await this.body(request, Post);
-    checkFiles(body);
-    const content = withFiles(body);
-    if (body.image || body.images?.length)
-      throw new Refusal(400, 'images can only be sent to web chats');
-    if (content.length > DISCORD_WEB_REPLY_MAX) {
-      throw new Refusal(400, 'this message is too long to send to Discord');
-    }
-    if (!(await this.recheckReply(person, row)) || !access.authorize('reply'))
-      throw new Refusal(403, 'This thread is read-only');
-    const sent = await this.deps.archive?.sendDiscord?.(
-      row,
-      person.id,
-      content,
-    );
-    if (!sent) throw new Refusal(404, 'no such route');
-    if (sent.authorId !== access.channelUserId)
-      throw new Refusal(403, 'Linked account mismatch');
-    await this.deps.threads
-      .onMessage({
-        authorize: this.authorizeReply(person, row),
-        channel: row.ref.channel,
-        id: sent.id,
-        chat: row.ref.chat,
-        threadId: row.ref.thread,
-        authorId: sent.authorId,
-        authorIsBot: false,
-        content,
-        mentionsMe: false,
-      })
-      .catch((error: unknown) =>
-        this.deps.log.warn(
-          'posted web reply could not reach the Discord queue',
-          {
-            error: plain(error),
-          },
-        ),
-      );
-    const createdAtMs = /^\d{15,22}$/.test(sent.id)
-      ? Number(BigInt(sent.id) >> 22n) + 1_420_070_400_000
-      : this.deps.clock.now();
-    const message: WebMessage = {
-      id: sent.id,
-      role: 'user',
-      author: person.id,
-      authorName: displayName(request, person),
-      text: content,
-      createdAt: new Date(createdAtMs).toISOString(),
-      tools: [],
-      steps: [],
-      outcome: null,
-    };
-    return json({ message }, 202);
+    throw new Refusal(404, 'no such route');
   }
 
   private async recheckReply(person: PersonEntry, row: ThreadRow) {
@@ -3322,34 +3346,7 @@ export class WebApi {
       );
     }
     if (!local) {
-      const result = (await this.deps.archive?.page(row, before, limit)) ?? {
-        messages: [],
-        hasEarlier: false,
-      };
-      if (this.deps.traces && result.messages.length > 0) {
-        const traces = await this.deps.traces.forMessages(
-          row.key,
-          result.messages.map((m) => m.id),
-        );
-        if (traces.size > 0) {
-          return json({
-            ...result,
-            messages: result.messages.map((m) => {
-              if (m.role !== 'assistant') return m;
-              const trace = traces.get(m.id);
-              if (!trace) return m;
-              return this.messageFor(person, {
-                ...m,
-                ...trace.author,
-                tools: trace.tools,
-                steps: trace.steps,
-                outcome: trace.outcome,
-              });
-            }),
-          });
-        }
-      }
-      return json(result);
+      return json({ messages: [], hasEarlier: false });
     }
     const page = await local.page(row.ref.thread, { before, limit });
     return json({
@@ -3540,7 +3537,6 @@ export interface WebSideOptions {
   readonly log: Log;
   readonly metrics: Pick<Instruments, 'webMessage'>;
   readonly voice?: WebVoiceConfig | null;
-  readonly archive?: WebArchive;
 }
 
 export interface WebSide {
@@ -3713,14 +3709,9 @@ export function webSide(options: WebSideOptions): WebSide {
         defaultVoice: () => handlers.available(),
         voices: options.voice?.voices ?? [],
         defaultVoiceId: options.voice?.voiceId ?? null,
-        ...(options.archive ? { archive: options.archive } : {}),
       });
       active = handlers.calls;
       active?.setLane(lane);
-      const deviceTokenFile = config.deviceVoiceTokenFile;
-      const readDeviceToken = deviceTokenFile
-        ? () => Bun.file(deviceTokenFile).text()
-        : null;
       let server: Bun.Server<unknown> | null = null;
       return {
         get port() {
@@ -3737,9 +3728,6 @@ export function webSide(options: WebSideOptions): WebSide {
             maxRequestBodySize: BODY_MAX,
             fetch: (request, served) => {
               const path = new URL(request.url).pathname;
-              if (path === DEVICE_TALK_PATH) {
-                return deviceCall(request, served, handlers, readDeviceToken);
-              }
               if (path !== TALK_PATH) return api.fetch(request, served);
               if (!handlers.available()) {
                 return Response.json(

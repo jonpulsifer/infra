@@ -86,6 +86,7 @@ export interface McpBridgeOptions {
   readonly url: string;
   readonly token?: string;
   readonly tokenFile?: string | null;
+  readonly tokenHeader?: string;
   readonly oauth?: McpOAuth;
   readonly discoveryHeaders?: Record<string, string>;
   readonly log: Log;

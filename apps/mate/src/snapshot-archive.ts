@@ -10,9 +10,9 @@ import {
   TALOSCONFIG_PATH,
   TOKEN_PATH,
 } from './credentials.ts';
-import { HARNESS_CONTAINER } from './executor.ts';
 import type { ExecClose, ExecStream, Kube } from './kube.ts';
 import { AGENT_HOME, WORKSPACE } from './lease.ts';
+import { HARNESS_CONTAINER } from './sandbox-shape.ts';
 import type { SnapshotCodec } from './snapshot-store.ts';
 
 const HOME_REL = AGENT_HOME.replace(/^\/+/, '');

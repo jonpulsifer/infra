@@ -111,7 +111,6 @@
         "@radix-ui/react-tooltip": "1.5.1",
         "@repo/agent-blocks": "workspace:*",
         "@repo/agent-sprites": "workspace:*",
-        "@repo/rex-client": "workspace:*",
         "@repo/typescript-config": "workspace:*",
         "@shadcn/react": "0.3.1",
         "@types/bun": "1.4.3",
@@ -159,11 +158,9 @@
         "@opentelemetry/semantic-conventions": "^1.30.0",
         "@repo/agent-blocks": "workspace:*",
         "@repo/agent-sprites": "workspace:*",
-        "@repo/mate-hands": "workspace:*",
         "@repo/mate-voice-protocol": "workspace:*",
         "@repo/mate-voice-speech": "workspace:*",
         "@repo/pi-store-postgres": "workspace:*",
-        "@repo/rex-client": "workspace:*",
         "discord-api-types": "0.38.65",
         "rex-ws": "npm:ws@8.23.4",
         "typebox": "1.4.12",
@@ -373,15 +370,6 @@
         "typescript": "7.1.2",
       },
     },
-    "packages/mate-hands": {
-      "name": "@repo/mate-hands",
-      "version": "0.1.0",
-      "devDependencies": {
-        "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.3",
-        "typescript": "7.1.2",
-      },
-    },
     "packages/mate-voice-protocol": {
       "name": "@repo/mate-voice-protocol",
       "version": "0.1.0",
@@ -418,15 +406,6 @@
         "@repo/typescript-config": "workspace:*",
         "@types/bun": "1.4.3",
         "typebox": "1.4.12",
-        "typescript": "7.1.2",
-      },
-    },
-    "packages/rex-client": {
-      "name": "@repo/rex-client",
-      "version": "0.1.0",
-      "devDependencies": {
-        "@repo/typescript-config": "workspace:*",
-        "@types/bun": "1.4.3",
         "typescript": "7.1.2",
       },
     },
@@ -1168,15 +1147,11 @@
 
     "@repo/kthx": ["@repo/kthx@workspace:packages/kthx"],
 
-    "@repo/mate-hands": ["@repo/mate-hands@workspace:packages/mate-hands"],
-
     "@repo/mate-voice-protocol": ["@repo/mate-voice-protocol@workspace:packages/mate-voice-protocol"],
 
     "@repo/mate-voice-speech": ["@repo/mate-voice-speech@workspace:packages/mate-voice-speech"],
 
     "@repo/pi-store-postgres": ["@repo/pi-store-postgres@workspace:packages/pi-store-postgres"],
-
-    "@repo/rex-client": ["@repo/rex-client@workspace:packages/rex-client"],
 
     "@repo/typescript-config": ["@repo/typescript-config@workspace:packages/typescript-config"],
 

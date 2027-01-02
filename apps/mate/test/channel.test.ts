@@ -6,7 +6,7 @@ import {
   THREAD_CLOSED,
   TURN_WAITING,
 } from '../src/notices.ts';
-import { sandboxName } from '../src/sandboxes.ts';
+import { sandboxNameFor } from '../src/sandboxd-executor.ts';
 import { MemoryThreadStore } from '../src/store.ts';
 import { Threads, type ThreadsConfig } from '../src/threads.ts';
 import { FakeChannel } from './fake-channel.ts';
@@ -323,20 +323,35 @@ describe('a thread key', () => {
 });
 
 describe('the sandbox a thread is named after', () => {
-  test('is a valid Kubernetes name and label value on either channel', () => {
-    const discord = sandboxName({
-      channel: 'discord',
-      chat: '1509024937422356532',
-      thread: '1509024937422356777',
-    });
-    const slack = sandboxName({
-      channel: 'slack',
-      chat: CHANNEL,
-      thread: '1758300000.000100',
-    });
-    expect(discord).toBe('crew-1509024937422356777');
-    expect(slack).toBe('crew-slack-c062bs4gadr-1758300000-000100');
-    for (const name of [discord, slack]) {
+  test('is a valid Kubernetes name and label value on any channel', () => {
+    const discord = sandboxNameFor(
+      {
+        channel: 'discord',
+        chat: '1509024937422356532',
+        thread: '1509024937422356777',
+      },
+      PROFILES.get('operator')!,
+    );
+    const web = sandboxNameFor(
+      {
+        channel: 'web',
+        chat: 'web',
+        thread: '1758300000',
+      },
+      PROFILES.get('operator')!,
+    );
+    const reader = sandboxNameFor(
+      {
+        channel: 'web',
+        chat: 'web',
+        thread: '1758300000',
+      },
+      PROFILES.get('investigator')!,
+    );
+    expect(discord).toMatch(/^crew-discord-[a-f0-9]{16}$/);
+    expect(web).toBe('crew-web-1758300000');
+    expect(reader).toBe('crew-web-1758300000-r');
+    for (const name of [discord, web, reader]) {
       expect(name).toMatch(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/);
       expect(name.length).toBeLessThanOrEqual(63);
     }
@@ -346,19 +361,6 @@ describe('the sandbox a thread is named after', () => {
     const label = /^[A-Za-z0-9]([A-Za-z0-9._-]{0,61}[A-Za-z0-9])?$/;
     expect('1758300000.000100').toMatch(label);
     expect(CHANNEL).toMatch(label);
-  });
-
-  test('refuses ids that are not the surface they claim', () => {
-    expect(() =>
-      sandboxName({
-        channel: 'slack',
-        chat: '../escape',
-        thread: '1758300000.000100',
-      }),
-    ).toThrow(/not a Slack thread/);
-    expect(() =>
-      sandboxName({ channel: 'slack', chat: CHANNEL, thread: 'nope' }),
-    ).toThrow(/not a Slack thread/);
   });
 });
 

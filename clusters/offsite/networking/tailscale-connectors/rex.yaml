@@ -105,8 +105,8 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            io.kubernetes.pod.namespace: ate-system
-            app: atenet-egress
+            io.kubernetes.pod.namespace: crew
+            app.kubernetes.io/part-of: mate
         - matchLabels:
             io.kubernetes.pod.namespace: crew
             app.kubernetes.io/name: crew

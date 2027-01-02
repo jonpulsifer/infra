@@ -8,7 +8,6 @@ import {
 } from './people.ts';
 import { type Profile, runProfile } from './profiles.ts';
 import type { ThreadMemberRole, ThreadRow } from './thread-store.ts';
-import type { WebArchive } from './web-archive.ts';
 import type { WebStore } from './web-store.ts';
 
 export function canRunThreadProfile(
@@ -73,12 +72,8 @@ export interface ThreadAccess {
 interface AccessDeps {
   readonly people: People;
   readonly profiles?: ReadonlyMap<string, Profile>;
-  readonly archive?: WebArchive;
   readonly discordCalls?: WebStore;
   readonly admin?: { isAdmin(person: PersonEntry): boolean };
-  readonly subagents?: {
-    activeTeamProfile?(row: ThreadRow): Profile | undefined;
-  } | null;
 }
 
 export class ThreadAccessPolicy {
@@ -93,9 +88,6 @@ export class ThreadAccessPolicy {
       (!row.automationId && declared.mode !== 'interactive')
     )
       return false;
-    const active = declared.team
-      ? this.deps.subagents?.activeTeamProfile?.(row)
-      : undefined;
     const allowed = (actor: PersonEntry) => {
       const ceiling = this.deps.profiles?.get(actor.profile);
       return (
@@ -104,7 +96,7 @@ export class ThreadAccessPolicy {
           actor,
           declared,
           ceiling,
-          active,
+          undefined,
           !!row.automationId,
         )
       );
@@ -142,7 +134,7 @@ export class ThreadAccessPolicy {
     if (row.ref.channel !== 'discord') return null;
     const owned = isDiscordCall(row.ref)
       ? this.deps.discordCalls && row.person === person.id
-      : await this.deps.archive?.owns(row, person.id, person.discordId);
+      : false;
     return owned ? this.decide(person, row, 'owner') : null;
   }
 
@@ -170,16 +162,7 @@ export class ThreadAccessPolicy {
       this.canUseProfile(person, row);
     const driver = requested !== 'viewer' && eligible();
     const role = requested === 'editor' && !driver ? 'viewer' : requested;
-    const hasSender = () => {
-      if (web) return true;
-      const archive = this.deps.archive;
-      return (
-        !!channelUserId &&
-        channel === 'discord' &&
-        !!archive?.sendDiscord &&
-        (archive?.canSend?.(row, person.id, channelUserId) ?? true)
-      );
-    };
+    const hasSender = () => web;
     const canStop = driver && !row.archived;
     const canReply = canStop && hasSender();
     const admin = this.deps.admin;

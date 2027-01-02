@@ -14,6 +14,7 @@ import {
   Smartphone,
   SquareTerminal,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -38,6 +39,7 @@ import {
   siteLink,
 } from './lib/links-handoff.ts';
 import type { Artifact, ArtifactVisibility, Me } from './lib/types.ts';
+import { TeamBoard } from './team-board.tsx';
 
 export {
   ARTIFACT_IFRAME_ALLOW,
@@ -49,6 +51,7 @@ export {
 const WORKBENCH_TABS = [
   { id: 'context', label: 'Context', icon: NotebookTabs },
   { id: 'timeline', label: 'Timeline', icon: History },
+  { id: 'team', label: 'Team', icon: Users },
   { id: 'subagents', label: 'Inspector', icon: Bot },
   { id: 'preview', label: 'Preview', icon: PanelsTopLeft },
   { id: 'site', label: 'Site', icon: Settings2 },
@@ -240,7 +243,8 @@ export function ArtifactWorkbench({
           className="min-w-0 flex-wrap justify-start bg-transparent p-0 max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto max-md:overscroll-x-contain"
         >
           {WORKBENCH_TABS.filter(({ id }) => {
-            if (id === 'context' || id === 'timeline') return true;
+            if (id === 'context' || id === 'timeline' || id === 'team')
+              return true;
             if (id === 'subagents') return Boolean(subagentsNode);
             return Boolean(active);
           }).map(({ id, label, icon: Icon }) => (
@@ -393,6 +397,13 @@ export function ArtifactWorkbench({
         className="min-h-0 overflow-y-auto overscroll-contain"
       >
         {timeline}
+      </WorkbenchPanel>
+      <WorkbenchPanel
+        tab={tab}
+        value="team"
+        className="min-h-0 overflow-y-auto overscroll-contain"
+      >
+        <TeamBoard me={me} />
       </WorkbenchPanel>
       {Boolean(subagentsNode) && (
         <WorkbenchPanel

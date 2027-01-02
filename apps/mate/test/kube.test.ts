@@ -122,13 +122,7 @@ function open(): Promise<ExecStream> {
   return kube.exec({
     pod: 'mate-1',
     container: 'harness',
-    command: [
-      '/usr/local/bin/mate-hands',
-      '--epoch',
-      '1',
-      '--cwd',
-      '/workspace',
-    ],
+    command: ['/bin/sh', '--epoch', '1', '--cwd', '/workspace'],
     onStderr: (text) => stderr.push(text),
   });
 }
@@ -149,7 +143,7 @@ describe('exec', () => {
     expect(url?.searchParams.get('stderr')).toBe('true');
     expect(url?.searchParams.get('tty')).toBe('false');
     expect(url?.searchParams.getAll('command')).toEqual([
-      '/usr/local/bin/mate-hands',
+      '/bin/sh',
       '--epoch',
       '1',
       '--cwd',

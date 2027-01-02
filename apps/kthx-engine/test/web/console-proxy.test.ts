@@ -61,19 +61,6 @@ function startMateStub() {
           expiresAt: Date.now() + 60_000,
         });
       }
-      if (
-        url.pathname === '/talk/device' &&
-        req.headers.get('upgrade') === 'websocket'
-      ) {
-        const protocol = req.headers.get('sec-websocket-protocol') ?? undefined;
-        srv.upgrade(req, {
-          headers: protocol
-            ? { 'sec-websocket-protocol': protocol }
-            : undefined,
-          data: { protocol },
-        });
-        return undefined as unknown as Response;
-      }
       if (url.pathname === '/api/events') {
         const stream = new ReadableStream({
           start(controller) {
@@ -273,7 +260,7 @@ describe('in-process console proxy', () => {
     expect(anon.status).toBe(403);
   });
 
-  test('proxies radio feed Bearer GET strictly and bridges /talk/device WebSocket frames', async () => {
+  test('proxies radio feed Bearer GET strictly', async () => {
     const mate = startMateStub();
     const handler = createConsoleProxy({
       controlPlane: CONTROL,
@@ -320,42 +307,6 @@ describe('in-process console proxy', () => {
       },
     );
     expect(radioPost.status).toBe(404);
-
-    const wsResult = await new Promise<{
-      protocol: string;
-      text: string;
-      binary: number[];
-    }>((resolve, reject) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${proxy.port}/talk/device`, {
-        protocols: ['mate-device-v1'],
-        headers: { host: CONTROL },
-      } as unknown as string[]);
-      ws.binaryType = 'arraybuffer';
-      let text = '';
-      ws.addEventListener('open', () => {
-        ws.send('ping');
-        ws.send(new Uint8Array([1, 2, 3]));
-      });
-      ws.addEventListener('message', (event) => {
-        if (typeof event.data === 'string') {
-          text = event.data;
-        } else if (event.data instanceof ArrayBuffer) {
-          resolve({
-            protocol: ws.protocol,
-            text,
-            binary: Array.from(new Uint8Array(event.data)),
-          });
-          ws.close();
-        }
-      });
-      ws.addEventListener('error', () => reject(new Error('ws failed')));
-    });
-
-    expect(wsResult).toEqual({
-      protocol: 'mate-device-v1',
-      text: 'echo:ping',
-      binary: [1, 2, 3],
-    });
   });
 
   test('routes console proxy paths before the status fallback when mounted with scopeToHost', async () => {

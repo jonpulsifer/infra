@@ -26,12 +26,6 @@
     },
     {
       "type": "link",
-      "title": "Agent Substrate",
-      "url": "/d/agent-substrate",
-      "keepTime": true
-    },
-    {
-      "type": "link",
       "title": "Crew",
       "url": "/d/mate",
       "keepTime": true

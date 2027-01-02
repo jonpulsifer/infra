@@ -20,6 +20,7 @@ import {
 import { MemorySettingsStore, RuntimeSettings } from '../src/settings.ts';
 import type { SnapshotRecord } from '../src/snapshot-store.ts';
 import { MemoryThreadStore, MemoryTurnTraceStore } from '../src/store.ts';
+import { MemoryTeamStore, type TeamStore } from '../src/team-store.ts';
 import { ThreadTopics } from '../src/thread-topic.ts';
 import { Threads } from '../src/threads.ts';
 import {
@@ -40,7 +41,6 @@ import {
   WebApi,
   webSide,
 } from '../src/web-api.ts';
-import { OwnerArchive, type WebArchive } from '../src/web-archive.ts';
 import { IMAGE_MAX_BYTES } from '../src/web-image.ts';
 import { MemoryWebStore, type WebMessage } from '../src/web-store.ts';
 import { FakeChannel } from './fake-channel.ts';
@@ -136,7 +136,6 @@ interface RigOptions {
   rows?: MemoryThreadStore;
   messages?: MemoryWebStore;
   defaultVoice?: boolean;
-  archive?: WebArchive;
   discordCalls?: MemoryWebStore;
   topics?: ThreadTopics;
   models?: string[];
@@ -145,6 +144,7 @@ interface RigOptions {
   pickerModels?: string[];
   modelDefaults?: Record<string, string>;
   discordVoice?: () => { inCall: boolean; voice: string | null };
+  teamStore?: TeamStore | null;
   snapshots?: ThreadSnapshotService;
   subagents?: ThreadSubagentService;
 }
@@ -299,13 +299,13 @@ async function rig(opts: RigOptions = {}): Promise<Rig> {
     defaultVoice: () => opts.defaultVoice ?? false,
     voices,
     defaultVoiceId: 'WxSn1mAg3IRQM6KmJoAQ',
-    ...(opts.archive ? { archive: opts.archive } : {}),
     ...(opts.discordVoice ? { discordVoice: opts.discordVoice } : {}),
     discordCalls: opts.discordCalls,
     topics: opts.topics,
     clock,
     log,
     metrics,
+    ...(opts.teamStore ? { teamStore: opts.teamStore } : {}),
     ...(opts.snapshots ? { snapshots: opts.snapshots } : {}),
     ...(opts.subagents ? { subagents: opts.subagents } : {}),
   });
@@ -2424,521 +2424,6 @@ test('attaches worker screenshots to the current web thread without exposing ima
   expect(Buffer.from(await bytes.arrayBuffer())).toEqual(png);
 });
 
-describe('platform threads', () => {
-  test('historical Slack rows stay stored without a live archive route', async () => {
-    const r = await rig({
-      archive: {
-        owns: async () => true,
-        title: async () => 'Legacy',
-        page: async () => ({ messages: [], hasEarlier: false }),
-      },
-    });
-    const { key } = await r.rows.open(
-      { channel: 'slack', chat: 'C1', thread: '1760000000.000001' },
-      'operator',
-      'jo',
-    );
-    expect(key).toBe('slack:C1:1760000000.000001');
-    expect(await (await r.call('/api/threads?scope=external')).json()).toEqual({
-      threads: [],
-    });
-    const path = `/api/threads/${encodeURIComponent(key)}/messages`;
-    expect((await r.call(path)).status).toBe(404);
-    expect((await r.call(path, { body: { text: 'no' } })).status).toBe(404);
-    expect(await r.rows.get(key)).not.toBeNull();
-  });
-
-  test('an owned Discord reply posts once and runs in the existing Discord thread', async () => {
-    const posted: { person: string; text: string }[] = [];
-    const id = '1509024937422356781';
-    let owner = 'jo';
-    const r = await rig({
-      script: (prompt) => [{ text: `answer: ${prompt}` }],
-      archive: {
-        owns: async (_row, person) => person === owner,
-        title: async () => 'Discord',
-        page: async () => ({ messages: [], hasEarlier: false }),
-        sendDiscord: async (_row, person, text) => {
-          posted.push({ person, text });
-          return { id, authorId: '123456789012345678' };
-        },
-      },
-    });
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    await r.rows.create(ref, 'operator', 'jo');
-    const discord = new FakeChannel(
-      'UBOT',
-      new Set(['123456789012345678']),
-      new Set(['C1']),
-    );
-    (discord as { name: string }).name = 'discord';
-    await r.threads.add(discord);
-    const path = `/api/threads/${encodeURIComponent(threadKey(ref))}/messages`;
-    expect(
-      (await r.call(path, { login: KID, body: { text: 'no' } })).status,
-    ).toBe(404);
-    expect(
-      (
-        await r.call(path, {
-          origin: 'https://elsewhere.example',
-          body: { text: 'no' },
-        })
-      ).status,
-    ).toBe(403);
-    const response = await r.call(path, { body: { text: 'hello Discord' } });
-    expect(response.status).toBe(202);
-    expect(await response.json()).toMatchObject({
-      message: { id, role: 'user', text: 'hello Discord' },
-    });
-    await settle();
-    expect(discord.canvases.get(ref.thread)?.outcome).toBe('done');
-    expect(discord.askers).toEqual(['123456789012345678']);
-    expect(r.brain.prompts).toEqual(['hello Discord']);
-    expect(await r.messages.page(ref.thread, { limit: 10 })).toEqual([]);
-    const job = { ...ref, thread: '1509024937422356782' };
-    await r.rows.create(job, 'dreamer', 'jo');
-    expect(
-      (
-        await r.call(
-          `/api/threads/${encodeURIComponent(threadKey(job))}/messages`,
-          {
-            body: { text: 'not an interactive thread' },
-          },
-        )
-      ).status,
-    ).toBe(403);
-    owner = 'someone-else';
-    expect(
-      (await r.call(path, { body: { text: 'no longer mine' } })).status,
-    ).toBe(404);
-    expect(posted).toEqual([{ person: 'jo', text: 'hello Discord' }]);
-  });
-  test('a missing or mismatched platform account cannot dispatch as another person', async () => {
-    const r = await rig({
-      archive: {
-        owns: async () => true,
-        page: async () => ({ messages: [], hasEarlier: false }),
-        title: async () => 'Discord',
-        sendDiscord: async () => ({
-          id: '1509024937422356781',
-          authorId: 'UOTHER',
-        }),
-      },
-    });
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    await r.threads.add(
-      Object.assign(
-        new FakeChannel(
-          'BOT',
-          new Set(['123456789012345678', 'UOTHER']),
-          new Set([ref.chat]),
-        ),
-        { name: 'discord' as const },
-      ),
-    );
-    const { key } = await r.rows.open(ref, 'investigator', 'jo');
-    const path = `/api/threads/${encodeURIComponent(key)}`;
-    expect(
-      await (await r.call('/api/threads', { login: KID })).json(),
-    ).toMatchObject({
-      threads: [{ canDrive: false, canReply: false, canStop: false }],
-    });
-    expect(
-      (await r.call(`${path}/stop`, { login: KID, body: {} })).status,
-    ).toBe(403);
-    for (const login of [KID, JO])
-      expect(
-        (await r.call(`${path}/messages`, { login, body: { text: 'no' } }))
-          .status,
-      ).toBe(403);
-    await settle();
-    expect(r.brain.prompts).toEqual([]);
-  });
-
-  test('lists and pages private Discord calls without a Discord archive source', async () => {
-    const discordCalls = new MemoryWebStore();
-    const r = await rig({ discordCalls });
-    const ref = discordCallRef(crypto.randomUUID());
-    const key = threadKey(ref);
-    await r.rows.create(ref, 'operator', 'jo');
-    await discordCalls.add(ref.thread, {
-      role: 'user',
-      author: 'jo',
-      text: 'hello',
-    });
-    const reply = await discordCalls.add(ref.thread, {
-      role: 'assistant',
-      author: 'mate',
-      text: 'hi',
-    });
-    const read = `/api/threads/${encodeURIComponent(key)}/messages`;
-    expect(
-      (await (await r.call('/api/threads')).json()).threads,
-    ).toContainEqual(
-      expect.objectContaining({
-        id: key,
-        source: 'discord',
-        title: 'hello',
-        canDrive: false,
-        canReply: false,
-        canStop: false,
-      }),
-    );
-    expect(
-      await (await r.call(`${read}?before=${reply.id}`)).json(),
-    ).toMatchObject({
-      messages: [{ text: 'hello' }],
-      hasEarlier: false,
-    });
-    expect((await r.call(read, { body: { text: 'no' } })).status).toBe(404);
-    for (const action of ['stop', 'subagents/worker/stop', 'sandbox/suspend']) {
-      expect(
-        (
-          await r.call(`/api/threads/${encodeURIComponent(key)}/${action}`, {
-            body: {},
-          })
-        ).status,
-      ).toBe(404);
-    }
-    await r.rows.delete(key);
-    await r.rows.create(ref, 'operator', 'someone-else');
-    expect((await r.call(read)).status).toBe(404);
-    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
-  });
-  test('verifies owner for list, read, SSE, and stop, and refuses write without send handler', async () => {
-    let owner = 'jo';
-    const archive: WebArchive = {
-      owns: async (_row, person) => person === owner,
-      title: async () => 'My Discord conversation',
-      page: async () => ({
-        messages: [
-          {
-            id: '1509024937422356780',
-            role: 'user',
-            author: 'jo',
-            text: 'hello',
-            tools: [],
-            steps: [],
-            outcome: null,
-            createdAt: new Date(0).toISOString(),
-          },
-        ],
-        hasEarlier: false,
-      }),
-    };
-    const r = await rig({ archive });
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    await r.rows.open(ref, 'operator');
-    const key = encodeURIComponent(threadKey(ref));
-    const listed = await (await r.call('/api/threads')).json();
-    expect(listed.threads).toContainEqual(
-      expect.objectContaining({
-        source: 'discord',
-        id: threadKey(ref),
-        canDrive: false,
-        canReply: false,
-        canStop: true,
-      }),
-    );
-    expect(
-      (await (await r.call(`/api/threads/${key}/messages`)).json()).messages[0]
-        .text,
-    ).toBe('hello');
-    expect(
-      (
-        await r.call(`/api/threads/${key}/messages`, {
-          method: 'POST',
-          body: { text: 'no' },
-        })
-      ).status,
-    ).toBe(404);
-    expect((await r.call(`/api/threads/${key}/events`)).status).toBe(200);
-    expect(
-      (await r.call(`/api/threads/${key}/stop`, { method: 'POST' })).status,
-    ).toBe(202);
-    owner = 'nobody';
-    expect((await r.call(`/api/threads/${key}/messages`)).status).toBe(404);
-    expect((await r.call(`/api/threads/${key}/events`)).status).toBe(404);
-    expect(
-      (await r.call(`/api/threads/${key}/stop`, { method: 'POST' })).status,
-    ).toBe(404);
-    expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
-  });
-
-  test('streams a Discord-started turn natively and over SSE, and hydrates traces on later reads', async () => {
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356777',
-    };
-    const key = threadKey(ref);
-    const botMsgId = '1509024937422356888';
-    const r = await rig({
-      script: () => [
-        { tool: { id: 't1', title: '$ ls', state: 'in_progress' } },
-        { tool: { id: 't1', title: '$ ls', state: 'complete' } },
-        { text: 'all clear' },
-      ],
-      archive: {
-        owns: async (_row, person) => person === 'jo',
-        title: async () => 'Discord check',
-        page: async () => ({
-          messages: [
-            {
-              id: botMsgId,
-              role: 'assistant',
-              author: 'mate',
-              text: 'all clear',
-              tools: [],
-              steps: [],
-              outcome: null,
-              createdAt: new Date(0).toISOString(),
-            },
-          ],
-          hasEarlier: false,
-        }),
-      },
-    });
-    const discord = new FakeChannel(
-      'BOT',
-      new Set(['123456789012345678']),
-      new Set(['C1']),
-    );
-    (discord as { name: string }).name = 'discord';
-    const origCanvas = discord.canvas.bind(discord);
-    discord.canvas = (t, asker) => {
-      const c = origCanvas(t, asker);
-      c.lastMessageId = () => botMsgId;
-      return c;
-    };
-    await r.threads.add(discord);
-    await r.rows.open(ref, 'operator', 'jo');
-
-    const res = await r.call(`/api/threads/${encodeURIComponent(key)}/events`);
-    expect(res.status).toBe(200);
-    const reading = readEvents(res, 7);
-
-    await r.threads.onMessage({
-      channel: 'discord',
-      id: '1509024937422356778',
-      chat: 'C1',
-      threadId: ref.thread,
-      authorId: '123456789012345678',
-      authorIsBot: false,
-      content: 'check cluster',
-      mentionsMe: false,
-    });
-    await settle();
-
-    const events = await reading;
-    const kinds = events.map((e) => e.event);
-    expect(kinds).toContain('working');
-    expect(kinds.filter((k) => k === 'tool')).toHaveLength(2);
-    expect(kinds).toContain('final');
-    const finalEvent = events.find((e) => e.event === 'final');
-    expect(finalEvent?.data).toMatchObject({
-      id: botMsgId,
-      role: 'assistant',
-      text: 'all clear',
-      outcome: 'done',
-      tools: [{ id: 't1', title: '$ ls', state: 'complete', afterSteps: 0 }],
-    });
-    expect(discord.canvases.get(ref.thread)?.answer).toBe('all clear');
-
-    const paged = await messagesOf(r, encodeURIComponent(key));
-    expect(paged[0]).toMatchObject({
-      id: botMsgId,
-      tools: [{ id: 't1', title: '$ ls', state: 'complete', afterSteps: 0 }],
-      outcome: 'done',
-    });
-  });
-
-  test('replays an in-progress LiveTurnSnapshot and sandbox when joining mid-turn', async () => {
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356779',
-    };
-    const key = threadKey(ref);
-    const held = Promise.withResolvers<void>();
-    const r = await rig({
-      script: () => [{ until: held.promise }, { text: 'done' }],
-      archive: {
-        owns: async (_row, person) => person === 'jo',
-        title: async () => 'Live check',
-        page: async () => ({ messages: [], hasEarlier: false }),
-      },
-    });
-    const discord = new FakeChannel(
-      'BOT',
-      new Set(['123456789012345678']),
-      new Set(['C1']),
-    );
-    (discord as { name: string }).name = 'discord';
-    await r.threads.add(discord);
-    await r.rows.open(ref, 'operator', 'jo');
-    await r.threads.onMessage({
-      channel: 'discord',
-      id: '1509024937422356780',
-      chat: ref.chat,
-      threadId: ref.thread,
-      authorId: '123456789012345678',
-      authorIsBot: false,
-      content: 'check cluster',
-      mentionsMe: false,
-    });
-    await settle();
-    const workerMetricsUrl = 'https://grafana.example/d/pod?var-pod=worker-1';
-    r.streams.setSandbox(key, 'sb-live-1', workerMetricsUrl);
-    r.streams.tool(key, { id: 'c1', title: '$ ls', state: 'in_progress' });
-    r.streams.step(key, 'Model: openai-codex/gpt-6-sol');
-    r.streams.liveUpdate(key, 'partial answer', 'running');
-
-    const res = await r.call(`/api/threads/${encodeURIComponent(key)}/events`);
-    expect(res.status).toBe(200);
-    const events = await readEvents(res, 5);
-    held.resolve();
-    await settle();
-    expect(events).toEqual([
-      {
-        id: null,
-        event: 'state',
-        data: { busy: true, sandbox: 'sb-live-1', workerMetricsUrl },
-      },
-      { id: null, event: 'working', data: {} },
-      {
-        id: null,
-        event: 'tool',
-        data: { id: 'c1', title: '$ ls', state: 'in_progress', afterSteps: 0 },
-      },
-      {
-        id: null,
-        event: 'step',
-        data: { text: 'Model: openai-codex/gpt-6-sol' },
-      },
-      {
-        id: null,
-        event: 'live',
-        data: { text: 'partial answer', status: 'running' },
-      },
-    ]);
-  });
-
-  test('stops a running Discord turn from the web and posts web-to-Discord replies', async () => {
-    const held = Promise.withResolvers<void>();
-    const posted: string[] = [];
-    let serial = 0;
-    const ref = {
-      channel: 'discord' as const,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    const key = threadKey(ref);
-    const encoded = encodeURIComponent(key);
-    const callRef = discordCallRef(crypto.randomUUID());
-    const callKey = encodeURIComponent(threadKey(callRef));
-    const r = await rig({
-      script: () => [{ until: held.promise }, { text: 'done' }],
-      archive: {
-        owns: async (_row, person) => person === 'jo',
-        title: async () => 'Discord thread',
-        page: async () => ({ messages: [], hasEarlier: false }),
-        sendDiscord: async (_row, _person, text) => {
-          posted.push(text);
-          return {
-            id: String(1509024937422356900n + BigInt(++serial)),
-            authorId: '123456789012345678',
-          };
-        },
-      },
-    });
-    const discord = new FakeChannel(
-      'BOT',
-      new Set(['123456789012345678']),
-      new Set(['C1']),
-    );
-    (discord as { name: string }).name = 'discord';
-    await r.threads.add(discord);
-    await r.rows.open(ref, 'operator', 'jo');
-    await r.rows.create(callRef, 'operator', 'jo');
-
-    expect(
-      await (await r.call('/api/threads?scope=external')).json(),
-    ).toMatchObject({
-      threads: [{ id: key, canDrive: true, canReply: true, canStop: true }],
-    });
-    const sent = await r.call(`/api/threads/${encoded}/messages`, {
-      body: { text: 'hello Discord' },
-    });
-    expect(sent.status).toBe(202);
-    expect(posted).toEqual(['hello Discord']);
-    await settle();
-
-    expect(
-      (await r.call(`/api/threads/${encoded}/stop`, { login: KID, body: {} }))
-        .status,
-    ).toBe(404);
-    expect(
-      (await r.call(`/api/threads/${encoded}/stop`, { body: {} })).status,
-    ).toBe(202);
-    held.resolve();
-    await settle();
-    expect(discord.canvases.get(ref.thread)?.outcome).toBe('stopped');
-
-    expect(
-      (
-        await r.call(`/api/threads/${callKey}/messages`, {
-          body: { text: 'no' },
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (await r.call(`/api/threads/${callKey}/stop`, { body: {} })).status,
-    ).toBe(404);
-    expect((await r.call(`/api/threads/${callKey}/events`)).status).toBe(404);
-  });
-});
-
-test('archive listing bounds platform lookups to the newest interactive rows', async () => {
-  let checked = 0;
-  const r = await rig({
-    archive: {
-      owns: async () => {
-        checked += 1;
-        return true;
-      },
-      title: async () => 'History',
-      page: async () => ({ messages: [], hasEarlier: false }),
-    },
-  });
-  for (let i = 0; i < 30; i++)
-    await r.rows.open(
-      { channel: 'discord', chat: 'C1', thread: `${1760000000 + i}000000001` },
-      'operator',
-    );
-  const web = await opened(r, 'hello');
-  const local = await (await r.call('/api/threads?scope=web')).json();
-  expect(local.threads.map((thread: { id: string }) => thread.id)).toEqual([
-    web.id,
-  ]);
-  expect(checked).toBe(0);
-  const listed = await (await r.call('/api/threads?scope=external')).json();
-  expect(checked).toBe(25);
-  expect(listed.threads).toHaveLength(25);
-});
-
 describe('cross-site requests', () => {
   test('a change from another origin is refused and runs nothing', async () => {
     const r = await rig();
@@ -3462,7 +2947,7 @@ describe('thread snapshot and suspend routes', () => {
   });
 
   test('returns SnapshotError status and message instead of STORE_DOWN on suspend failure', async () => {
-    const { SnapshotError } = await import('../src/sandboxes.ts');
+    const { SnapshotError } = await import('../src/sandbox-types.ts');
     const r = await rig({
       snapshots: {
         list: async () => [],
@@ -3533,136 +3018,6 @@ describe('thread subagent routes and SSE replay', () => {
     handoff: null,
     error: null,
   };
-  test('an owned Discord chat without a sender permits Stop, not worker edits or private review', async () => {
-    const channel = 'discord' as const;
-    const people = registry();
-    const authorId = people.get('jo')!.discordId!;
-    const ref = {
-      channel,
-      chat: 'C1',
-      thread: '1509024937422356780',
-    };
-    const archive = new OwnerArchive(
-      'jo',
-      new Map([[channel, authorId]]),
-      new Map([
-        [
-          channel,
-          {
-            rootAuthor: async () => authorId,
-            messages: async () => [],
-            botId: 'BOT',
-          },
-        ],
-      ]),
-      clock,
-    );
-    const held = Promise.withResolvers<void>();
-    const review = (include: boolean) =>
-      include ? { ...subView, pendingReview: ['private draft'] } : subView;
-    let revoke = false;
-    const nonAdminPeople = parsePeople({
-      people: [
-        {
-          id: 'jo',
-          name: 'Jo',
-          logins: [JO],
-          profile: 'operator',
-          voiceId: 'voice-jo',
-          discordId: authorId,
-        },
-      ],
-    });
-    const r = await rig({
-      people: nonAdminPeople,
-      archive,
-      script: () => [{ until: held.promise }],
-      subagents: {
-        list: async (_row, include) => [review(include)],
-        transcript: async (_row, _id, include) => ({
-          subagent: review(include),
-          transcript: [],
-        }),
-        message: async () => true,
-        setGate: async () => true,
-        stop: async (_row, _id, authorize) => {
-          if (revoke)
-            nonAdminPeople.applyProfileOverrides({ jo: 'investigator' });
-          return authorize();
-        },
-      },
-    });
-    const native = Object.assign(
-      new FakeChannel('BOT', new Set([authorId]), new Set([ref.chat])),
-      { name: channel },
-    );
-    await r.threads.add(native);
-    const { key } = await r.rows.open(ref, 'operator', 'jo');
-    await r.threads.onMessage({
-      channel,
-      id: ref.thread,
-      chat: ref.chat,
-      threadId: ref.thread,
-      authorId,
-      authorIsBot: false,
-      content: 'check',
-      mentionsMe: false,
-    });
-    await settle();
-    expect(r.brain.prompts).toEqual(['check']);
-    const path = `/api/threads/${encodeURIComponent(key)}`;
-    const worker = `${path}/subagents/${subView.id}`;
-    const list = async () =>
-      (await r.call('/api/threads?scope=external')).json();
-    expect(await list()).toMatchObject({
-      threads: [{ id: key, canDrive: false, canReply: false, canStop: true }],
-    });
-    expect((await r.call(`${path}/messages`)).status).toBe(200);
-    expect(
-      (await r.call(`${path}/messages`, { body: { text: 'not posted' } }))
-        .status,
-    ).toBe(404);
-    for (const url of [`${path}/subagents`, worker]) {
-      const response = await r.call(url);
-      expect(response.status).toBe(200);
-      expect(await response.text()).not.toContain('private draft');
-    }
-    for (const [url, body] of [
-      [`${worker}/message`, { text: 'new instructions' }],
-      [
-        `${worker}/message`,
-        {
-          text: 'steer',
-          steer: true,
-          steerRun: 1,
-          steerCreatedAt: subView.createdAt,
-        },
-      ],
-      [
-        `${worker}/message`,
-        { text: 'retry', retryRun: 1, retryCreatedAt: subView.createdAt },
-      ],
-      [
-        `${worker}/tool-gate`,
-        { createdAt: subView.createdAt, run: 1, revision: 0, held: true },
-      ],
-      [`${path}/sandbox/suspend`, {}],
-    ] as const)
-      expect((await r.call(url, { body })).status).toBe(403);
-    expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(200);
-    expect((await r.call(`${path}/stop`, { body: {} })).status).toBe(202);
-    held.resolve();
-    await settle();
-    expect(native.canvases.get(ref.thread)?.outcome).toBe('stopped');
-    revoke = true;
-    expect((await r.call(`${worker}/stop`, { body: {} })).status).toBe(404);
-    expect(await list()).toMatchObject({
-      threads: [{ id: key, canReply: false, canStop: false }],
-    });
-    for (const base of [path, worker])
-      expect((await r.call(`${base}/stop`, { body: {} })).status).toBe(403);
-  });
-
   test('lists, inspects, stops, messages, enforces viewer 403, and replays SSE subagent events', async () => {
     const stopped: string[] = [];
     const messaged: { id: string; text: string; steer?: boolean }[] = [];
@@ -3971,4 +3326,37 @@ test('preview requires admin and voice availability and bypasses thread creation
     } else expect(res?.status).toBe(403);
     expect((await (await r.call('/api/threads')).json()).threads).toEqual([]);
   }
+});
+
+describe('team board routes', () => {
+  test('creates, lists, inspects, and updates team tasks and messages', async () => {
+    const teamStore = new MemoryTeamStore();
+    const r = await rig({ teamStore });
+    const createRes = await r.call('/api/team/tasks', {
+      body: {
+        title: 'Audit DNS',
+        description: 'Check CoreDNS',
+        ownerAgentId: 'sre',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const { task } = await createRes.json();
+    expect(task.status).toBe('claimed');
+
+    const listRes = await r.call('/api/team/tasks?status=claimed');
+    expect((await listRes.json()).tasks).toHaveLength(1);
+
+    const actionRes = await r.call(`/api/team/tasks/${task.id}/action`, {
+      body: { action: 'pause', text: 'Hold for review' },
+    });
+    expect((await actionRes.json()).task.status).toBe('blocked');
+
+    const detailRes = await r.call(`/api/team/tasks/${task.id}`);
+    const detail = await detailRes.json();
+    expect(detail.messages).toHaveLength(1);
+    expect(detail.messages[0].body).toBe('Hold for review');
+
+    const messagesRes = await r.call(`/api/team/messages?taskId=${task.id}`);
+    expect((await messagesRes.json()).messages).toHaveLength(1);
+  });
 });

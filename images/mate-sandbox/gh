@@ -29,16 +29,23 @@ infer_repo() {
   return 0
 }
 
-if [ -z "${GH_TOKEN:-}" ] && [ -n "${MATE_HANDS_SOCKET:-}" ]; then
-  repo=$(infer_repo "$@")
-  if [ -n "$repo" ]; then
-    if token=$(/usr/local/bin/mate-hands cred github --repo "$repo" 2>/dev/null) && [ -n "$token" ]; then
+if [ -z "${GH_TOKEN:-}" ] && [ -n "${MATE_TOKEN_BROKER_URL:-}" ] && [ -n "${MATE_TOKEN_BROKER_SECRET_FILE:-}" ] && [ -r "$MATE_TOKEN_BROKER_SECRET_FILE" ]; then
+  secret=$(tr -d '\r\n' <"$MATE_TOKEN_BROKER_SECRET_FILE")
+  if [ -n "$secret" ]; then
+    repo=$(infer_repo "$@")
+    if [ -n "$repo" ]; then
+      body=$(printf '{"kind":"github","repo":"%s"}' "$repo")
+    else
+      body='{"kind":"github"}'
+    fi
+    if token=$(curl -sf --max-time 10 -X POST \
+      -H "Authorization: Bearer $secret" \
+      -H "Content-Type: application/json" \
+      -d "$body" \
+      "$MATE_TOKEN_BROKER_URL" 2>/dev/null | jq -r '.token // empty' 2>/dev/null) && [ -n "$token" ]; then
       GH_TOKEN=$token
       export GH_TOKEN
     fi
-  elif token=$(/usr/local/bin/mate-hands cred github 2>/dev/null) && [ -n "$token" ]; then
-    GH_TOKEN=$token
-    export GH_TOKEN
   fi
 fi
 

@@ -1,7 +1,0 @@
-rules:
-  - http:
-      hostnames:
-        - mock-upstream.substrate-canary.svc.cluster.local
-      ports:
-        numbers:
-          - 80

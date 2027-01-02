@@ -27,7 +27,7 @@ Pods default to `runc`. `kata-clh` (a Cloud Hypervisor microVM) is available as 
 
 On Old School, the sandbox canary selects [hotrod](../hosts/hotrod.md) by `lolwtf.ca/sandbox` and tolerates its `NoSchedule` taint. Cluster-wide DaemonSets need that toleration too. Folly's classes use `general` without taints.
 
-Both clusters run independent Agent Substrate installs with gVisor workers on `hotrod` and `oldschool` at Old School and `swell` at Folly. Each site uses its own trust roots, database, Garage bucket, and alert rules. [Crew](../apps/mate.md) runs its sandboxes as Agent Substrate gVisor actors on Old School (`WorkerPool/crew` in `ate-workers`). Both clusters also run standalone `agentgateway` (`clusters/offsite/agentgateway/`, `clusters/folly/agentgateway/`) for MCP tool routing.
+Old School runs `kubernetes-sigs/agent-sandbox` (`v1.0.15`) for [Crew](../apps/mate.md) sandboxes on `hotrod` (`runc` default, with `kata-clh` and `gvisor` available). Crew connects directly to `weather` and `kthx-engine` MCP endpoints on Old School.
 
 The kubelet sets taints at registration. NodeRestriction blocks later kubelet changes, so an existing node needs a separate owner-approved `kubectl taint`.
 
@@ -53,8 +53,8 @@ Sign in through Google or [tsidp](identity.md#people-on-the-tailnet). Google req
 ## Where it lives
 
 - `clusters/base/cluster-runtimeclass.yaml`: runtimes
-- `clusters/base/platform/agent-substrate/`: shared Agent Substrate release
-- `clusters/<site>/agent-substrate/`: per-site Agent Substrate state, workers, and patches
+- `clusters/base/platform/agent-sandbox/`: shared `agent-sandbox` controller release (`v1.0.15`)
+- `clusters/offsite/flux-system/agent-sandbox.yaml`: Old School `agent-sandbox` Kustomization
 - `clusters/<site>/talos/talos.tf`: handlers, labels and taints
 - `terraform/modules/flux-bootstrap/`: bootstrap module
 
@@ -65,7 +65,6 @@ Sign in through Google or [tsidp](identity.md#people-on-the-tailnet). Google req
 - [Apply a Kubernetes change](../runbooks/apply-a-kubernetes-change.md)
 - [Get kubectl access](../runbooks/get-cluster-admin-access.md)
 - [Operate Postgres](../runbooks/operate-postgres.md)
-- [Place an Agent Substrate actor](../runbooks/place-a-substrate-actor.md)
-- [Operate Agent Substrate](../runbooks/operate-agent-substrate.md)
+- [Deploy a standalone sandboxd host](../runbooks/deploy-sandboxd-host.md)
 - [Install Talos on a node](../runbooks/install-talos-on-a-node.md)
 - [Build the signed Talos images](../runbooks/build-the-signed-talos-images.md)

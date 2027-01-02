@@ -1,9 +1,19 @@
-import type { Usage } from '@repo/mate-hands/protocol';
 import type { SQL } from 'bun';
 import type { TurnActivity } from './analytics.ts';
 import type { Clock } from './clock.ts';
 import type { MintStep, TurnSandboxSource } from './lease.ts';
 import { type Log, plain } from './log.ts';
+
+export interface Usage {
+  readonly cpuUsec: number | null;
+  readonly memoryBytes: number | null;
+  readonly memoryPeakBytes: number | null;
+  readonly memoryLimitBytes?: number | null;
+  readonly ioReadBytes: number | null;
+  readonly ioWriteBytes: number | null;
+  readonly netRxBytes: number | null;
+  readonly netTxBytes: number | null;
+}
 
 export interface SandboxUsage {
   readonly cpuSeconds: number | null;

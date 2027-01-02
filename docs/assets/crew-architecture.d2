@@ -10,10 +10,10 @@ vars: {
 direction: down
 
 callers: "Callers and channels" {
-  grid-columns: 4
+  grid-columns: 3
   web: "Web console\ncrew.kthx.dev (10.89.0.69)"
-  discord: "Discord\n+ mate-voice"
-  speechpi2: "speechpi2\n(Site Magic -> crew.kthx.dev)"
+  discord: "Discord voice\n+ mate-voice"
+  hooks: "Webhooks\nAlertmanager & GitHub"
 }
 
 offsite: "Old School (offsite)" {
@@ -23,58 +23,49 @@ offsite: "Old School (offsite)" {
     gw -> engine: "crew.kthx.dev (HTTPS only)"
   }
 
-  control: "Crew control (mate namespace)" {
-    mate: "mate\nMATE_SANDBOXES=substrate"
-    db: "mate-db\nPostgres (CNPG)" {shape: cylinder}
-    mirror: "mate-git-mirror\nHTTP :8080 (read-only)"
-    npm: "mate-npm-cache\n:4873"
-    turbo: "mate-turbo-cache\n:3000 RW / :3001 RO"
-    mate -> db: "sessions & state"
+  control: "Crew control (crew namespace)" {
+    mate: "crew\nMATE_SANDBOXES=kube\n/internal/token + team board"
+    db: "crew-db\nPostgres (CNPG)" {shape: cylinder}
+    mirror: "crew-git-mirror\nHTTP :8080 (read-only)"
+    npm: "crew-npm-cache\n:4873"
+    turbo: "crew-turbo-cache\n:3000 RW / :3001 RO"
+    mate -> db: "sessions, state & team tasks"
   }
 
-  gateway: "MCP gateway (agentgateway namespace)" {
-    gw: "agentgateway\n:3000/mcp\nJWT aud: agentgateway"
+  mcp: "Direct MCP targets" {
     weather: "weather\nweather_* (:8080/mcp)"
-    kthx: "kthx-engine\nkthx_* (:3000/mcp)"
-    gw -> weather: "any valid JWT"
-    gw -> kthx: "sa/mate only\naud: kthx-engine"
+    kthx: "kthx-engine-web\nkthx_* (:3000/mcp)"
   }
 
-  substrate: "Agent Substrate (ate-system and ate-workers)" {
-    api: "ate-api-server\n:443 gRPC\naud: api.ate-system.svc"
-    sdb: "substrate-db\n+ Garage snapshots" {shape: cylinder}
-    router: "atenet-router\n:8444 mTLS CONNECT\nWebSocket (--route-timeout=1h)"
-    pool: "WorkerPool/crew (gVisor, hotrod)\nmate-hands --serve\n:9000 WS / :8080 /healthz\n/home/agent & /workspace"
-    egress: "atenet-egress\nHTTP / HTTPS / TLS-SNI"
-    api -> sdb: "state & snapshots"
-    router -> pool: "SPIFFE mTLS -> :9000"
-    pool -> egress: "per-actor EgressPolicy"
+  sandbox: "agent-sandbox v1.0.15 (hotrod NVMe)" {
+    ctrl: "agent-sandbox-controller\nSandboxTemplate / WarmPool / Claim"
+    pod: "Sandbox pod (runc default)\nsandboxd v1.0.15\n:8080 REST / :9090 gRPC\nlocal-path Retain PVC"
+    ctrl -> pod: "create / suspend / resume"
   }
 
   edge.engine -> control.mate: ":8081 (SA JWT)"
-  control.mate -> gateway.gw: ":3000/mcp (SA JWT)"
-  control.mate -> substrate.api: ":443 control API"
-  control.mate -> substrate.router: ":8444 mTLS WebSocket"
-  substrate.egress -> control.mirror: ":8080"
-  substrate.egress -> control.npm: ":4873"
-  substrate.egress -> control.turbo: ":3000 / :3001"
+  control.mate -> mcp.weather: ":8080/mcp"
+  control.mate -> mcp.kthx: ":3000/mcp (x-kthx-proxy-auth)"
+  control.mate -> sandbox.ctrl: "K8s API (agents.x-k8s.io)"
+  control.mate -> sandbox.pod: "pod IP :8080 / :9090 (bearer)"
+  sandbox.pod -> control.mate: ":8080 /internal/token"
+  sandbox.pod -> control.mirror: ":8080"
+  sandbox.pod -> control.npm: ":4873"
+  sandbox.pod -> control.turbo: ":3000 / :3001"
 }
 
-external: "External services" {
+external: "External services & remote hands" {
   grid-columns: 4
   llm: "ChatGPT (primary)\nAperture (fallback)"
   eleven: "ElevenLabs\nRealtime"
-  github: "GitHub API\n& git (:443)"
-  k8s: "Kubernetes APIs\n(offsite & folly)"
+  remote: "Standalone sandboxd\nTailscale hosts"
+  k8s: "GitHub & K8s APIs\n(offsite & folly)"
 }
 
 callers.web -> offsite.edge.gw
-callers.speechpi2 -> offsite.edge.gw
 callers.discord -> offsite.control.mate
-
-
+callers.hooks -> offsite.control.mate
 offsite.control.mate -> external.llm
 offsite.control.mate -> external.eleven
-offsite.control.mate -> external.github
-offsite.substrate.egress -> external.github: ":443 TLS"
-offsite.substrate.egress -> external.k8s: "443 / 6443 TLS"
+offsite.control.mate -> external.remote: ":8080 / :9090 (bearer)"
+offsite.sandbox.pod -> external.k8s: "443 / 6443 / SSH / Talos"

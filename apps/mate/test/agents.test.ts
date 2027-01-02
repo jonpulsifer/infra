@@ -1,9 +1,4 @@
 import { afterEach, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { BACKGROUND_CONTEXT } from '@earendil-works/chord/context';
-import type { CredRequest, CredResponse } from '@repo/mate-hands/protocol';
-import { prepareAgentWorkspace } from '../src/agent-workspace.ts';
 import {
   AgentDefinitionSchema,
   AgentRegistry,
@@ -15,12 +10,6 @@ import {
   scopedCapabilities,
 } from '../src/agents.ts';
 import {
-  Credentials,
-  REPOSITORY_CREDENTIALS_PATH,
-} from '../src/credentials.ts';
-import type { ExecutorClient } from '../src/executor.ts';
-import { GithubAppError } from '../src/github-app.ts';
-import {
   GITHUB_PRESET_PERMISSIONS,
   type GithubPolicy,
 } from '../src/github-policy.ts';
@@ -31,16 +20,6 @@ import {
   profileWithin,
 } from '../src/profiles.ts';
 import { WORKSPACE_LABEL } from '../src/sandbox-shape.ts';
-import { sandboxNameFor } from '../src/sandboxes.ts';
-import {
-  begin,
-  cleanUp,
-  FakeApp,
-  Hooks,
-  rig,
-  SANDBOX_CONFIG,
-  THREAD,
-} from './executor-support.ts';
 import { FIXTURE_PROFILES as PROFILES } from './fixtures-profiles.ts';
 import { fixtureRoster } from './fixtures-roster.ts';
 
@@ -51,7 +30,6 @@ const empty = AgentDefinitionSchema.parse({
   repositories: [],
   setup: '',
 });
-afterEach(cleanUp);
 
 test('agent MCP picks pin individual names across discovery, restarts and revocation', () => {
   let tools = [
@@ -349,256 +327,6 @@ test('retired agents stay retired when definitions load after a restart', () => 
   expect(registry.profiles.has('investigator')).toBe(false);
   expect(registry.profiles.has('operator')).toBe(true);
   expect(registry.validate('notes-agent', empty)).toMatch(/retired/);
-});
-
-test('setup runs once before the first tool and edits replace the claim', async () => {
-  const agents = new AgentRegistry([], null);
-  const definition = { ...empty, setup: "printf 'one\\n' >> .setup-log" };
-  agents.loadRoster(fixtureRoster({ notes: definition }, []));
-  const first = agents.profiles.get('notes')!;
-  const r = rig();
-  const thread = r.executor.thread(THREAD, new Hooks(), first);
-  for (const _ of [1, 2]) {
-    const turn = begin(thread);
-    try {
-      expect(
-        (
-          await turn.env.exec(
-            'test -f .setup-log',
-            undefined,
-            BACKGROUND_CONTEXT,
-          )
-        ).ok,
-      ).toBe(true);
-    } finally {
-      await turn.lease.finish();
-      turn.end();
-    }
-  }
-  const name = sandboxNameFor(THREAD, first);
-  const metadata = () =>
-    r.fake.claims.get(name)?.metadata as
-      | { uid: string; labels: Record<string, string> }
-      | undefined;
-  const claim = metadata();
-  expect(claim?.labels?.[WORKSPACE_LABEL]).toEqual(first.workspace?.key);
-  expect(readFileSync(join(r.workspace, '.setup-log'), 'utf8')).toBe('one\n');
-
-  agents.loadRoster(
-    fixtureRoster(
-      {
-        notes: { ...definition, setup: "printf 'two\\n' >> .setup-log" },
-      },
-      [],
-    ),
-  );
-  const second = agents.profiles.get('notes')!;
-  const controller = new AbortController();
-  const lease = thread.beginTurn(
-    { signal: controller.signal, onEvent: () => {} },
-    second,
-  );
-  try {
-    expect(
-      (
-        await thread.env.exec(
-          'grep -qx two .setup-log',
-          undefined,
-          BACKGROUND_CONTEXT,
-        )
-      ).ok,
-    ).toBe(true);
-    expect(metadata()?.uid).not.toBe(claim?.uid);
-    expect(metadata()?.labels?.[WORKSPACE_LABEL]).toEqual(
-      second.workspace?.key,
-    );
-  } finally {
-    await lease.finish();
-    controller.abort();
-  }
-});
-
-test('stamps separate Git credential entries and revokes both at the turn boundary', async () => {
-  const app = Object.assign(new FakeApp(), {
-    async repositoryToken(names: readonly string[], access: RepositoryAccess) {
-      scopes.push({ names, access });
-      return { token: `fake-${access}` };
-    },
-  });
-  const scopes: { names: readonly string[]; access: RepositoryAccess }[] = [];
-  const agents = new AgentRegistry([], null);
-  agents.loadRoster(
-    fixtureRoster(
-      {
-        notes: {
-          ...empty,
-          repositories: [
-            { name: 'owner/one', access: 'read' },
-            { name: 'owner/two', access: 'read-write' },
-          ],
-        },
-      },
-      [],
-    ),
-  );
-  const r = rig();
-  const client = {
-    hello: { home: r.home },
-    isClosed: false,
-    async call(
-      method: string,
-      params: { files: { path: string; content: string }[] },
-    ) {
-      expect(method).toBe('writeFiles');
-      for (const { path, content } of params.files) {
-        await Bun.write(path, content);
-      }
-    },
-  } as unknown as ExecutorClient;
-  const turn = new Credentials({
-    kube: r.kube,
-    namespace: 'mate',
-    config: SANDBOX_CONFIG,
-    log: r.log,
-    githubApp: app,
-  }).turn(agents.profiles.get('notes')!);
-  const target = { sandbox: 'custom', pod: 'test' };
-  await turn.stamp(target, client);
-  expect(scopes).toEqual([
-    { names: ['owner/one'], access: 'read' },
-    { names: ['owner/two'], access: 'read-write' },
-  ]);
-  expect(app.minted).toBe(0);
-  const file = join(r.home, REPOSITORY_CREDENTIALS_PATH);
-  const credential = (path: string) =>
-    Bun.spawnSync(['git', 'credential-store', '--file', file, 'get'], {
-      stdin: Buffer.from(`protocol=https\nhost=github.com\npath=${path}\n\n`),
-    }).stdout.toString();
-  expect(credential('owner/one.git')).toContain('password=fake-read\n');
-  expect(credential('owner/two.git')).toContain('password=fake-read-write\n');
-  expect(credential('owner/other.git')).toBe('');
-  await turn.retire(target, client);
-  await turn.revoke();
-  expect(readFileSync(file, 'utf8')).toBe('');
-  expect(app.revoked).toEqual(['fake-read', 'fake-read-write']);
-});
-
-test('workspace checkout borrows only contents read and restores the agent policy for setup', async () => {
-  const repo = 'owner/private';
-  const app = new FakeApp();
-  const permissions: Readonly<Record<string, string>>[] = [];
-  const githubApp = Object.assign(app, {
-    async scopedToken(name: string, scope: Readonly<Record<string, string>>) {
-      expect(name).toBe(repo);
-      permissions.push(scope);
-      return { ...(await app.token()), expiresAt: Date.now() + 600_000 };
-    },
-  });
-  const agents = new AgentRegistry([], null);
-  agents.loadRoster(
-    fixtureRoster(
-      {
-        notes: {
-          ...empty,
-          repositories: [{ name: repo, access: 'read-write' }],
-          setup: 'run-setup',
-        },
-      },
-      [],
-    ),
-  );
-  const profile = agents.profiles.get('notes')!;
-  const r = rig();
-  const creds = new Credentials({
-    kube: r.kube,
-    namespace: 'mate',
-    config: SANDBOX_CONFIG,
-    log: r.log,
-    githubApp,
-  });
-  let request: (req: CredRequest) => Promise<CredResponse>;
-  const client = {
-    hello: { home: r.home, cwd: r.workspace, credSocket: 'socket' },
-    setHostRequestHandler(handler: typeof request) {
-      request = handler;
-      return () => request === handler;
-    },
-    async call(method: string, params: { command: string }) {
-      if (method === 'exists') return false;
-      if (method !== 'exec') return null;
-      if (params.command.includes('clone')) {
-        expect((await request({ kind: 'git', repo: 'owner/other' })).ok).toBe(
-          false,
-        );
-        expect((await request({ kind: 'github', repo })).ok).toBe(false);
-      }
-      return { exitCode: (await request({ kind: 'git', repo })).ok ? 0 : 128 };
-    },
-  } as unknown as ExecutorClient;
-  const prepare = async (policy: GithubPolicy | undefined) => {
-    const turn = creds.turn({ ...profile, githubPolicy: policy });
-    try {
-      await turn.stamp({ sandbox: 'custom', pod: 'test' }, client);
-      await prepareAgentWorkspace(
-        client,
-        turn,
-        profile.workspace!,
-        [],
-        new AbortController().signal,
-      );
-    } finally {
-      turn.seal();
-      await turn.revoke();
-    }
-  };
-  await prepare(profile.githubPolicy);
-  expect(permissions).toEqual([
-    { contents: 'read' },
-    GITHUB_PRESET_PERMISSIONS.contribute,
-  ]);
-  expect(app.revoked.sort()).toEqual(['ghs-token-1', 'ghs-token-2']);
-  await expect(
-    prepare({
-      mode: 'selected',
-      repos: [{ repo, preset: 'custom', permissions: { issues: 'read' } }],
-    }),
-  ).rejects.toThrow('contents access is not granted');
-  await expect(prepare({ mode: 'none', repos: [] })).rejects.toThrow(
-    'not granted',
-  );
-  expect(app.asked).toBe(2);
-  app.failMint = new GithubAppError(403, 'private diagnostic');
-  await expect(prepare(profile.githubPolicy)).rejects.toThrow(
-    /^could not clone owner\/private: GitHub token request failed \(HTTP 403\)$/,
-  );
-});
-
-test('a failed setup keeps tools off the partial workspace', async () => {
-  const agents = new AgentRegistry([], null);
-  agents.loadRoster(
-    fixtureRoster({ notes: { ...empty, setup: 'exit 17' } }, []),
-  );
-  const profile = agents.profiles.get('notes')!;
-  const r = rig();
-  const turn = begin(r.executor.thread(THREAD, new Hooks(), profile));
-  try {
-    const result = await turn.env.exec(
-      'touch should-not-run',
-      undefined,
-      BACKGROUND_CONTEXT,
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok)
-      throw new Error('workspace command ran despite failed setup');
-    expect(result.error.message).toContain('setup script failed');
-    expect(await Bun.file(join(r.workspace, 'should-not-run')).exists()).toBe(
-      false,
-    );
-    expect(r.fake.claims.has(sandboxNameFor(THREAD, profile))).toBe(false);
-  } finally {
-    await turn.lease.finish();
-    turn.end();
-  }
 });
 
 test('agents resolve @kthx.dev identity emails and persist githubPolicy, siteAccess, and enginePolicy', () => {
