@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 import urllib.request
+import wave
+from contextlib import closing
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -222,24 +224,37 @@ def decoder(name, rotation=None):
     return subprocess.Popen(args + [str(path)], stdout=subprocess.PIPE)
 
 
+def track_pcm(name, rotation):
+    asset = rotation.assets.get(name)
+    if asset and asset['format'] == 'wav':
+        try:
+            yield from content.wav_pcm(content.location(content.ROOT, asset), CHUNK)
+        except (ValueError, EOFError, wave.Error) as exc:
+            raise OSError('invalid catalogue WAV') from exc
+        return
+    source = decoder(name, rotation)
+    try:
+        played = False
+        for block in iter(lambda: source.stdout.read(CHUNK), b''):
+            if len(block) % 2:
+                raise OSError('incomplete PCM sample')
+            played = True
+            yield block
+        if source.wait() != 0 or not played:
+            raise OSError('catalogue decoder failed')
+    finally:
+        close(source)
+
+
 def volume_pcm(rotation, volume_id):
     volume = rotation.volumes.get(volume_id)
     if not volume:
         raise CatalogueUnavailable('missing volume')
     for key in volume['order']:
         name = 'studio-' + key
-        source = decoder(name, rotation)
-        try:
-            played = False
-            for block in iter(lambda: source.stdout.read(CHUNK), b''):
-                if len(block) % 2:
-                    raise OSError('incomplete PCM sample')
-                played = True
+        with closing(track_pcm(name, rotation)) as blocks:
+            for block in blocks:
                 yield name, block
-            if source.wait() != 0 or not played:
-                raise OSError('catalogue decoder failed')
-        finally:
-            close(source)
         remaining = 88200 * volume['pauseAfter'].get(key, 0)
         while remaining:
             size = min(remaining, CHUNK)
@@ -260,7 +275,7 @@ def drain(sink):
 def stream(player, device):
     bed = speech = sink = album = None
     track = clip = selection = None
-    in_break = played = False
+    in_break = False
     cue = b''
     try:
         while True:
@@ -284,8 +299,9 @@ def stream(player, device):
                 if album:
                     album.close()
                     album = None
-                close(bed)
-                bed = None
+                if bed:
+                    bed.close()
+                    bed = None
                 in_break = False
                 cue = b''
                 selection = requested
@@ -306,25 +322,20 @@ def stream(player, device):
             elif state['playing']:
                 defer = bool(speech or cue or player.pending_cue or not state['volume'])
                 if track != state['station'] or bed is None or (speech and in_break):
-                    close(bed)
+                    if bed:
+                        bed.close()
                     track = state['station']
                     player.refresh()
                     player.on_air, in_break = player.rotation.tune(track, hour, defer)
-                    bed = decoder(player.on_air, player.rotation)
-                    played = False
-                data = bed.stdout.read(CHUNK)
-                if not data:
-                    if bed.wait() != 0 or not played:
-                        raise OSError('catalogue decoder failed')
-                    close(bed)
+                    bed = track_pcm(player.on_air, player.rotation)
+                data = next(bed, None)
+                if data is None:
                     if not in_break and player.refresh():
                         player.on_air, in_break = player.rotation.tune(track, hour, defer)
                     else:
                         player.on_air, in_break = player.rotation.advance(track, in_break, defer, hour)
-                    bed = decoder(player.on_air, player.rotation)
-                    played = False
+                    bed = track_pcm(player.on_air, player.rotation)
                     continue
-                played = True
                 if not in_break and not speech and state['volume'] and not cue:
                     cue = player.take_cue()
                 if speech or cue:
@@ -334,8 +345,9 @@ def stream(player, device):
                     data = audioop.add(data, cue[:size].ljust(size, b'\0'), 2)
                     cue = cue[size:]
             else:
-                close(bed)
-                bed = None
+                if bed:
+                    bed.close()
+                    bed = None
                 in_break = False
                 cue = b''
                 player.on_air = ''
@@ -362,7 +374,8 @@ def stream(player, device):
         player.level = 0
         if album:
             album.close()
-        close(bed)
+        if bed:
+            bed.close()
         close(speech)
         close(sink)
 
