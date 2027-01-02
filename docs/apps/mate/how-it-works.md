@@ -150,7 +150,7 @@ Limit `serviceaccounts/token` in `clusters/offsite/apps/crew/rbac.yaml` to `crew
 
 `ValidatingAdmissionPolicy/mate-sandbox-cluster-guard` and its binding in `clusters/base/apps/mate-sandbox-lab/cluster-guard.yaml` enforce hard cluster boundaries on both Old School (`system:serviceaccount:crew:crew-sandbox-admin`) and Folly (`federated:system:serviceaccount:crew:crew-sandbox-admin`):
 
-- Denies `CREATE`, `UPDATE`, `DELETE` and `CONNECT` (`pods/exec`, `pods/attach`, `pods/portforward`) in protected system namespaces (`kube-system`, `kube-public`, `kube-node-lease`, `flux-system`, `cert-manager`, `external-secrets`, `ate-system`, `cilium`, `tailscale`).
+- Denies `CREATE`, `UPDATE`, `DELETE` and `CONNECT` (`pods/exec`, `pods/attach`, `pods/portforward`) in protected system namespaces (`kube-system`, `kube-public`, `kube-node-lease`, `flux-system`, `cert-manager`, `external-secrets`, `agent-sandbox-system`, `cilium`, `tailscale`).
 - In `crew`, denies all `CONNECT` operations and all mutations on control and stateful resources, while allowing `DELETE` on `pods` alongside read and log access.
 - Denies `CREATE`, `UPDATE` and `DELETE` on cluster-scoped infrastructure resources (`nodes`, `namespaces`, `clusterroles`, `clusterrolebindings`, `validatingadmissionpolicies`, `validatingadmissionpolicybindings`, `mutatingwebhookconfigurations`, `validatingwebhookconfigurations`, `customresourcedefinitions`).
 

@@ -69,9 +69,6 @@ spec:
           envFrom:
             - secretRef:
                 name: garage
-            - secretRef:
-                name: garage-substrate
-                optional: true
           volumeMounts:
             - name: bootstrap
               mountPath: /bootstrap
