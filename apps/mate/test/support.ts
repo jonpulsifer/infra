@@ -550,7 +550,7 @@ export class FakeDiscord implements Discord {
         await discord.createMessage(ref.thread, { content: text });
       },
       async whisper(_ref, userId, line) {
-        await discord.directMessage(userId, { content: `-# ${line}` });
+        await discord.directMessage(userId, { content: line });
       },
       async mark(message, mark) {
         const emoji =

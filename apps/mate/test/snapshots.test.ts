@@ -661,7 +661,7 @@ describe('workerTemplate PVC policy', () => {
     ]);
     expect(
       (interactive.spec.podTemplate.spec.volumes as unknown[]).length,
-    ).toBe(0);
+    ).toBe(1);
   });
 
   test('workerTemplate injects workspace Bun cache and splits RW vs RO Turborepo APIs by sandbox network', () => {

@@ -167,7 +167,10 @@ async function boot(options: BootOptions = {}): Promise<Booted> {
   booted.push({ crew, clock });
   await crew.start();
   await discord.ready();
-  await eventually(() => log.of('ready').length > 0, 'the Discord surface');
+  await eventually(
+    () => log.of('discord voice gateway ready').length > 0,
+    'the Discord surface',
+  );
   if (db.sql && !options.databaseReady) {
     await eventually(
       () => log.of('the agent roster and executor are ready').length > 0,
@@ -236,7 +239,7 @@ test('boots before database readiness, then initializes sandbox templates and wa
     kube: fake.config(),
     models: [fauxAssistantMessage('ready now')],
   });
-  expect(one.log.of('ready')).toHaveLength(1);
+  expect(one.log.of('discord voice gateway ready')).toHaveLength(1);
   expect(fake.pools.size).toBe(0);
   ready.resolve();
   await eventually(() => fake.pools.size > 0, 'the roster warm pools');
