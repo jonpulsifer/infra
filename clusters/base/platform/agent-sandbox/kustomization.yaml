@@ -4,4 +4,3 @@ kind: Kustomization
 resources:
   - git-repository.yaml
   - agent-sandbox.yaml
-  - agents-sandbox-namespace.yaml

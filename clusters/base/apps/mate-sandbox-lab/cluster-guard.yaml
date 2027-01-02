@@ -34,7 +34,7 @@ spec:
           "flux-system",
           "cert-manager",
           "external-secrets",
-          "ate-system",
+          "agent-sandbox-system",
           "cilium",
           "tailscale"
         ])

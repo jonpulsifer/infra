@@ -18,7 +18,6 @@ let
     "netbox"
     "openbao"
     "push"
-    "substrate"
   ];
   backupBuckets = [
     "velero"
@@ -27,7 +26,7 @@ let
     "netbox"
     "openbao"
   ];
-  buckets = backupBuckets ++ [ "substrate-snapshots" ];
+  buckets = backupBuckets;
   grants =
     map (name: {
       bucket = name;
@@ -38,14 +37,7 @@ let
       inherit bucket;
       key = "push";
       flags = "--read";
-    }) backupBuckets
-    ++ [
-      {
-        bucket = "substrate-snapshots";
-        key = "substrate";
-        flags = "--read --write --owner";
-      }
-    ];
+    }) backupBuckets;
 
   rpcPort = 3901;
   anchors = [
