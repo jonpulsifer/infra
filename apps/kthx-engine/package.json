@@ -50,7 +50,7 @@
     "@repo/agent-sprites": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@shadcn/react": "0.3.1",
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.5.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@wterm/dom": "0.6.1",

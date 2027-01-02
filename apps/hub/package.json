@@ -24,7 +24,7 @@
     "@react-router/dev": "8.5.5",
     "@tailwindcss/postcss": "4.3.5",
     "@tailwindcss/vite": "4.3.5",
-    "@types/bun": "1.4.3",
+    "@types/bun": "1.5.0",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
