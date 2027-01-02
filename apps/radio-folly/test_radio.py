@@ -89,6 +89,17 @@ class ControlTest(unittest.TestCase):
     def setUp(self):
         self.player = radio.Player()
 
+    def test_retune_releases_the_decoder_pipe_before_waiting(self):
+        proc = unittest.mock.Mock(stdin=None)
+
+        def wait(timeout):
+            proc.stdout.close.assert_called_once_with()
+            return 0
+
+        proc.wait.side_effect = wait
+        radio.close(proc)
+        proc.kill.assert_not_called()
+
     def test_controls(self):
         p = self.player
         self.assertFalse(p.state()['playing'])

@@ -16,8 +16,10 @@ class MeterClockTest(unittest.TestCase):
         self.position(meter.WINDOW)
         self.assertEqual(self.vu.bars(self.pcm), 8)
 
-    def position(self, frame, state='RUNNING'):
+    def position(self, frame, state='RUNNING', applied=None):
         text = 'state: {}\nowner_pid: 42\nhw_ptr: {}\n'.format(state, frame)
+        if applied is not None:
+            text += 'appl_ptr: {}\n'.format(applied)
         (self.pcm / 'status').write_text(text)
 
     def record(self, rms, count=1, muted=False):
@@ -55,3 +57,25 @@ class MeterClockTest(unittest.TestCase):
         self.position(100)
         self.assertEqual(self.vu.level(self.pcm), .5)
         self.assertEqual(self.vu.bars(self.pcm), 4)
+
+    def test_xrun_preserves_newly_queued_audio_after_pipe_refills(self):
+        boundary = 2 * meter.WINDOW
+        self.position(boundary + 8, 'XRUN', applied=boundary)
+        self.assertEqual(self.vu.bars(self.pcm), 0)
+        self.record(1800)
+        self.record(3600, count=5)
+        self.position(18, applied=boundary)
+        self.assertEqual(self.vu.bars(self.pcm), 2)
+        self.assertEqual(self.vu.level(self.pcm), .25)
+        self.position(3 * meter.WINDOW, applied=5 * meter.WINDOW)
+        self.assertEqual(self.vu.bars(self.pcm), 4)
+        self.assertEqual(self.vu.level(self.pcm), .5)
+
+    def test_missed_xrun_does_not_run_ahead_of_the_alsa_queue(self):
+        self.record(3600, count=8)
+        self.position(10, applied=2 * meter.WINDOW)
+        self.vu.level(self.pcm)
+        self.record(3600, count=2)
+        self.position(4 * meter.WINDOW, applied=6 * meter.WINDOW)
+        self.assertEqual(self.vu.bars(self.pcm), 4)
+        self.assertEqual(self.vu.level(self.pcm), .5)
