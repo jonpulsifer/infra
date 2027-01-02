@@ -40,7 +40,7 @@ spec:
     partOfOverride: crew
     engine:
       enabled: true
-      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:70b7c115d2909fc248602f3adf6e99c3d60b6676d47b0611b6c49b0430791ff4
+      image: ghcr.io/jonpulsifer/kthx-engine:latest@sha256:135dcbc5f5ef76f068277d637cbe527e8abd0ce7f0ebd54811e1693e0de4c19f
       hostname: crew.kthx.dev
       env:
         - name: KTHX_ENGINE_PUBLIC_HOSTNAME
@@ -227,7 +227,7 @@ spec:
             - fml/cloudflare-pages
     assistant:
       enabled: true
-      image: ghcr.io/jonpulsifer/mate:latest@sha256:c4b9a2577715badd3ed5f3c627338fa65f1abffb3c1ef271fe90ba8532721e0c
+      image: ghcr.io/jonpulsifer/mate:latest@sha256:80413f1823a9af5fd964f7abab1031c23fec5d5b427a03436e780325b7afe5b8
       replicas: 1
       terminationGracePeriodSeconds: 120
       automountServiceAccountToken: true
@@ -236,7 +236,7 @@ spec:
       ports:
         http: 8080
         web: 8081
-      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:e82db3528e74f78361b8fbae18360f1cd9d6f7bfa14680477174de80fd3ecb56
+      sandboxImage: ghcr.io/jonpulsifer/mate-sandbox:latest@sha256:7f25f0e1f938e8a07e60155ac12107e2e1b45d01fcf773d3c93756befc5e0b14
       env:
         - name: MATE_WORKER_DASHBOARD_URL
           value: https://grafana-offsite.lolwtf.ca/d/6581e46e4e5c7ba40a07646395ef7b23
