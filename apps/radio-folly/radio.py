@@ -199,14 +199,14 @@ class Player:
 
 def close(proc):
     if proc:
+        if proc.stdout:
+            proc.stdout.close()
         proc.terminate()
         try:
             proc.wait(timeout=1)
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
-        if proc.stdout:
-            proc.stdout.close()
         if proc.stdin:
             proc.stdin.close()
 

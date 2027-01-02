@@ -22,6 +22,7 @@ class Meter:
         self.history = deque(maxlen=40)
         self.previous = self.offset = 0
         self.reset = False
+        self.restart_at = None
         self.clock = threading.Lock()
 
     def record(self, data, muted):
@@ -51,9 +52,13 @@ class Meter:
         for line in (pcm / 'status').read_text().splitlines():
             key, _, value = line.partition(':')
             status[key.strip()] = value.strip()
+        if int(status['owner_pid']) != self.pid:
+            return 0
+        applied = int(status.get('appl_ptr', -1))
         if status.get('state') == 'XRUN':
             self.reset = True
-        if status.get('state') != 'RUNNING' or int(status['owner_pid']) != self.pid:
+            self.restart_at = self.offset + applied if applied >= self.previous else None
+        if status.get('state') != 'RUNNING':
             return 0
         frame = int(status['hw_ptr'])
         if frame < self.previous and not self.reset:
@@ -69,9 +74,16 @@ class Meter:
         self.previous = frame
         if self.reset:
             self.reset = False
-            self.history.clear()
-            self.offset = self.frames - frame
-            return 0
+            origin, self.restart_at = self.restart_at, None
+            if origin is None or origin + max(frame, applied) > self.frames:
+                self.offset = self.frames - max(frame, applied)
+                if applied <= frame:
+                    self.history.clear()
+                    return 0
+            else:
+                self.offset = origin
+        if applied > frame:
+            self.offset = min(self.offset, self.frames - applied)
         for start, end, rms in self.history:
             if start <= frame + self.offset < end:
                 return rms
